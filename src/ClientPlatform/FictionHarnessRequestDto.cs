@@ -13,7 +13,11 @@ public sealed class FictionHarnessRequestDto
     public string Capability { get; init; } = "";
     public string Depth { get; init; } = "";
     public string Locale { get; init; } = "";
-    /// <summary>report = 作者可读脱敏报告；data = 原始结构（story/rhetoric 仅 developer 工作区）。</summary>
+
+    /// <summary>
+    /// report = 作者可读脱敏报告；dimensions = 公开安全维度；data = 原始结构
+    /// （story/rhetoric 仅 developer 工作区）。
+    /// </summary>
     public string Output { get; init; } = "report";
     public string? SceneGoal { get; init; }
     public string? NovelId { get; init; }

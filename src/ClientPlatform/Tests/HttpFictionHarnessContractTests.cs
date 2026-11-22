@@ -612,7 +612,7 @@ public sealed class HttpFictionHarnessContractTests
                         Capability = "fiction.story.check",
                         Depth = "standard",
                         Locale = "zh-CN",
-                        Output = "data",
+                        Output = "dimensions",
                         Chapters = [new ChapterInput("ch_1", 1, "第一章", "target", "正文内容")],
                         SemanticExtraction = new SemanticExtractionInput([
                             new CharacterInteractionInput("林云", "苏瑶", "冲突", 2),
