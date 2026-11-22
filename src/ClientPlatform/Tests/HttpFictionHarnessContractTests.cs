@@ -637,7 +637,7 @@ public sealed class HttpFictionHarnessContractTests
     }
 
     [Fact]
-    public async Task CreateInvocation_WritingProfilePayload_CarriesGenreAndTone()
+    public async Task CreateInvocation_WritingProfilePayload_CarriesProfileIdAndTone()
     {
         CapturedRequest? invocation = null;
         await CaptureAsync(
