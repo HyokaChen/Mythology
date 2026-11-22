@@ -12,7 +12,11 @@ public sealed record HarnessRequest
     public string Capability { get; init; } = "";
     public string Depth { get; init; } = "standard";
     public string Locale { get; init; } = "zh-CN";
-    public string Output { get; init; } = "";
+    /// <summary>
+    /// 输出模式：report = 作者可读脱敏报告；data = 原始结构（story.check/rhetoric.check
+    /// 仅 developer 工作区可用，其他套餐返回 forbidden）。
+    /// </summary>
+    public string Output { get; init; } = "report";
     public IReadOnlyList<ChapterInput> Chapters { get; init; } = [];
 
     /// <summary>

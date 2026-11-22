@@ -637,6 +637,12 @@ public sealed class HttpFictionHarnessContractTests
     }
 
     [Fact]
+    public void HarnessRequest_DefaultsToReportOutput()
+    {
+        Assert.Equal("report", new HarnessRequest().Output);
+    }
+
+    [Fact]
     public async Task CreateInvocation_WritingProfilePayload_CarriesProfileIdSkinAndTone()
     {
         CapturedRequest? invocation = null;
