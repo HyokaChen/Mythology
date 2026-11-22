@@ -193,15 +193,28 @@ public sealed record AnalysisOptionsInput(
 /// Tone 承载增强档位（commercial/literary/balanced），驱动云端增强配置与评分阈值选择。
 /// </summary>
 public sealed record WritingProfileInput(
-    string Genre = "",
+    string ProfileId = "",
     string Tone = "",
     string WritingProfileVersion = "",
     IReadOnlyList<string>? CustomRules = null
 )
 {
-    /// <summary>从本地写作配置构建：题材 + 增强档位 → Tone；版本/自定义规则本地暂无来源。</summary>
+    /// <summary>从本地写作配置构建：把本地 genre 一次性映射为 v2 profile；请求只发 profile-id。</summary>
     public static WritingProfileInput FromProfile(WritingProfile profile) =>
-        new(Genre: profile.Genre ?? "", Tone: profile.EnhancementProfile ?? "");
+        new(ProfileId: MapProfileId(profile.Genre), Tone: profile.EnhancementProfile ?? "");
+
+    private static string MapProfileId(string? genre) =>
+        genre switch
+        {
+            "悬疑" or "推理" or "克苏鲁" or "规则怪谈" => "truth-mystery",
+            "言情" or "甜宠" or "日轻" or "轻小说" => "connection-relationship",
+            "科幻" or "星际" or "未来" => "wonder-exploration",
+            "历史" or "架空历史" => "ensemble-war",
+            "宫斗" or "宅斗" => "power-court",
+            "末世" => "survival-management",
+            "系统流" => "growth-system",
+            _ => "growth-progression",
+        };
 }
 
 /// <summary>

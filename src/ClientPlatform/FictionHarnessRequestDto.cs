@@ -24,7 +24,7 @@ public sealed class FictionHarnessRequestDto
     /// </summary>
     public IReadOnlyList<AssociativeSourceInput>? Sources { get; init; }
 
-    /// <summary>用户写作配置（题材 + 增强档位）— 云端 CreateHarnessInvocationRequest.Profile 的镜像。</summary>
+    /// <summary>用户写作配置（v2 profile + 增强档位）— 云端 CreateHarnessInvocationRequest.Profile 的镜像。</summary>
     public WritingProfileInput? Profile { get; init; }
 
     public IEnumerable<ChapterDto>? Chapters { get; init; }

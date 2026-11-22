@@ -662,7 +662,7 @@ public sealed class HttpFictionHarnessContractTests
                     {
                         Capability = "fiction.story.check",
                         Chapters = [new ChapterInput("ch_1", 1, "第一章", "target", "正文内容")],
-                        Profile = new WritingProfileInput(Genre: "玄幻", Tone: "literary"),
+                        Profile = new WritingProfileInput(ProfileId: "growth-progression", Tone: "literary"),
                     },
                     "idem-profile-1",
                     CancellationToken.None
@@ -674,7 +674,7 @@ public sealed class HttpFictionHarnessContractTests
         Assert.NotNull(invocation);
         var root = JsonDocument.Parse(invocation!.Body!).RootElement;
         var profile = root.GetProperty("profile");
-        Assert.Equal("玄幻", profile.GetProperty("genre").GetString());
+        Assert.Equal("growth-progression", profile.GetProperty("profile-id").GetString());
         Assert.Equal("literary", profile.GetProperty("tone").GetString());
     }
 

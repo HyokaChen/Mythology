@@ -758,7 +758,7 @@ public sealed class DiagnosisScheduler(
             ],
             // §3.5/MED-2：题材兜底——genreHint 进 PlotHints[0]（云端 ToAnalysisRequest 以之作 Genre 缺省来源）
             Context = context,
-            // 用户写作配置（题材 + 增强档位 Tone）显式上传：云端 ToAnalysisRequest 以 Profile.Genre 优先
+            // 用户写作配置（v2 profile + 增强档位 Tone）显式上传：云端 ToAnalysisRequest 以 Profile.ProfileId 为准
             Profile = Core.Cloud.WritingProfileInput.FromProfile(
                 WritingProfile.FromNovel(input.Novel)
             ),
