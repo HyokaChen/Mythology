@@ -56,7 +56,7 @@ public sealed class AnalyzeStyleTool(INovelStore store, IFictionHarnessClient? c
         var dim = GetDimension(element, "style");
         return new StyleAnalysisDetails
         {
-            AvgSentenceLength = GetDimensionScore(dim, "avg-sentence-length"),
+            AvgSentenceLength = 0,
         };
     }
 

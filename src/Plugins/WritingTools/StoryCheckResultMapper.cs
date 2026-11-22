@@ -15,17 +15,17 @@ internal static class StoryCheckResultMapper
     /// </summary>
     private static readonly (string Group, string Key, string ScoreProperty)[] ScoreMap =
     [
-        ("immersion", DimensionKeys.Immersion, "overall-score"),
-        ("payoff", DimensionKeys.Satisfaction, "overall-score"),
-        ("tension", DimensionKeys.Conflict, "overall-score"),
-        ("pace", DimensionKeys.Pacing, "overall-score"),
-        ("description", DimensionKeys.Description, "overall-score"),
-        ("dialogue", DimensionKeys.Dialogue, "overall-score"),
-        ("threads", DimensionKeys.Foreshadowing, "overall-score"),
-        ("opening", DimensionKeys.Opening, "overall-score"),
-        ("plausibility", DimensionKeys.Mistake, "overall-score"),
-        ("excitement", DimensionKeys.Excitement, "excitement-score"),
-        ("engagement", DimensionKeys.ReaderEngagement, "overall-engagement"),
+        ("immersion", DimensionKeys.Immersion, "score"),
+        ("payoff", DimensionKeys.Satisfaction, "score"),
+        ("tension", DimensionKeys.Conflict, "score"),
+        ("pace", DimensionKeys.Pacing, "score"),
+        ("description", DimensionKeys.Description, "score"),
+        ("dialogue", DimensionKeys.Dialogue, "score"),
+        ("threads", DimensionKeys.Foreshadowing, "score"),
+        ("opening", DimensionKeys.Opening, "score"),
+        ("plausibility", DimensionKeys.Mistake, "score"),
+        ("excitement", DimensionKeys.Excitement, "score"),
+        ("engagement", DimensionKeys.ReaderEngagement, "score"),
     ];
 
     /// <summary>把服务端公开报告映射为工具详情；不再读取原始 dimensions。</summary>
@@ -91,29 +91,24 @@ internal static class StoryCheckResultMapper
             scores[key] = score;
         }
 
-        // characters 是数组：取所有角色 arc 完整度的均值，作为“角色弧”维度分
+        // characters 现在是公开角色数组：name/score/issues/strengths。
+        // 不再读取 arc/completeness 的 analyzer 内部字段。
         if (
             dimensions.TryGetProperty("characters", out var characters)
             && characters.ValueKind == JsonValueKind.Array
         )
         {
-            var arcScores = new List<double>();
+            var characterScores = new List<double>();
             foreach (var item in characters.EnumerateArray())
             {
-                if (
-                    item.TryGetProperty("arc", out var arc)
-                    && arc.ValueKind == JsonValueKind.Object
-                )
-                {
-                    arcScores.Add(GetScore(arc, "arc-completeness"));
-                    AddIssues(issues, arc, DimensionKeys.CharacterArc);
-                }
-                if (item.TryGetProperty("completeness", out var completeness))
-                    AddIssues(issues, completeness, DimensionKeys.CharacterArc);
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+                characterScores.Add(GetScore(item, "score"));
+                AddIssues(issues, item, DimensionKeys.CharacterArc);
             }
 
-            if (arcScores.Count > 0)
-                scores[DimensionKeys.CharacterArc] = arcScores.Average();
+            if (characterScores.Count > 0)
+                scores[DimensionKeys.CharacterArc] = characterScores.Average();
         }
 
         // 汇总所有分组里的 strengths（对象维度）
@@ -138,14 +133,13 @@ internal static class StoryCheckResultMapper
             }
         }
 
-        AddNetworkIssues(issues, strengths, dimensions);
 
         // humanizer 不计入历史 OverallScore（避免既有综合分漂移）；在算完综合分后
         // 单独挂到 DimensionScores/Issues，供 diagnose_writing(mode=deai) 与增强使用。
         var overall = scores.Count > 0 ? scores.Values.Average() : 0;
         if (dimensions.TryGetProperty("humanizer", out var humanizer))
         {
-            scores[DimensionKeys.Humanizer] = GetScore(humanizer, "overall-score");
+            scores[DimensionKeys.Humanizer] = GetScore(humanizer, "score");
             AddIssues(issues, humanizer, DimensionKeys.Humanizer);
         }
 
@@ -157,126 +151,6 @@ internal static class StoryCheckResultMapper
             Issues = issues,
             Strengths = strengths,
         };
-    }
-
-    private static void AddNetworkIssues(
-        List<DiagnosticIssue> issues,
-        List<string> strengths,
-        JsonElement dimensions
-    )
-    {
-        if (
-            !dimensions.TryGetProperty("network", out var network)
-            || network.ValueKind != JsonValueKind.Object
-        )
-            return;
-
-        if (
-            network.TryGetProperty("character-page-rank", out var pr)
-            && pr.ValueKind == JsonValueKind.Object
-        )
-        {
-            var topCharacter = pr.TryGetProperty("top-character", out var top)
-                ? top.GetString() ?? ""
-                : "";
-            var protagonistRank = pr.TryGetProperty("protagonist-rank", out var rank)
-                ? rank.GetInt32()
-                : 0;
-            if (
-                pr.TryGetProperty("n1-protagonist-eclipsed", out var n1)
-                && n1.ValueKind == JsonValueKind.True
-            )
-                issues.Add(
-                    new DiagnosticIssue
-                    {
-                        Dimension = DimensionKeys.CharacterArc,
-                        Severity = Severity.High,
-                        Description =
-                            $"PageRank 榜首为「{topCharacter}」（主角排名第 {protagonistRank}），配角喧宾夺主",
-                    }
-                );
-            if (
-                pr.TryGetProperty("n2-network-concentrated", out var n2)
-                && n2.ValueKind == JsonValueKind.True
-            )
-                issues.Add(
-                    new DiagnosticIssue
-                    {
-                        Dimension = DimensionKeys.CharacterArc,
-                        Severity = Severity.Medium,
-                        Description = "PageRank 网络过度集中，单角色垄断结构，群像有崩塌风险",
-                    }
-                );
-        }
-
-        if (
-            network.TryGetProperty("chapter-hubs", out var hubs)
-            && hubs.ValueKind == JsonValueKind.Object
-            && hubs.TryGetProperty("n4-hub-poverty", out var n4)
-            && n4.ValueKind == JsonValueKind.True
-        )
-            issues.Add(
-                new DiagnosticIssue
-                {
-                    Dimension = DimensionKeys.Pacing,
-                    Severity = Severity.Medium,
-                    Description = "章节枢纽枯竭：缺少结构性锚点章，存在流水账风险",
-                }
-            );
-
-        if (
-            network.TryGetProperty("foreshadowing-network", out var fs)
-            && fs.ValueKind == JsonValueKind.Object
-            && fs.TryGetProperty("n5-plotline-drift", out var n5)
-            && n5.ValueKind == JsonValueKind.True
-        )
-            issues.Add(
-                new DiagnosticIssue
-                {
-                    Dimension = DimensionKeys.Foreshadowing,
-                    Severity = Severity.Low,
-                    Description = "支线漂移：支线伏笔 PR 超过主线，暗线悄悄变主线",
-                }
-            );
-
-        if (
-            network.TryGetProperty("protagonist-arc", out var arc)
-            && arc.ValueKind == JsonValueKind.Object
-        )
-        {
-            var declineChapters = arc.TryGetProperty("sliding-decline-chapters", out var decline)
-                ? decline.GetInt32()
-                : 0;
-            if (
-                arc.TryGetProperty("n3-protagonist-marginalized", out var n3)
-                && n3.ValueKind == JsonValueKind.True
-            )
-                issues.Add(
-                    new DiagnosticIssue
-                    {
-                        Dimension = DimensionKeys.CharacterArc,
-                        Severity = Severity.High,
-                        Description = $"主角 PR 排名连续 {declineChapters} 章下滑，存在边缘化风险",
-                    }
-                );
-        }
-
-        if (
-            network.TryGetProperty("golden-sentences", out var golden)
-            && golden.ValueKind == JsonValueKind.Object
-        )
-        {
-            var density = golden.TryGetProperty("golden-sentence-density-per-thousand", out var d)
-                ? d.GetDouble()
-                : 0;
-            var hook = golden.TryGetProperty("last-sentence-hook-score", out var h)
-                ? h.GetDouble()
-                : 0;
-            if (density > 0)
-                strengths.Add($"金句密度 {density:F2} 句/千字");
-            if (hook > 0)
-                strengths.Add($"章末钩子势能 {hook:F2}");
-        }
     }
 
     private static double GetScore(JsonElement dim, string property)

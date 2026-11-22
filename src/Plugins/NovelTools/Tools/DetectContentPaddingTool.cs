@@ -56,7 +56,7 @@ public sealed class DetectContentPaddingTool(
     private static ContentPaddingDetails MapCloudResult(JsonElement element)
     {
         var dim = GetDimension(element, "padding");
-        return new ContentPaddingDetails { CleanScore = GetDimensionScore(dim, "clean-score") };
+        return new ContentPaddingDetails { CleanScore = GetDimensionScore(dim) };
     }
 
     private static string BuildReportText(ContentPaddingDetails d)

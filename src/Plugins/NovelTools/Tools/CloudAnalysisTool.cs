@@ -168,11 +168,11 @@ public abstract class CloudAnalysisTool<TParams, TDetails>(
     }
 
     /// <summary>
-    /// 从维度结果对象中读取数值分数（默认 overallScore）。
+    /// 从公开维度结果中读取数值分数（默认 score）。
     /// </summary>
     protected static double GetDimensionScore(
         JsonElement dimension,
-        string property = "overall-score"
+        string property = "score"
     )
     {
         if (

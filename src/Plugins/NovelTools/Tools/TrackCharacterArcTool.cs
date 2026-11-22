@@ -72,69 +72,32 @@ public sealed class TrackCharacterArcTool(
                 if (requestedNames.Count > 0 && !requestedNames.Contains(name))
                     continue;
 
-                var arc = item.TryGetProperty("arc", out var arcJson) ? arcJson : default;
+                // 公开 schema 只公开 name/score/issues/strengths。
                 var keyEvents = new List<ArcEventSummary>();
-                if (
-                    arc.ValueKind == JsonValueKind.Object
-                    && arc.TryGetProperty("arc-events", out var events)
-                    && events.ValueKind == JsonValueKind.Array
-                )
-                {
-                    keyEvents = events
-                        .EnumerateArray()
-                        .GroupBy(e => GetDimensionString(e, "type"))
-                        .Select(g => new ArcEventSummary
-                        {
-                            Type = g.Key,
-                            Count = g.Count(),
-                            Chapters = g.Select(e => GetDimensionString(e, "chapter-title"))
-                                .Where(t => !string.IsNullOrWhiteSpace(t))
-                                .Distinct()
-                                .ToList(),
-                        })
-                        .ToList();
-                }
-
-                var arcIssues = new List<ArcIssueEntry>();
-                if (
-                    arc.ValueKind == JsonValueKind.Object
-                    && arc.TryGetProperty("issues", out var issues)
-                    && issues.ValueKind == JsonValueKind.Array
-                )
-                {
-                    arcIssues.AddRange(
-                        issues
-                            .EnumerateArray()
-                            .Select(issue => new ArcIssueEntry
-                            {
-                                Element = GetDimensionString(issue, "element"),
-                                Severity = GetDimensionString(issue, "severity"),
-                                Description = GetDimensionString(issue, "description"),
-                                Suggestion = issue.TryGetProperty("suggestion", out var sug)
-                                    ? sug.GetString()
-                                    : null,
-                            })
-                    );
-                }
-
+                var arcIssues = ParseDimensionIssues(item)
+                    .Select(issue => new ArcIssueEntry
+                    {
+                        Element = "",
+                        Severity = issue.Severity,
+                        Description = issue.Description,
+                        Suggestion = issue.Suggestion,
+                    })
+                    .ToList();
                 entries.Add(
                     new CharacterArcEntry
                     {
-                        CharacterId = GetDimensionString(arc, "character-id"),
+                        CharacterId = name,
                         CharacterName = name,
-                        ArcCompleteness = GetDimensionScore(arc, "arc-completeness"),
-                        HasStartingState = GetDimensionBool(arc, "has-starting-state"),
-                        HasDrivingForce = GetDimensionBool(arc, "has-driving-force"),
-                        HasObstacles = GetDimensionBool(arc, "has-obstacles"),
-                        HasTurningPoint = GetDimensionBool(arc, "has-turning-point"),
-                        HasEndingState = GetDimensionBool(arc, "has-ending-state"),
-                        HasPowerWeaknessBalance = GetDimensionBool(
-                            arc,
-                            "has-power-weakness-balance"
-                        ),
+                        ArcCompleteness = GetDimensionScore(item),
+                        HasStartingState = false,
+                        HasDrivingForce = false,
+                        HasObstacles = false,
+                        HasTurningPoint = false,
+                        HasEndingState = false,
+                        HasPowerWeaknessBalance = false,
                         KeyEvents = keyEvents,
                         Issues = arcIssues,
-                        Strengths = ParseStringList(arc, "strengths"),
+                        Strengths = ParseStringList(item, "strengths"),
                     }
                 );
             }

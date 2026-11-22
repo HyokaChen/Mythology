@@ -54,10 +54,10 @@ public sealed class EvaluateImmersionTool(
         var details = new ImmersionDetails
         {
             OverallScore = GetDimensionScore(dim),
-            FuzzyDetailScore = GetDimensionScore(dim, "fuzzy-detail-score"),
-            ReaderFitScore = GetDimensionScore(dim, "reader-fit-score"),
-            FlawScore = GetDimensionScore(dim, "flaw-score"),
-            ViewpointScore = GetDimensionScore(dim, "viewpoint-score"),
+            FuzzyDetailScore = 0,
+            ReaderFitScore = 0,
+            FlawScore = 0,
+            ViewpointScore = 0,
             HasProtagonist = novel?.Characters.Any(c => c.Role == CharacterRole.Protagonist)
                 ?? false,
             Issues = ParseDimensionIssues(dim)

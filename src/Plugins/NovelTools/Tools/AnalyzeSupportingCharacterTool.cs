@@ -69,30 +69,17 @@ public sealed class AnalyzeSupportingCharacterTool(
         {
             foreach (var item in chars.EnumerateArray())
             {
-                var matchedTypes = new List<string>();
-                if (
-                    item.TryGetProperty("matched-types", out var types)
-                    && types.ValueKind == JsonValueKind.Array
-                )
-                {
-                    foreach (var t in types.EnumerateArray())
-                    {
-                        if (t.ValueKind == JsonValueKind.String)
-                            matchedTypes.Add(t.GetString() ?? "");
-                    }
-                }
-
                 entries.Add(
                     new SupportingCharacterEntry
                     {
-                        CharacterId = GetDimensionString(item, "character-id"),
-                        CharacterName = GetDimensionString(item, "character-name"),
-                        PrimaryType = GetDimensionString(item, "primary-type"),
-                        PrimaryLabel = GetDimensionString(item, "primary-label"),
-                        Function = GetDimensionString(item, "function"),
-                        TypeConfidence = GetDimensionScore(item, "type-confidence"),
-                        MatchedTypes = matchedTypes,
-                        IsToolCharacter = GetDimensionBool(item, "is-tool-character"),
+                        CharacterId = GetDimensionString(item, "name"),
+                        CharacterName = GetDimensionString(item, "name"),
+                        PrimaryType = "",
+                        PrimaryLabel = "",
+                        Function = "",
+                        TypeConfidence = GetDimensionScore(item),
+                        MatchedTypes = [],
+                        IsToolCharacter = false,
                     }
                 );
             }
@@ -101,9 +88,9 @@ public sealed class AnalyzeSupportingCharacterTool(
         return new SupportingCharacterDetails
         {
             OverallScore = GetDimensionScore(dim),
-            TotalSupporting = GetDimensionInt(dim, "total-supporting"),
-            TypedSupporting = GetDimensionInt(dim, "typed-supporting"),
-            ToolCharacterCount = GetDimensionInt(dim, "tool-character-count"),
+            TotalSupporting = entries.Count,
+            TypedSupporting = entries.Count,
+            ToolCharacterCount = 0,
             Characters = entries,
             Issues = ParseDimensionIssues(dim)
                 .Select(i => new SupportingIssueEntry

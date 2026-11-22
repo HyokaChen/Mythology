@@ -13,9 +13,9 @@ public sealed class StoryCheckResultMapperTests
         using var document = JsonDocument.Parse(
             """
             {"dimensions":{
-              "immersion":{"overall-score":80},
-              "humanizer":{"overall-score":20,"issues":[
-                {"severity":"high","sub-type":"formulaic_pattern","description":"公式化句式","evidence":"不是A而是B","suggestion":"直接说B","paragraph-index":1}
+              "immersion":{"score":80},
+              "humanizer":{"score":20,"issues":[
+                {"severity":"high","description":"公式化句式","suggestion":"直接说B","paragraph-index":1}
               ]}
             }}
             """
@@ -27,6 +27,6 @@ public sealed class StoryCheckResultMapperTests
         Assert.Equal(20, report.DimensionScores[DimensionKeys.Humanizer], precision: 6);
         Assert.DoesNotContain(report.DimensionScores.Keys, key => key == "humanizer");
         var issue = Assert.Single(report.Issues);
-        Assert.Equal("formulaic_pattern", issue.SubType);
+        Assert.Null(issue.SubType);
     }
 }

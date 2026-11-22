@@ -16,81 +16,33 @@ public sealed class CloudAnalysisStoryCheckTests
 {
     private static readonly string StoryCheckJson = """
         {
+          "schema": "story-check-public.v1",
           "status": "pass",
           "capability": "fiction.story.check",
           "dimensions": {
-            "pace": { "overall-score": 72.5 },
+            "pace": { "label": "节奏", "score": 72.5, "issues": [], "strengths": [] },
             "characters": [
               {
                 "name": "林云",
-                "arc": {
-                  "character-id": "林云",
-                  "character-name": "林云",
-                  "arc-completeness": 88,
-                  "has-starting-state": true,
-                  "has-driving-force": true,
-                  "has-obstacles": true,
-                  "has-turning-point": true,
-                  "has-ending-state": false,
-                  "has-power-weakness-balance": true,
-                  "arc-events": [
-                    { "type": "成长", "chapter-title": "第一章" },
-                    { "type": "成长", "chapter-title": "第二章" },
-                    { "type": "障碍", "chapter-title": "第一章" }
-                  ],
-                  "issues": [
-                    {
-                      "element": "终点状态",
-                      "severity": "medium",
-                      "description": "角色缺乏终点状态",
-                      "suggestion": "补一个终点"
-                    }
-                  ],
-                  "strengths": [ "起点明确" ]
-                },
-                "completeness": {
-                  "overall-score": 85,
-                  "field-completeness-score": 90,
-                  "tragic-health-score": 80,
-                  "arc-balance-score": 85,
-                  "field-checks": [
-                    { "field": "Name", "label": "姓名", "importance": "high", "is-filled": true }
-                  ],
-                  "issues": [
-                    {
-                      "dimension": "字段完整度",
-                      "severity": "high",
-                      "description": "缺少弱点",
-                      "suggestion": "补充弱点"
-                    }
-                  ],
-                  "strengths": [ "关键字段已填写" ],
-                  "tragic-analysis": {
-                    "has-tragic-elements": true,
-                    "has-resurrection-taboo": false
+                "score": 88,
+                "issues": [
+                  {
+                    "severity": "medium",
+                    "description": "角色缺乏终点状态",
+                    "suggestion": "补一个终点"
                   }
-                }
+                ],
+                "strengths": [ "起点明确" ]
               }
             ],
             "supporting-characters": {
-              "overall-score": 66,
-              "total-supporting": 1,
-              "typed-supporting": 1,
-              "tool-character-count": 0,
-              "characters": [
-                {
-                  "character-id": "c2",
-                  "character-name": "苏瑶",
-                  "primary-type": "mentor",
-                  "primary-label": "导师型",
-                  "function": "传授技能",
-                  "type-confidence": 0.8,
-                  "matched-types": [ "mentor" ],
-                  "is-tool-character": false
-                }
-              ],
+              "label": "配角",
+              "score": 66,
               "issues": [],
-              "strengths": []
+              "strengths": [],
+              "characters": [
+                { "name": "苏瑶", "score": 80, "issues": [], "strengths": [] }
+              ]
             }
           }
         }
@@ -98,37 +50,11 @@ public sealed class CloudAnalysisStoryCheckTests
 
     private static readonly string NetworkStoryCheckJson = """
         {
+          "schema": "story-check-public.v1",
           "status": "pass",
           "capability": "fiction.story.check",
           "dimensions": {
-            "network": {
-              "character-page-rank": {
-                "top-character": "林云",
-                "protagonist-rank": 1,
-                "rank-gini": 0.45,
-                "hub-ratio": 1.8,
-                "n1-protagonist-eclipsed": false,
-                "n2-network-concentrated": false
-              },
-              "chapter-hubs": {
-                "hub-chapter-count": 1,
-                "hub-titles": [ "第三章" ],
-                "rank-gini": 0.62,
-                "n4-hub-poverty": false
-              },
-              "foreshadowing-network": {
-                "plotline-ranks": { "主线": 0.72, "暗线": 0.28 },
-                "n5-plotline-drift": false
-              },
-              "protagonist-arc": {
-                "sliding-decline-chapters": 3,
-                "n3-protagonist-marginalized": true
-              },
-              "golden-sentences": {
-                "golden-sentence-density-per-thousand": 1.2,
-                "last-sentence-hook-score": 0.86
-              }
-            }
+            "network": { "label": "人物网络", "issues": [], "strengths": [] }
           }
         }
         """;
@@ -185,11 +111,10 @@ public sealed class CloudAnalysisStoryCheckTests
 
         Assert.False(result.IsError);
         Assert.Equal("fiction.story.check", harness.LastRequest!.Capability);
-        Assert.Equal(85, result.TypedDetails!.OverallScore);
-        Assert.Equal(90, result.TypedDetails!.FieldCompletenessScore);
-        Assert.True(result.TypedDetails!.HasTragicElements);
-        Assert.False(result.TypedDetails!.HasResurrectionTaboo);
-        Assert.Single(result.TypedDetails!.FieldChecks);
+        Assert.Equal(88, result.TypedDetails!.OverallScore);
+        Assert.Equal(0, result.TypedDetails!.FieldCompletenessScore);
+        Assert.False(result.TypedDetails!.HasTragicElements);
+        Assert.Empty(result.TypedDetails!.FieldChecks);
         Assert.Single(result.TypedDetails!.Issues);
         Assert.Single(result.TypedDetails!.Strengths);
         Assert.NotNull(harness.LastRequest.Context?.CharacterDetails);
@@ -214,8 +139,8 @@ public sealed class CloudAnalysisStoryCheckTests
         Assert.Equal(88, details.AvgCompleteness);
         var entry = Assert.Single(details.Characters);
         Assert.Equal("林云", entry.CharacterName);
-        Assert.True(entry.HasStartingState);
-        Assert.Equal(2, entry.KeyEvents.Count);
+        Assert.False(entry.HasStartingState);
+        Assert.Empty(entry.KeyEvents);
         Assert.Single(entry.Issues);
         Assert.Single(entry.Strengths);
     }
@@ -240,7 +165,7 @@ public sealed class CloudAnalysisStoryCheckTests
         Assert.Equal(1, details.TypedSupporting);
         var entry = Assert.Single(details.Characters);
         Assert.Equal("苏瑶", entry.CharacterName);
-        Assert.Equal("导师型", entry.PrimaryLabel);
+        Assert.Equal("", entry.PrimaryLabel);
         Assert.False(entry.IsToolCharacter);
     }
 
@@ -276,18 +201,11 @@ public sealed class CloudAnalysisStoryCheckTests
         Assert.False(result.IsError);
         Assert.Equal("fiction.story.check", harness.LastRequest!.Capability);
         var details = result.TypedDetails!;
-        Assert.NotNull(details.CharacterPageRank);
-        Assert.Equal("林云", details.CharacterPageRank!.TopCharacter);
-        Assert.Equal(1, details.CharacterPageRank.ProtagonistRank);
-        Assert.Equal(3, details.ProtagonistArc.SlidingDeclineChapters);
-        Assert.True(details.ProtagonistArc.N3ProtagonistMarginalized);
-        Assert.Equal(1, details.ChapterHubs!.HubChapterCount);
-        Assert.Equal(2, details.ForeshadowingNetwork!.PlotlineRanks.Count);
-        Assert.Equal(1.2, details.GoldenSentences.GoldenSentenceDensityPerThousand, 1);
-        Assert.Contains(details.Issues, i => i.Code == "N3");
+        Assert.Null(details.CharacterPageRank);
+        Assert.Empty(details.Issues);
 
         var text = ToolDispatcher.ExtractText(result.Content);
-        Assert.Contains("人物网络中心度", text);
+        Assert.Contains("网络结构", text);
         Assert.DoesNotContain("PageRank", text);
         Assert.DoesNotContain("Rank Gini", text);
         Assert.DoesNotContain("Hub Ratio", text);

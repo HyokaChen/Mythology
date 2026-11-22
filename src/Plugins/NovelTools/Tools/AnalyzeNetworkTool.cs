@@ -61,154 +61,17 @@ public sealed class AnalyzeNetworkTool(
     private static NetworkAnalysisDetails MapNetworkResult(JsonElement element)
     {
         var network = GetDimension(element, "network");
-        if (network.ValueKind != JsonValueKind.Object)
-            return new NetworkAnalysisDetails();
-
-        var characterPageRank = default(JsonElement);
-        if (network.TryGetProperty("character-page-rank", out var pr))
-            characterPageRank = pr;
-
-        var chapterHubs = default(JsonElement);
-        if (network.TryGetProperty("chapter-hubs", out var hubs))
-            chapterHubs = hubs;
-
-        var foreshadowing = default(JsonElement);
-        if (network.TryGetProperty("foreshadowing-network", out var fs))
-            foreshadowing = fs;
-
-        var protagonistArc = default(JsonElement);
-        if (network.TryGetProperty("protagonist-arc", out var arc))
-            protagonistArc = arc;
-
-        var golden = default(JsonElement);
-        if (network.TryGetProperty("golden-sentences", out var gs))
-            golden = gs;
-
-        var issues = new List<NetworkIssueEntry>();
-        if (
-            characterPageRank.ValueKind == JsonValueKind.Object
-            && GetDimensionBool(characterPageRank, "n1-protagonist-eclipsed")
-        )
-            issues.Add(
-                new NetworkIssueEntry
-                {
-                    Code = "N1",
-                    Severity = Severity.High,
-                    Description =
-                        $"网络中心度榜首为「{GetDimensionString(characterPageRank, "top-character")}」（主角排名第 {GetDimensionInt(characterPageRank, "protagonist-rank")}），配角喧宾夺主",
-                }
-            );
-        if (
-            characterPageRank.ValueKind == JsonValueKind.Object
-            && GetDimensionBool(characterPageRank, "n2-network-concentrated")
-        )
-            issues.Add(
-                new NetworkIssueEntry
-                {
-                    Code = "N2",
-                    Severity = Severity.Medium,
-                    Description =
-                        $"网络集中度 {GetDimensionScore(characterPageRank, "rank-gini"):F2}，关系过度集中于单一角色",
-                }
-            );
-        if (
-            chapterHubs.ValueKind == JsonValueKind.Object
-            && GetDimensionBool(chapterHubs, "n4-hub-poverty")
-        )
-            issues.Add(
-                new NetworkIssueEntry
-                {
-                    Code = "N4",
-                    Severity = Severity.Medium,
-                    Description = "章节枢纽枯竭：缺少结构性锚点章，存在流水账风险",
-                }
-            );
-        if (
-            foreshadowing.ValueKind == JsonValueKind.Object
-            && GetDimensionBool(foreshadowing, "n5-plotline-drift")
-        )
-            issues.Add(
-                new NetworkIssueEntry
-                {
-                    Code = "N5",
-                    Severity = Severity.Low,
-                    Description = "支线漂移：支线伏笔 PR 超过主线，暗线悄悄变主线",
-                }
-            );
-        if (
-            protagonistArc.ValueKind == JsonValueKind.Object
-            && GetDimensionBool(protagonistArc, "n3-protagonist-marginalized")
-        )
-            issues.Add(
-                new NetworkIssueEntry
-                {
-                    Code = "N3",
-                    Severity = Severity.High,
-                    Description =
-                        $"主角网络中心度连续 {GetDimensionInt(protagonistArc, "sliding-decline-chapters")} 章下滑，存在边缘化风险",
-                }
-            );
-
         return new NetworkAnalysisDetails
         {
-            CharacterPageRank =
-                characterPageRank.ValueKind == JsonValueKind.Object
-                    ? new CharacterPageRankDetails
-                    {
-                        TopCharacter = GetDimensionString(characterPageRank, "top-character"),
-                        ProtagonistRank = GetDimensionInt(characterPageRank, "protagonist-rank"),
-                        RankGini = GetDimensionScore(characterPageRank, "rank-gini"),
-                        HubRatio = GetDimensionScore(characterPageRank, "hub-ratio"),
-                        N1ProtagonistEclipsed = GetDimensionBool(
-                            characterPageRank,
-                            "n1-protagonist-eclipsed"
-                        ),
-                        N2NetworkConcentrated = GetDimensionBool(
-                            characterPageRank,
-                            "n2-network-concentrated"
-                        ),
-                    }
-                    : null,
-            ChapterHubs =
-                chapterHubs.ValueKind == JsonValueKind.Object
-                    ? new ChapterHubsDetails
-                    {
-                        HubChapterCount = GetDimensionInt(chapterHubs, "hub-chapter-count"),
-                        HubTitles = ParseStringList(chapterHubs, "hub-titles"),
-                        RankGini = GetDimensionScore(chapterHubs, "rank-gini"),
-                        N4HubPoverty = GetDimensionBool(chapterHubs, "n4-hub-poverty"),
-                    }
-                    : null,
-            ForeshadowingNetwork =
-                foreshadowing.ValueKind == JsonValueKind.Object
-                    ? new ForeshadowingNetworkDetails
-                    {
-                        PlotlineRanks = ParsePlotlineRanks(foreshadowing),
-                        N5PlotlineDrift = GetDimensionBool(foreshadowing, "n5-plotline-drift"),
-                    }
-                    : null,
-            ProtagonistArc = new ProtagonistArcDetails
-            {
-                SlidingDeclineChapters =
-                    protagonistArc.ValueKind == JsonValueKind.Object
-                        ? GetDimensionInt(protagonistArc, "sliding-decline-chapters")
-                        : 0,
-                N3ProtagonistMarginalized =
-                    protagonistArc.ValueKind == JsonValueKind.Object
-                    && GetDimensionBool(protagonistArc, "n3-protagonist-marginalized"),
-            },
-            GoldenSentences = new GoldenSentencesDetails
-            {
-                GoldenSentenceDensityPerThousand =
-                    golden.ValueKind == JsonValueKind.Object
-                        ? GetDimensionScore(golden, "golden-sentence-density-per-thousand")
-                        : 0,
-                LastSentenceHookScore =
-                    golden.ValueKind == JsonValueKind.Object
-                        ? GetDimensionScore(golden, "last-sentence-hook-score")
-                        : 0,
-            },
-            Issues = issues,
+            // 公开 schema 不暴露 PageRank/Hub/弧线内部结构；只保留可读 issues。
+            Issues = ParseDimensionIssues(network)
+                .Select(issue => new NetworkIssueEntry
+                {
+                    Code = "",
+                    Severity = issue.Severity,
+                    Description = issue.Description,
+                })
+                .ToList(),
         };
     }
 
@@ -237,54 +100,6 @@ public sealed class AnalyzeNetworkTool(
         var sb = new StringBuilder();
         sb.AppendLine("## 🕸️ 网络结构分析报告");
         sb.AppendLine();
-
-        if (d.CharacterPageRank is { } pr)
-        {
-            sb.AppendLine("### 人物网络中心度");
-            sb.AppendLine();
-            sb.AppendLine(
-                $"**关注度榜首**: **{pr.TopCharacter}** | 主角排名: **{pr.ProtagonistRank}**"
-            );
-            sb.AppendLine($"**集中度**: {pr.RankGini:F3} | **枢纽占比**: {pr.HubRatio:F2}");
-            sb.AppendLine();
-        }
-        else
-        {
-            sb.AppendLine("> ⚠️ 人物不足 2 个或缺少段落数据，无法计算角色网络中心度。");
-            sb.AppendLine();
-        }
-
-        if (d.ChapterHubs is { } hubs)
-        {
-            sb.AppendLine("### 章节枢纽");
-            sb.AppendLine();
-            sb.AppendLine($"**枢纽章数**: **{hubs.HubChapterCount}** | 集中度: {hubs.RankGini:F3}");
-            if (hubs.HubTitles.Count > 0)
-                sb.AppendLine($"枢纽章: {string.Join("、", hubs.HubTitles)}");
-            sb.AppendLine();
-        }
-
-        if (d.ForeshadowingNetwork is { } fs)
-        {
-            sb.AppendLine("### 伏笔网络（中心度）");
-            sb.AppendLine();
-            foreach (var rank in fs.PlotlineRanks)
-                sb.AppendLine($"- **{rank.Name}**: {rank.Rank:F3}");
-            sb.AppendLine();
-        }
-
-        sb.AppendLine("### 主角中心度变化");
-        sb.AppendLine(
-            $"连续下滑: **{d.ProtagonistArc.SlidingDeclineChapters}** 章 | 边缘化: {(d.ProtagonistArc.N3ProtagonistMarginalized ? "⚠️ 是" : "否")}"
-        );
-        sb.AppendLine();
-
-        sb.AppendLine("### 金句 / 章末钩子");
-        sb.AppendLine(
-            $"金句密度: **{d.GoldenSentences.GoldenSentenceDensityPerThousand:F2}** 句/千字 | 章末钩子势能: **{d.GoldenSentences.LastSentenceHookScore:F2}**"
-        );
-        sb.AppendLine();
-
         if (d.Issues.Count > 0)
         {
             sb.AppendLine("### 结构风险");
@@ -293,9 +108,12 @@ public sealed class AnalyzeNetworkTool(
                 sb.AppendLine($"{IssueEmoji(issue.Severity)} {issue.Description}");
             sb.AppendLine();
         }
-
-        sb.AppendLine("---");
-        sb.AppendLine("> 结构指标用于诊断参考，不作为评分阈值。");
+        else
+        {
+            sb.AppendLine("未发现需要调整的角色网络问题。");
+            sb.AppendLine();
+        }
+        sb.AppendLine("> 公开维度不提供逐角色中心度明细。");
         return sb.ToString();
     }
 }

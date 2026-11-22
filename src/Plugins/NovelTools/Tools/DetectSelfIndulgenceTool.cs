@@ -58,7 +58,7 @@ public sealed class DetectSelfIndulgenceTool(
         var dim = GetDimension(element, "self-indulgence");
         return new SelfIndulgenceDetails
         {
-            SelfIndulgenceScore = GetDimensionScore(dim, "self-indulgence-score"),
+            SelfIndulgenceScore = GetDimensionScore(dim),
         };
     }
 

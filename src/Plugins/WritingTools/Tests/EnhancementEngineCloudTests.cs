@@ -503,7 +503,7 @@ public sealed class EnhancementEngineCloudTests
                         {
                             ["immersion"] = new Dictionary<string, object>
                             {
-                                ["overall-score"] = 88.0,
+                                ["score"] = 88.0,
                                 ["issues"] = new object[]
                                 {
                                     new Dictionary<string, object?>
@@ -512,7 +512,7 @@ public sealed class EnhancementEngineCloudTests
                                         ["severity"] = Severity.High,
                                         ["description"] = "云端发现精确身高",
                                         ["paragraph-index"] = 0,
-                                        ["impact-score"] = 80,
+                                        
                                     },
                                 },
                             },

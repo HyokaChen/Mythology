@@ -58,7 +58,7 @@ public sealed class EvaluateReaderEngagementTool(
         var dim = GetDimension(element, "engagement");
         return new ReaderEngagementDetails
         {
-            OverallEngagement = GetDimensionScore(dim, "overall-engagement"),
+            OverallEngagement = GetDimensionScore(dim),
         };
     }
 

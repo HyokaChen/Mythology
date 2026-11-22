@@ -59,8 +59,8 @@ public sealed class AnalyzeGeniusCharacterTool(
         {
             GeniusType = GetDimensionString(dim, "genius-type"),
             GeniusLabel = GetDimensionString(dim, "genius-label"),
-            GeniusConfidence = GetDimensionScore(dim, "genius-confidence") * 100,
-            ClichéScore = GetDimensionScore(dim, "cliché-score"),
+            GeniusConfidence = GetDimensionScore(dim),
+            ClichéScore = 0,
             CreativeSuggestions = ParseStringList(dim, "creative-suggestions"),
             Strengths = ParseStringList(dim, "strengths"),
         };

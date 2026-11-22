@@ -70,42 +70,15 @@ public sealed class CheckCharacterCompletenessTool(
             novel?.Characters,
             args.CharacterId
         );
-        var completeness = character.TryGetProperty("completeness", out var comp) ? comp : default;
-
-        var fieldChecks = new List<FieldCheckEntry>();
-        if (
-            completeness.ValueKind == JsonValueKind.Object
-            && completeness.TryGetProperty("field-checks", out var checks)
-            && checks.ValueKind == JsonValueKind.Array
-        )
-        {
-            fieldChecks.AddRange(
-                checks
-                    .EnumerateArray()
-                    .Select(check => new FieldCheckEntry
-                    {
-                        Field = GetDimensionString(check, "field"),
-                        Label = GetDimensionString(check, "label"),
-                        Importance = GetDimensionString(check, "importance"),
-                        IsFilled = GetDimensionBool(check, "is-filled"),
-                    })
-            );
-        }
-
-        var tragic =
-            completeness.ValueKind == JsonValueKind.Object
-            && completeness.TryGetProperty("tragic-analysis", out var tragicJson)
-                ? tragicJson
-                : default;
-
         return new CharacterCompletenessDetails
         {
-            OverallScore = GetDimensionScore(completeness),
-            FieldCompletenessScore = GetDimensionScore(completeness, "field-completeness-score"),
-            TragicHealthScore = GetDimensionScore(completeness, "tragic-health-score"),
-            ArcBalanceScore = GetDimensionScore(completeness, "arc-balance-score"),
-            FieldChecks = fieldChecks,
-            Issues = ParseDimensionIssues(completeness)
+            // 公开 schema 只保留角色级 score/issues/strengths；不再读取字段检查等内部结构。
+            OverallScore = GetDimensionScore(character),
+            FieldCompletenessScore = 0,
+            TragicHealthScore = 0,
+            ArcBalanceScore = 0,
+            FieldChecks = [],
+            Issues = ParseDimensionIssues(character)
                 .Select(i => new CompletenessIssueEntry
                 {
                     Dimension = i.Dimension,
@@ -114,13 +87,9 @@ public sealed class CheckCharacterCompletenessTool(
                     Suggestion = i.Suggestion,
                 })
                 .ToList(),
-            Strengths = ParseStringList(completeness, "strengths"),
-            HasTragicElements =
-                tragic.ValueKind == JsonValueKind.Object
-                && GetDimensionBool(tragic, "has-tragic-elements"),
-            HasResurrectionTaboo =
-                tragic.ValueKind == JsonValueKind.Object
-                && GetDimensionBool(tragic, "has-resurrection-taboo"),
+            Strengths = ParseStringList(character, "strengths"),
+            HasTragicElements = false,
+            HasResurrectionTaboo = false,
         };
     }
 

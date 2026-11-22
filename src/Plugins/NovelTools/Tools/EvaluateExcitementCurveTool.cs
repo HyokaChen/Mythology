@@ -58,7 +58,7 @@ public sealed class EvaluateExcitementCurveTool(
         var dim = GetDimension(element, "excitement");
         return new ExcitementCurveDetails
         {
-            ExcitementScore = GetDimensionScore(dim, "excitement-score"),
+            ExcitementScore = GetDimensionScore(dim),
         };
     }
 
