@@ -665,6 +665,11 @@ public sealed class HttpFictionHarnessContractTests
                         Profile = new WritingProfileInput(
                             ProfileId: "growth-progression",
                             Genre: "都市",
+                            Axes: new Dictionary<string, double>
+                            {
+                                ["growth-progression"] = 0.7,
+                                ["connection-relationship"] = 0.3,
+                            },
                             Tone: "literary"
                         ),
                     },
@@ -680,6 +685,10 @@ public sealed class HttpFictionHarnessContractTests
         var profile = root.GetProperty("profile");
         Assert.Equal("growth-progression", profile.GetProperty("profile-id").GetString());
         Assert.Equal("都市", profile.GetProperty("genre").GetString());
+        Assert.Equal(
+            0.3,
+            profile.GetProperty("axes").GetProperty("connection-relationship").GetDouble()
+        );
         Assert.Equal("literary", profile.GetProperty("tone").GetString());
     }
 

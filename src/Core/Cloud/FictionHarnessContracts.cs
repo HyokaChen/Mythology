@@ -196,16 +196,24 @@ public sealed record AnalysisOptionsInput(
 public sealed record WritingProfileInput(
     string ProfileId = "",
     string Genre = "",
+    IReadOnlyDictionary<string, double>? Axes = null,
     string Tone = "",
     string WritingProfileVersion = "",
     IReadOnlyList<string>? CustomRules = null
 )
 {
-    /// <summary>从本地写作配置构建：profile 决定指标轴，genre 作为 skin 原样上传。</summary>
-    public static WritingProfileInput FromProfile(WritingProfile profile) =>
+    /// <summary>
+    /// 从本地写作配置构建：profile 决定指标轴，genre 作为 skin 原样上传。
+    /// axes 缺省时服务端按 profile-id 单轴处理；传入后允许五轴组合。
+    /// </summary>
+    public static WritingProfileInput FromProfile(
+        WritingProfile profile,
+        IReadOnlyDictionary<string, double>? axes = null
+    ) =>
         new(
             ProfileId: MapProfileId(profile.Genre),
             Genre: profile.Genre ?? "",
+            Axes: axes,
             Tone: profile.EnhancementProfile ?? ""
         );
 
