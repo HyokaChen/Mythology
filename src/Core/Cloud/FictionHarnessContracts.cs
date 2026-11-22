@@ -190,18 +190,24 @@ public sealed record AnalysisOptionsInput(
 
 /// <summary>
 /// 用户写作配置（公开字段）— 云端 WritingProfileInput 的客户端镜像。
+/// ProfileId 是叙事引擎；Genre 是题材皮相（skin），驱动素材提示与题材微调。
 /// Tone 承载增强档位（commercial/literary/balanced），驱动云端增强配置与评分阈值选择。
 /// </summary>
 public sealed record WritingProfileInput(
     string ProfileId = "",
+    string Genre = "",
     string Tone = "",
     string WritingProfileVersion = "",
     IReadOnlyList<string>? CustomRules = null
 )
 {
-    /// <summary>从本地写作配置构建：把本地 genre 一次性映射为 v2 profile；请求只发 profile-id。</summary>
+    /// <summary>从本地写作配置构建：profile 决定指标轴，genre 作为 skin 原样上传。</summary>
     public static WritingProfileInput FromProfile(WritingProfile profile) =>
-        new(ProfileId: MapProfileId(profile.Genre), Tone: profile.EnhancementProfile ?? "");
+        new(
+            ProfileId: MapProfileId(profile.Genre),
+            Genre: profile.Genre ?? "",
+            Tone: profile.EnhancementProfile ?? ""
+        );
 
     private static string MapProfileId(string? genre) =>
         genre switch

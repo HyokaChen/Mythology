@@ -637,7 +637,7 @@ public sealed class HttpFictionHarnessContractTests
     }
 
     [Fact]
-    public async Task CreateInvocation_WritingProfilePayload_CarriesProfileIdAndTone()
+    public async Task CreateInvocation_WritingProfilePayload_CarriesProfileIdSkinAndTone()
     {
         CapturedRequest? invocation = null;
         await CaptureAsync(
@@ -662,7 +662,11 @@ public sealed class HttpFictionHarnessContractTests
                     {
                         Capability = "fiction.story.check",
                         Chapters = [new ChapterInput("ch_1", 1, "第一章", "target", "正文内容")],
-                        Profile = new WritingProfileInput(ProfileId: "growth-progression", Tone: "literary"),
+                        Profile = new WritingProfileInput(
+                            ProfileId: "growth-progression",
+                            Genre: "都市",
+                            Tone: "literary"
+                        ),
                     },
                     "idem-profile-1",
                     CancellationToken.None
@@ -675,6 +679,7 @@ public sealed class HttpFictionHarnessContractTests
         var root = JsonDocument.Parse(invocation!.Body!).RootElement;
         var profile = root.GetProperty("profile");
         Assert.Equal("growth-progression", profile.GetProperty("profile-id").GetString());
+        Assert.Equal("都市", profile.GetProperty("genre").GetString());
         Assert.Equal("literary", profile.GetProperty("tone").GetString());
     }
 
