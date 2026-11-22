@@ -742,6 +742,9 @@ public sealed class ConversationViewModel : ViewModelBase
     /// <summary>对话完成事件（MainWindowViewModel 刷新会话列表）。</summary>
     public event Action? ConversationCompleted;
 
+    /// <summary>首条作者消息已落盘（MainWindowViewModel 立即刷新会话标题）。</summary>
+    public event Action<string>? UserMessageSaved;
+
     /// <summary>历史加载完成事件（View 滚动到底部）。</summary>
     public event Action? HistoryLoaded;
 
@@ -1350,8 +1353,14 @@ public sealed class ConversationViewModel : ViewModelBase
 
         // 实时用户消息落盘后绑定真实 entryId：compact 让消息离开 active 列表后，
         // retry/edit 仍能从目标 parent 精确追加，而不是按可见序号猜测。
-        _engine.UserMessagePersisted += (_, entryId) =>
-            Dispatcher.UIThread.Post(() => BindPersistedUserEntryId(entryId));
+        _engine.UserMessagePersisted += (content, entryId) =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                BindPersistedUserEntryId(entryId);
+                // MANIFEST.title 在 SaveSessionMessages 内已写入；落盘事件到达时
+                // 头部标题应立即刷新，不必等 AgentEnd / compact 结束。
+                UserMessageSaved?.Invoke(content);
+            });
         _engine.OnCompactStart += () =>
         {
             // 先记在调用线程上：CompactAsync 可能在 UI Post 执行前就返回，

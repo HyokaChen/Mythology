@@ -808,6 +808,20 @@ public sealed class MainWindowViewModel : ViewModelBase
                 RefreshRecentConversations();
                 _ = UpdateConversationTitleAsync(vm);
             });
+        vm.UserMessageSaved += content =>
+        {
+            if (!ReferenceEquals(ActiveConversationVm, vm))
+                return;
+            // 用户消息一落盘 MANIFEST.title 就已生成；先立即展示，避免整个
+            // Agent 回合期间头部一直停留在「未命名对话」。
+            if (ConversationTitle == UntitledConversationTitle)
+            {
+                var title = SessionInternalMessages.ExtractTitle(content);
+                if (!string.IsNullOrWhiteSpace(title))
+                    SetConversationTitle(title);
+            }
+            _ = UpdateConversationTitleAsync(vm);
+        };
         vm.CompactStateChanged += active =>
             Dispatcher.UIThread.Post(() =>
             {
