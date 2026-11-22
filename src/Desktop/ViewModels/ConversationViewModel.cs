@@ -57,6 +57,9 @@ public sealed class ConversationViewModel : ViewModelBase
     /// <summary>消息列表。</summary>
     public ObservableCollection<ChatMessageModel> Messages { get; } = [];
 
+    /// <summary>发送按钮是否可见：只有空闲时显示；运行/准备/压缩中让位给停止按钮。</summary>
+    public bool ShowSendButton => !IsBusy;
+
     /// <summary>输入补全建议（@ 文件路径 / # 实体引用共用同一弹窗）。</summary>
     public ObservableCollection<FileSystemItem> Suggestions { get; } = [];
 
@@ -98,6 +101,7 @@ public sealed class ConversationViewModel : ViewModelBase
         {
             this.RaiseAndSetIfChanged(ref field, value);
             this.RaisePropertyChanged(nameof(IsBusy));
+            this.RaisePropertyChanged(nameof(ShowSendButton));
         }
     }
 
@@ -115,6 +119,7 @@ public sealed class ConversationViewModel : ViewModelBase
         {
             this.RaiseAndSetIfChanged(ref _isSubmitting, value);
             this.RaisePropertyChanged(nameof(IsBusy));
+            this.RaisePropertyChanged(nameof(ShowSendButton));
         }
     }
 
@@ -137,6 +142,7 @@ public sealed class ConversationViewModel : ViewModelBase
         {
             this.RaiseAndSetIfChanged(ref _isCompacting, value);
             this.RaisePropertyChanged(nameof(IsBusy));
+            this.RaisePropertyChanged(nameof(ShowSendButton));
         }
     }
 
@@ -1301,7 +1307,10 @@ public sealed class ConversationViewModel : ViewModelBase
         }
     }
 
-    /// <summary>发送命令。</summary>
+    /// <summary>
+    /// 发送命令。本体必须短命（只启动 SendMessageAsync，不 await 整个回合），
+    /// 否则 ReactiveUI 的执行期互斥会让运行中的追加点击全部失效。
+    /// </summary>
     public ReactiveCommand<RxVoid, RxVoid> SendMessageCommand { get; }
 
     /// <summary>停止命令。</summary>
@@ -1338,13 +1347,16 @@ public sealed class ConversationViewModel : ViewModelBase
         _log = log
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ConversationViewModel>.Instance;
 
-        SendMessageCommand = ReactiveCommand.CreateFromTask(SendMessageAsync);
+        // 短命令：SendMessageAsync 自己处理错误并在 finally 收口 IsSubmitting。
+        SendMessageCommand = ReactiveCommand.Create(() =>
+        {
+            _ = SendMessageAsync();
+        });
         StopProcessingCommand = ReactiveCommand.Create(StopProcessing);
         NewConversationCommand = ReactiveCommand.CreateFromTask(NewConversationAsync);
 
         // ReactiveUI 默认会把未观察的命令异常升级为 UnhandledErrorException 并终止进程。
         // 取消是正常控制流；其它异常只提示，绝不能让一次失败把整个 UI 带走。
-        ObserveCommandErrors(SendMessageCommand.ThrownExceptions, "发送");
         ObserveCommandErrors(StopProcessingCommand.ThrownExceptions, "停止");
         ObserveCommandErrors(NewConversationCommand.ThrownExceptions, "新建对话");
 
@@ -1468,9 +1480,7 @@ public sealed class ConversationViewModel : ViewModelBase
     {
         if (Messages.Any(m => m.EntryId == entryId))
             return;
-        var local = Messages.LastOrDefault(m =>
-            m.Sender == MessageSender.User && m.EntryId is null
-        );
+        var local = Messages.LastOrDefault(m => m is { Sender: MessageSender.User, EntryId: null });
         if (local is not null)
             local.EntryId = entryId;
     }
@@ -1674,74 +1684,71 @@ public sealed class ConversationViewModel : ViewModelBase
         FinalizeAgentMessage(null);
     }
 
-    /// <summary>发送消息。</summary>
+    /// <summary>
+    /// 发送入口。运行/准备/压缩中一律拒绝：用户必须先停止，再发送新消息；
+    /// 不允许把输入追加到正在执行的回合。
+    /// </summary>
     private async Task SendMessageAsync()
     {
-        var text = InputText?.Trim() ?? "";
-        if (text.Length == 0)
-            return;
-
-        // 斜杠命令优先于 pending refinement：/new 等不能被当成修改要求发出去。
-        if (TryExecuteCommand(text))
-        {
-            InputText = "";
-            return;
-        }
-
-        // Refinement 流程：用户正在响应"继续修改"的变体
-        if (_pendingRefinement is not null)
-        {
-            var p = _pendingRefinement;
-            _pendingRefinement = null;
-            InputText = "";
-            PushHistory(text);
-
-            IsSubmitting = true;
-            try
-            {
-                // # 实体引用先内联成 类型[ID:xxx]:名称 再拼五段式 prompt
-                var outbound = await InlineEntityReferencesAsync(text);
-                var refinementPrompt = BuildRefinementPrompt(p, outbound);
-
-                if (IsProcessing)
-                {
-                    // Agent 运行中：投递 Core SteeringQueue（turn 边界消费 →
-                    // SteerPromoted + MessageStart 由 HandleAgentEvent 渲染为 user 气泡），
-                    // 与 TUI 的引导排队语义一致（TuiApp.Input.cs SubmitInput）。
-                    var steerId = Guid.NewGuid().ToString("N")[..12];
-                    _bridge.Agent.Steer(
-                        new LlmChatMessage(ChatMessageRoles.User, refinementPrompt),
-                        steerId
-                    );
-                    AddSystemNotice("📝 修改要求已排入当前回合，将在本回合工具步结束后生效");
-                    return;
-                }
-
-                await SendEnginePromptAsync(refinementPrompt);
-            }
-            finally
-            {
-                IsSubmitting = false;
-            }
-            return;
-        }
-
-        // 普通消息：Agent 处理中不排队（发送按钮此时隐藏，Enter 路径由此守卫兜底）
-        if (IsBusy)
-            return;
-
-        IsSubmitting = true;
+        var ownsSubmitting = false;
         try
         {
-            var sent = await InlineEntityReferencesAsync(text);
-            PushHistory(text);
+            var text = InputText?.Trim() ?? "";
+            if (text.Length == 0)
+                return;
+
+            // 斜杠命令优先于 pending refinement：/new 等不能被当成修改要求发出去。
+            if (TryExecuteCommand(text))
+            {
+                InputText = "";
+                return;
+            }
+
+            // 运行/准备/压缩中：保留输入框内容，只提示先停止。
+            if (IsBusy)
+            {
+                AddSystemNotice("Agent 正在运行，请先停止后再发送");
+                return;
+            }
+
             InputText = "";
+            PushHistory(text);
+            IsSubmitting = true;
+            ownsSubmitting = true;
+
+            // Refinement 流程：用户正在响应"继续修改"的变体
+            if (_pendingRefinement is { } pending)
+            {
+                _pendingRefinement = null;
+                var refinement = await BuildRefinementPromptAsync(pending, text);
+                await SendEnginePromptAsync(refinement);
+                return;
+            }
+
+            var sent = await InlineEntityReferencesAsync(text);
             await SendEnginePromptAsync(sent, displayText: text);
+        }
+        catch (OperationCanceledException)
+        {
+            // 用户停止：引擎已落盘中断事件。
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "发送失败");
+            Dispatcher.UIThread.Post(() => AddSystemNotice($"发送失败：{ex.Message}"));
         }
         finally
         {
-            IsSubmitting = false;
+            if (ownsSubmitting)
+                IsSubmitting = false;
         }
+    }
+
+    /// <summary>构造 refinement 的投递 prompt：内联 # 实体引用后拼五段式 prompt。</summary>
+    private async Task<string> BuildRefinementPromptAsync(PendingRefinement pending, string text)
+    {
+        var outbound = await InlineEntityReferencesAsync(text);
+        return BuildRefinementPrompt(pending, outbound);
     }
 
     /// <summary>
@@ -1806,10 +1813,10 @@ public sealed class ConversationViewModel : ViewModelBase
         }
     }
 
-    /// <summary>进入用户消息内联编辑：同一时刻只允许一条消息在编辑。</summary>
+    /// <summary>进入用户消息内联编辑：同一时刻只允许一条消息在编辑；运行中禁止编辑。</summary>
     public void BeginEditUserMessage(ChatMessageModel message)
     {
-        if (IsBusy || message.Sender != MessageSender.User)
+        if (message.Sender != MessageSender.User || IsBusy)
             return;
 
         foreach (var item in Messages)
@@ -1831,12 +1838,10 @@ public sealed class ConversationViewModel : ViewModelBase
     /// </summary>
     public async Task SubmitUserEditAsync(ChatMessageModel message)
     {
-        if (
-            IsBusy
-            || _bridge.IsProcessing
-            || _editSubmitting
-            || message.Sender != MessageSender.User
-        )
+        if (_editSubmitting || message.Sender != MessageSender.User)
+            return;
+
+        if (IsBusy || _bridge.IsProcessing)
             return;
 
         _editSubmitting = true;
@@ -1868,6 +1873,25 @@ public sealed class ConversationViewModel : ViewModelBase
         {
             _editSubmitting = false;
         }
+    }
+
+    /// <summary>
+    /// Esc 的单一优先级：先清空草稿，再停止当前回合。
+    /// 有文字时绝不直接中断，避免用户只想清空输入却打断生成。
+    /// </summary>
+    public bool HandleEscape()
+    {
+        if (!string.IsNullOrEmpty(InputText))
+        {
+            InputText = "";
+            return true;
+        }
+
+        if (!IsBusy)
+            return false;
+
+        StopProcessingCommand.Execute().Subscribe();
+        return true;
     }
 
     /// <summary>
@@ -2002,7 +2026,7 @@ public sealed class ConversationViewModel : ViewModelBase
         var ordinal = 0;
         for (var i = 0; i <= messageIndex && i < Messages.Count; i++)
         {
-            if (Messages[i].Sender == MessageSender.User)
+            if (Messages[i] is { Sender: MessageSender.User })
                 ordinal++;
         }
         return ordinal - 1;
@@ -2038,6 +2062,7 @@ public sealed class ConversationViewModel : ViewModelBase
     private void ResetTransientMessageState()
     {
         Messages.Clear();
+        _bridge.Agent.ClearInjectQueue();
         ClearPendingTurnAnchor();
         _pendingEchoText = null;
         _compactStartObserved = false;
@@ -2119,6 +2144,12 @@ public sealed class ConversationViewModel : ViewModelBase
                 _pendingEchoText = null;
                 break;
 
+            // 下一轮开始：为新回合建立流式落点。
+            case TurnStart:
+                if (_agentMessage is null)
+                    CreateAgentPlaceholder();
+                break;
+
             // 用户消息（含注入的审计/系统消息）→ 创建用户气泡
             case MessageStart { Message.Role: LlmTornado.Code.ChatMessageRoles.User } ms:
                 var text = ms.Message.Content ?? "";
@@ -2129,8 +2160,7 @@ public sealed class ConversationViewModel : ViewModelBase
                 // 会与发送时先行的原文气泡并存，形成“同一条消息出现两次”。
                 if (IsRuntimeRefTaggedUserMessage(text))
                     break;
-                // 本轮已先行插入的用户气泡：吞掉 Loop 回显（一次性内容匹配；
-                // residual steer 回显先于本回合 user 消息且文本不同，不受影响）
+                // 本轮已先行插入的用户气泡：吞掉 Loop 回显（一次性内容匹配）。
                 if (_pendingEchoText is not null && text == _pendingEchoText)
                 {
                     _pendingEchoText = null;

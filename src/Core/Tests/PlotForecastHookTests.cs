@@ -121,11 +121,11 @@ public sealed class PlotForecastHookTests : IDisposable
 
         await hook.AfterToolCallAsync(Context("write_chapter"), ct);
 
-        var queued = agent.InjectQueue.DequeueAllWithIds();
+        var queued = agent.InjectQueue.DequeueAll();
         var single = Assert.Single(queued);
-        Assert.StartsWith(PlotForecastFormatter.Prefix, single.Message.Content);
-        Assert.Contains("下一章：第2章", single.Message.Content, StringComparison.Ordinal);
-        Assert.Contains("笔记线索：", single.Message.Content, StringComparison.Ordinal);
+        Assert.StartsWith(PlotForecastFormatter.Prefix, single.Content);
+        Assert.Contains("下一章：第2章", single.Content, StringComparison.Ordinal);
+        Assert.Contains("笔记线索：", single.Content, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -137,10 +137,10 @@ public sealed class PlotForecastHookTests : IDisposable
         var hook = new PlotForecastHook(agent, _store);
 
         await hook.AfterToolCallAsync(Context("write_chapter"), ct);
-        agent.InjectQueue.DequeueAllWithIds();
+        agent.InjectQueue.DequeueAll();
         await hook.AfterToolCallAsync(Context("write_chapter"), ct);
 
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class PlotForecastHookTests : IDisposable
         var hook = new PlotForecastHook(agent, _store);
 
         await hook.AfterToolCallAsync(Context("write_chapter"), ct);
-        agent.InjectQueue.DequeueAllWithIds();
+        agent.InjectQueue.DequeueAll();
 
         await _store.SaveNote(
             new AuthorNote
@@ -167,12 +167,8 @@ public sealed class PlotForecastHookTests : IDisposable
         );
         await hook.AfterToolCallAsync(Context("manage_note"), ct);
 
-        var queued = agent.InjectQueue.DequeueAllWithIds();
-        Assert.Contains(
-            "决战前夜",
-            Assert.Single(queued).Message.Content,
-            StringComparison.Ordinal
-        );
+        var queued = agent.InjectQueue.DequeueAll();
+        Assert.Contains("决战前夜", Assert.Single(queued).Content, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -186,21 +182,21 @@ public sealed class PlotForecastHookTests : IDisposable
             Context("write_chapter", isError: true),
             ct
         );
-        Assert.Empty(errorAgent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(errorAgent.InjectQueue.DequeueAll());
 
         var otherAgent = MakeAgent();
         await new PlotForecastHook(otherAgent, _store).AfterToolCallAsync(
             Context("get_writing_stats"),
             ct
         );
-        Assert.Empty(otherAgent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(otherAgent.InjectQueue.DequeueAll());
 
         var noNovelAgent = MakeAgent(novelId: null);
         await new PlotForecastHook(noNovelAgent, _store).AfterToolCallAsync(
             Context("write_chapter"),
             ct
         );
-        Assert.Empty(noNovelAgent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(noNovelAgent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -223,6 +219,6 @@ public sealed class PlotForecastHookTests : IDisposable
 
         await new PlotForecastHook(agent, _store).AfterToolCallAsync(Context("write_chapter"), ct);
 
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 }

@@ -3,6 +3,8 @@ using Core.Data;
 using Core.Shared;
 using LlmTornado.Code;
 using Tui.Controls;
+using Tui.Services;
+using XenoAtom.Terminal.UI.Controls;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace Tui;
@@ -14,8 +16,8 @@ public sealed partial class TuiApp
     // ── 输入处理 ──
 
     /// <summary>
-    /// 提交用户输入：处理粘贴防重、Refinement 流程、斜杠命令、内联引用替换，
-    /// 并根据 Agent 运行状态决定走 Steering（插队）还是新 Prompt。
+    /// 提交用户输入：处理粘贴防重、Refinement 流程、斜杠命令、内联引用替换；
+    /// Agent 运行中拒绝新输入，必须先停止再发送。
     /// </summary>
     private void SubmitInput()
     {
@@ -35,6 +37,13 @@ public sealed partial class TuiApp
         {
             _inputText.Value = "";
             HandleSlashCommand(text);
+            return;
+        }
+
+        // 运行/提交准备中：必须先停止。保留输入框内容，不追加、不并发 Prompt。
+        if (_agent.IsRunning || _isPromptPending)
+        {
+            ToastService.Warning("Agent 正在运行，请先停止后再发送");
             return;
         }
 
@@ -107,20 +116,28 @@ public sealed partial class TuiApp
         var processedText = InlineFileReferences(text);
         processedText = InlineEntityReferences(processedText);
         var ct2 = _appCts?.Token ?? CancellationToken.None;
+        _isPromptPending = true;
+        _ = RunPromptAsync(processedText, ct2);
+    }
 
-        if (_agent.IsRunning || _isPromptPending)
+    /// <summary>
+    /// Esc：先清空草稿，再中断运行中的 Agent；有文字时绝不直接中断。
+    /// </summary>
+    internal bool HandleEscape()
+    {
+        if (!string.IsNullOrEmpty(_inputText.Value))
         {
-            // ★ Loop 运行中（或即将运行 — 粘贴防重）：消息入 SteeringQueue
-            var steerId = Guid.NewGuid().ToString("N")[..12];
-            _agent.Steer(new LlmChatMessage(ChatMessageRoles.User, processedText), steerId);
-            _conversationPanel.AddWaitingUserMessage(processedText, steerId);
+            _inputText.Value = "";
+            return true;
         }
-        else
+
+        if (_agent.IsRunning)
         {
-            // ★ Loop 空闲：正常触发新对话
-            _isPromptPending = true;
-            _ = RunPromptAsync(processedText, ct2);
+            AbortAgent();
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>将输入文本追加到会话输入历史并持久化。</summary>

@@ -29,10 +29,7 @@ public sealed class ConversationPanel
     private readonly Dictionary<string, string> _toolCallNames = new(); // 工具调用名称
     private readonly Dictionary<string, string> _toolCallArgs = new(); // 工具调用参数
     private readonly HashSet<string> _pendingToolKeys = new(); // 参数生成中、尚未开始执行的工具 key
-    private readonly Dictionary<string, int> _steerWaitingIndices = new(); // steerId → waiting 占位索引
-    private readonly Queue<string> _steerWaitingIds = new(); // Waiting 占位 ID 的 FIFO 队列
     private int? _compactProgressIndex; // compact 进行中的占位索引
-    private bool _isSteerPromoted; // 标记：下一个 OnUserMessage 来自 steer 转正，不调 Clear
 
     /// <summary>explore 工具变体选择事件。参数：toolCallId, details object。</summary>
     public event Action<string, object?>? OnExploreVariant;
@@ -146,39 +143,9 @@ public sealed class ConversationPanel
     /// </summary>
     private void WireEvents()
     {
-        _adapter.OnSteerPromoted += (steerId, text) =>
-        {
-            // Hook 信号 / CRUD inject → 无 waiting 需要删除
-            if (string.IsNullOrEmpty(steerId))
-                return;
-
-            // 删除对应的 waiting 占位（索引匹配 + 偏移修正）
-            RemoveWaitingItem(steerId);
-
-            switch (_steerWaitingIds.Count)
-            {
-                // 从 FIFO 队列中出队（保持一致性）
-                case > 0 when _steerWaitingIds.Peek() == steerId:
-                    _steerWaitingIds.Dequeue();
-                    break;
-                case > 0:
-                    // 防御性：FIFO 顺序不匹配，清空队列
-                    _steerWaitingIds.Clear();
-                    break;
-            }
-
-            // 标记：下一个 OnUserMessage 是 steer 转正，不调 Clear
-            _isSteerPromoted = true;
-        };
-
         _adapter.OnUserMessage += text =>
         {
-            // ★ P0c: steer 转正时不调 Clear（waiting 阶段不破坏流式 assistant）
-            if (!_isSteerPromoted)
-            {
-                _streamBubbleManager.Clear();
-            }
-            _isSteerPromoted = false;
+            _streamBubbleManager.Clear();
 
             var userBlock = new TextBlock($"👤 {text}")
                 .TextAlignment(TextAlignment.Left)
@@ -653,137 +620,5 @@ public sealed class ConversationPanel
                 Padding = new Thickness(3, 1, 3, 1),
             }
         );
-    }
-
-    /// <summary>
-    /// 添加 Waiting 占位气泡 — 用户运行中输入时立即显示。
-    /// 不调用 _streamBubbleManager.Clear()，不破坏正在流式的 assistant。
-    /// </summary>
-    /// <param name="text">消息文本。</param>
-    /// <param name="steerId">Steer 标识符，用于后续转正时匹配删除。</param>
-    public void AddWaitingUserMessage(string text, string steerId)
-    {
-        // ① 不调 _streamBubbleManager.Clear() — 关键约束 C1
-
-        // ② 构建 waiting 气泡
-        var waitingBlock = new TextBlock($"⏳ {text}")
-            .TextAlignment(TextAlignment.Left)
-            .Wrap(true)
-            .HorizontalAlignment(Align.Stretch)
-            .Style(
-                new TextBlockStyle
-                {
-                    Foreground = _colors.ThinkingBubbleFg,
-                    Background = _colors.ThinkingBubbleBg,
-                    FillBackground = true,
-                }
-            );
-
-        var item = new DocumentFlowItem
-        {
-            Content = new FlowDocument().Add(waitingBlock),
-            Alignment = DocumentFlowAlignment.Stretch,
-            BackgroundStyle = Style
-                .None.WithBackground(_colors.ThinkingBubbleBg)
-                .WithForeground(_colors.ThinkingBubbleFg),
-            Padding = new Thickness(3, 1, 3, 1),
-        };
-
-        Flow.Items.Add(item);
-
-        // ③ 追踪：存索引 + FIFO 队列
-        _steerWaitingIndices[steerId] = Flow.Items.Count - 1;
-        _steerWaitingIds.Enqueue(steerId);
-    }
-
-    /// <summary>
-    /// 按 steerId 查找并删除 Flow.Items 中的 waiting 占位。
-    /// 使用索引追踪，删除后修正所有 >idx 的索引（含 _toolCallItemIndices 和 _steerWaitingIndices）。
-    /// </summary>
-    /// <param name="steerId">Steer 标识符。</param>
-    /// <returns>是否成功删除。</returns>
-    private bool RemoveWaitingItem(string steerId)
-    {
-        if (!_steerWaitingIndices.Remove(steerId, out var idx))
-            return false;
-
-        if (idx < 0 || idx >= Flow.Items.Count)
-            return false;
-
-        Flow.Items.RemoveAt(idx);
-
-        // 修正所有 >idx 的索引（RemoveAt 导致后续项前移 1 位）
-        AdjustIndicesAfterRemoval(idx);
-        return true;
-    }
-
-    /// <summary>
-    /// 删除索引 removedIdx 处的项后，修正所有 >removedIdx 的索引。
-    /// 同时修正 _toolCallItemIndices 和 _steerWaitingIndices。
-    /// </summary>
-    /// <param name="removedIdx">被删除项的索引。</param>
-    private void AdjustIndicesAfterRemoval(int removedIdx)
-    {
-        // 修正 _toolCallItemIndices
-        foreach (
-            var key in _toolCallItemIndices.Keys.Where(key =>
-                _toolCallItemIndices[key] > removedIdx
-            )
-        )
-        {
-            _toolCallItemIndices[key]--;
-        }
-
-        // 修正 _steerWaitingIndices
-        foreach (
-            var key in _steerWaitingIndices.Keys.Where(key =>
-                _steerWaitingIndices[key] > removedIdx
-            )
-        )
-        {
-            _steerWaitingIndices[key]--;
-        }
-    }
-
-    /// <summary>
-    /// 清除所有 Waiting 占位气泡 — 中断时调用。
-    /// 同时清空内部追踪队列。
-    /// 逆序删除避免索引偏移问题。
-    /// </summary>
-    public void ClearAllWaiting()
-    {
-        if (_steerWaitingIndices.Count == 0)
-            return;
-
-        // 收集所有索引并按降序排列，从后往前删避免偏移
-        var indices = _steerWaitingIndices
-            .Values.Where(i => i >= 0 && i < Flow.Items.Count)
-            .OrderByDescending(i => i)
-            .ToList();
-
-        foreach (var idx in indices)
-        {
-            Flow.Items.RemoveAt(idx);
-        }
-
-        // 修正 _toolCallItemIndices：所有 >最小被删索引 的索引减去删除数量
-        if (indices.Count > 0)
-        {
-            var minRemoved = indices.Min();
-            var removeCount = indices.Count;
-            foreach (var key in _toolCallItemIndices.Keys)
-            {
-                if (_toolCallItemIndices[key] >= minRemoved + removeCount)
-                    _toolCallItemIndices[key] -= removeCount;
-                else if (_toolCallItemIndices[key] >= minRemoved)
-                {
-                    // 在被删区间内 — 不应发生（waiting item 不与 tool call 重叠）
-                    // 防御性：保持不变
-                }
-            }
-        }
-
-        _steerWaitingIds.Clear();
-        _steerWaitingIndices.Clear();
     }
 }

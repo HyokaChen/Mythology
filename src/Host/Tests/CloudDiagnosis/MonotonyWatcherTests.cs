@@ -316,14 +316,14 @@ public sealed class MonotonyHookIntegrationTests
             };
             var before = agent.InjectQueue.HasPending ? 1 : 0;
             await hook.AfterToolCallAsync(ctx, CancellationToken.None);
-            var after = agent.InjectQueue.DequeueAllWithIds();
+            var after = agent.InjectQueue.DequeueAll();
 
             // 找 [风格观察] 注入
             foreach (var m in after)
-                if (((LlmChatMessage)m.Message).Content?.Contains("[风格观察]") == true)
+                if (((LlmChatMessage)m).Content?.Contains("[风格观察]") == true)
                 {
                     inspireCount++;
-                    firstInspireText ??= ((LlmChatMessage)m.Message).Content;
+                    firstInspireText ??= ((LlmChatMessage)m).Content;
                 }
             _ = before;
         }
@@ -394,9 +394,9 @@ public sealed class MonotonyHookIntegrationTests
         );
 
         // L2-1/ACTION 轮：不应出现灵感信号
-        var drained = agent.InjectQueue.DequeueAllWithIds();
+        var drained = agent.InjectQueue.DequeueAll();
         Assert.DoesNotContain(drained, m =>
-            ((LlmChatMessage)m.Message).Content?.Contains("[风格观察]") == true
+            ((LlmChatMessage)m).Content?.Contains("[风格观察]") == true
         );
     }
 

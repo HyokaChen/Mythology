@@ -1,8 +1,11 @@
-﻿using Core.Agent;
+﻿using System.Reflection;
+using Core.Agent;
 using Core.Data;
 using Core.Stability;
 using LlmTornado.Code;
 using Tui.Services;
+using XenoAtom.Terminal;
+using XenoAtom.Terminal.UI;
 using Xunit;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
@@ -317,4 +320,58 @@ public sealed class TuiAppSlashCommandIntegrationTests : IAsyncDisposable
         Assert.Equal(ContextMode.Continuation, H.Agent.ContextManagement!.Mode);
         Assert.Single(H.Registry.GetToolsByPlugin("Context Continuation"));
     }
+
+    [Fact]
+    public void Escape_WithDraft_ClearsInput()
+    {
+        ComposerText.Value = "草稿";
+
+        Assert.True(InvokeHandleEscape());
+
+        Assert.Equal("", ComposerText.Value);
+    }
+
+    [Fact]
+    public void SubmitInput_WhileRunning_IsRejectedAndKeepsDraft()
+    {
+        try
+        {
+            H.SetAgentState(Core.Agent.AgentStateEnum.Running);
+            H.SubmitInput("等停止后再发");
+            Assert.Equal("等停止后再发", H.ComposerTextValue);
+        }
+        finally
+        {
+            H.SetAgentState(Core.Agent.AgentStateEnum.Idle);
+            ComposerText.Value = "";
+        }
+    }
+
+    [Fact]
+    public void GlobalEscapeCommand_IsRegisteredAndClearsComposer()
+    {
+        var root = (Visual)
+            typeof(TuiApp)
+                .GetField("_rootVisual", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(H.App)!;
+        var command = root.Commands.Single(c => c.Id == "App.EscapePriority");
+        Assert.Equal(TerminalKey.Escape, command.Gesture?.Key);
+
+        ComposerText.Value = "草稿";
+        command.Execute(root);
+
+        Assert.Equal("", ComposerText.Value);
+    }
+
+    private State<string?> ComposerText =>
+        (State<string?>)
+            typeof(TuiApp)
+                .GetField("_inputText", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(H.App)!;
+
+    private bool InvokeHandleEscape() =>
+        (bool)
+            typeof(TuiApp)
+                .GetMethod("HandleEscape", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(H.App, null)!;
 }

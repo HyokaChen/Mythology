@@ -176,6 +176,37 @@ internal sealed class TuiSlashTestHarness : IAsyncDisposable
 
     internal void SetSessionId(string sessionId) => _sessionIdField.SetValue(App, sessionId);
 
+    /// <summary>当前输入框文本（真实语义按键测试轮询用）。</summary>
+    internal string? ComposerTextValue => ((State<string?>)_inputTextField.GetValue(App)!).Value;
+
+    /// <summary>把焦点移回提示输入框（真实按键测试用，必须在 UI 线程调用）。</summary>
+    internal void FocusPromptEditor() => PromptEditor.App!.Focus(PromptEditor);
+
+    /// <summary>把焦点移到指定视觉（真实按键测试用，必须在 UI 线程调用）。</summary>
+    internal void FocusVisual(Visual visual) => PromptEditor.App!.Focus(visual);
+
+    /// <summary>测试用：把 Agent 状态直接置为 Running/Idle（不启动真实 LLM 回合）。</summary>
+    internal void SetAgentState(AgentStateEnum state) =>
+        typeof(Agent)
+            .GetField(
+                "<AgentStateEnum>k__BackingField",
+                BindingFlags.Instance | BindingFlags.NonPublic
+            )!
+            .SetValue(Agent, state);
+
+    /// <summary>右侧设定栏的搜索框：用于把焦点移出输入框，验证全局 Esc。</summary>
+    internal Visual GetSetUpSearchBox()
+    {
+        var setUp = typeof(TuiApp)
+            .GetField("_setUpPanel", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(App)!;
+        return (Visual)
+            setUp
+                .GetType()
+                .GetField("_searchBox", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(setUp)!;
+    }
+
     internal void InvokeSlashCommand(string input) => _handleSlashCommand.Invoke(App, [input]);
 
     /// <summary>只设置输入框文本（不回车）；用于触发真实 update loop 的补全链路。</summary>

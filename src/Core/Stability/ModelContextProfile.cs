@@ -384,19 +384,6 @@ public sealed record ModelContextProfile
         };
 
     /// <summary>
-    /// Steer 消息每 turn 最大投递条数。
-    /// 大上下文模型可承受更多 steer 消息的上下文开销。
-    /// 1M → 5, 128K → 3, 8K → 2。
-    /// </summary>
-    public int ScaledMaxSteerPerTurn =>
-        ContextWindowTokens switch
-        {
-            >= 500_000 => 5,
-            >= 100_000 => 3,
-            _ => 2,
-        };
-
-    /// <summary>
     /// 工具结果截断上限（P1）：超长工具结果头尾截断的最大字符数。
     /// 修复：原先硬编码 10,000 字符——8K 模型一个结果即占 ~31% 窗口（过大），
     /// 1M 模型又过度保守、丢失本可保留的细节。

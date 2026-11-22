@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text;
 using ClientPlatform;
+using Core.Agent;
 using LlmTornado;
 using LlmTornado.Code;
 using Tui.Controls;
@@ -14,6 +15,7 @@ using XenoAtom.Terminal.UI.Rendering;
 using XenoAtom.Terminal.UI.Styling;
 using XenoAtom.Terminal.UI.Threading;
 using Xunit;
+using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace Tui.Tests;
 
@@ -82,6 +84,23 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     private Task DispatchAsync(string input) =>
         Dispatcher.Current.InvokeAsync(() => _harness.SubmitInput(input));
 
+    /// <summary>在 UI 线程读输入框文本（State.get 有线程亲和性）。</summary>
+    private async Task<string?> ReadComposerAsync() =>
+        await Dispatcher.Current.InvokeAsync(() => _harness.ComposerTextValue);
+
+    private async Task WaitForComposerEmptyAsync()
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (true)
+        {
+            if (string.IsNullOrEmpty(await ReadComposerAsync()))
+                return;
+            if (DateTime.UtcNow > deadline)
+                throw new Xunit.Sdk.XunitException("等待超时: Esc 未清空输入框");
+            await Task.Delay(25);
+        }
+    }
+
     /// <summary>轮询虚拟终端渲染输出出现全部子串（对话框标题/Toast 文本）。</summary>
     private async Task WaitForOutputAsync(params string[] substrings)
     {
@@ -122,6 +141,201 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
             HttpRequestMessage request,
             CancellationToken cancellationToken
         ) => Task.FromResult(responder(request));
+    }
+
+    // ── 真实按键路径 / SIGINT：不走反射直接调 HandleEscape，由 InMemoryTerminalBackend
+    //    推真实 TerminalKeyEvent，经 TerminalApp 的命令/焦点路由处理。 ──
+
+    [Fact]
+    public async Task Escape_RealKeyPath_ClearsComposer()
+    {
+        await Dispatcher.Current.InvokeAsync(() =>
+        {
+            _harness.FocusPromptEditor();
+            _harness.SetInputText("草稿");
+        });
+
+        Backend.PushEvent(new TerminalKeyEvent { Key = TerminalKey.Escape });
+
+        await WaitForComposerEmptyAsync();
+        Assert.Equal("", await ReadComposerAsync());
+    }
+
+    [Fact]
+    public async Task GlobalEscape_RealKeyPath_WhenFocusOutsideComposer()
+    {
+        var search = _harness.GetSetUpSearchBox();
+        try
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.FocusPromptEditor();
+                _harness.SetInputText("草稿");
+                _harness.FocusVisual(search);
+            });
+            Assert.True(await Dispatcher.Current.InvokeAsync(() => search.HasFocus));
+
+            Backend.PushEvent(new TerminalKeyEvent { Key = TerminalKey.Escape });
+
+            await WaitForComposerEmptyAsync();
+        }
+        finally
+        {
+            await Dispatcher.Current.InvokeAsync(() => _harness.FocusPromptEditor());
+        }
+    }
+
+    [Fact]
+    public async Task CtrlC_RealKeyPath_ClearsDraftThenAborts()
+    {
+        try
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Running);
+                _harness.FocusPromptEditor();
+                _harness.SetInputText("草稿");
+            });
+
+            // #1：Ctrl+C = Esc，先清空草稿，不中断。
+            Backend.PushEvent(
+                new TerminalKeyEvent
+                {
+                    Key = TerminalKey.Unknown,
+                    Char = TerminalChar.CtrlC,
+                    Modifiers = TerminalModifiers.Ctrl,
+                }
+            );
+            await WaitForComposerEmptyAsync();
+            Assert.True(_harness.Agent.IsRunning);
+
+            // #2：输入为空，才真正中断。
+            Backend.PushEvent(
+                new TerminalKeyEvent
+                {
+                    Key = TerminalKey.Unknown,
+                    Char = TerminalChar.CtrlC,
+                    Modifiers = TerminalModifiers.Ctrl,
+                }
+            );
+            await WaitForOutputAsync("Agent 已中断");
+        }
+        finally
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Idle);
+                _harness.SetInputText("");
+                _harness.FocusPromptEditor();
+            });
+        }
+    }
+
+    [Fact]
+    public async Task CtrlS_RealKeyPath_StillAbortsImmediately()
+    {
+        try
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Running);
+                _harness.FocusPromptEditor();
+                _harness.SetInputText("草稿");
+            });
+
+            Backend.PushEvent(
+                new TerminalKeyEvent
+                {
+                    Key = TerminalKey.Unknown,
+                    Char = TerminalChar.CtrlS,
+                    Modifiers = TerminalModifiers.Ctrl,
+                }
+            );
+
+            await WaitForOutputAsync("Agent 已中断");
+        }
+        finally
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Idle);
+                _harness.SetInputText("");
+                _harness.FocusPromptEditor();
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Sigint_WithSelection_CopiesInsteadOfEscaping()
+    {
+        try
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Running);
+                _harness.FocusPromptEditor();
+                _harness.SetInputText("选中文本");
+            });
+            Backend.PushEvent(
+                new TerminalKeyEvent
+                {
+                    Key = TerminalKey.Unknown,
+                    Char = TerminalChar.CtrlA,
+                    Modifiers = TerminalModifiers.Ctrl,
+                }
+            );
+            await Task.Delay(100);
+            Assert.True(
+                await Dispatcher.Current.InvokeAsync(() => _harness.PromptEditor.HasSelection)
+            );
+
+            await Task.Run(() => _harness.App.RequestEscapeFromHost());
+            await Task.Delay(100);
+
+            Assert.Equal("选中文本", await ReadComposerAsync());
+            Assert.True(_harness.Agent.IsRunning);
+        }
+        finally
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Idle);
+                _harness.SetInputText("");
+                _harness.FocusPromptEditor();
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Sigint_RequestEscapeFromHost_StagesLikeEsc()
+    {
+        try
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Running);
+                _harness.FocusPromptEditor();
+                _harness.SetInputText("草稿");
+            });
+
+            // #1：先清空草稿。
+            await Task.Run(() => _harness.App.RequestEscapeFromHost());
+            await WaitForComposerEmptyAsync();
+            Assert.True(_harness.Agent.IsRunning);
+
+            // #2：输入为空，才中断。
+            await Task.Run(() => _harness.App.RequestEscapeFromHost());
+            await WaitForOutputAsync("Agent 已中断");
+        }
+        finally
+        {
+            await Dispatcher.Current.InvokeAsync(() =>
+            {
+                _harness.SetAgentState(AgentStateEnum.Idle);
+                _harness.SetInputText("");
+                _harness.FocusPromptEditor();
+            });
+        }
     }
 
     [Fact]

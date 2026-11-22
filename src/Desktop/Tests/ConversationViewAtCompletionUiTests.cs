@@ -2509,8 +2509,22 @@ public sealed class ConversationViewAtCompletionUiTests : IDisposable
                                         Message: var mountedMessage,
                                     }
                                 && ReferenceEquals(mountedMessage, user)
+                            )
+                        // 动作条是行内后挂的：只等 user 行会在高负载下采到 38px 的
+                        // 半成品 content 行。必须等内容行也完成布局再断言高度。
+                        && view.GetVisualDescendants()
+                            .OfType<ContentPresenter>()
+                            .Any(p =>
+                                p.DataContext
+                                    is Desktop.Models.ConversationRow
+                                    {
+                                        Message: var contentMessage,
+                                        Kind: Desktop.Models.ConversationRowKind.Content,
+                                    }
+                                && ReferenceEquals(contentMessage, content)
+                                && p.Bounds.Height >= 69
                             ),
-                    "探针行挂载"
+                    "探针行与动作条挂载"
                 );
 
                 var actualRows = view.GetVisualDescendants()

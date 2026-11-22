@@ -591,8 +591,8 @@ public sealed class SnapshotL2_4IntegrationTests
         await hook.AfterToolCallAsync(ctx, CancellationToken.None);
 
         var messages = agent
-            .InjectQueue.DequeueAllWithIds()
-            .Select(item => ((LlmChatMessage)item.Message).Content ?? "")
+            .InjectQueue.DequeueAll()
+            .Select(message => ((LlmChatMessage)message).Content ?? "")
             .ToList();
         Assert.Contains(messages, m => m.Contains("参考数据来自 11 章前"));
     }

@@ -674,7 +674,7 @@ public sealed class DiagnosisSchedulerTests
 
         // 若 L1/L2 有命中则走云端；此处仅断言「要么跳过说明、要么云端信号」必出现其一，
         // 且若为跳过说明则必须包含锚点文本。
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.True(
             injected.Content!.Contains("[云端诊断]") || injected.Content.Contains("写作事件信号"),
             "应注入云端信号或本地信号"

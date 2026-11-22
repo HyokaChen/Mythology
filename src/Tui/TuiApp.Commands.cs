@@ -145,6 +145,26 @@ public sealed partial class TuiApp
                 Execute = _ => AbortAgent(),
             }
         );
+        // 全局 Esc 兜底：焦点不在输入框（面板/消息区/按钮）时仍可清空→撤队→中断。
+        // 输入框/补全弹窗/模态对话框有自己的 Esc 语义，必须让位，避免双处理或误停后台回合。
+        _rootVisual.AddCommand(
+            new Command
+            {
+                Id = "App.EscapePriority",
+                Name = "escape.priority",
+                LabelMarkup = "[dim]Esc[/]",
+                Gesture = new KeyGesture(TerminalKey.Escape),
+                Presentation = CommandPresentation.None,
+                // 输入框/弹窗聚焦时让位：不消费 Esc，让它继续走子控件的原生 Esc 语义。
+                ConsumesGestureWhenUnavailable = false,
+                CanExecute = _ =>
+                    !_promptEditor.HasFocus
+                    && !_promptEditor.HasFocusWithin
+                    && !_promptEditor.IsMyPopupOpen
+                    && !IsModalFocused(),
+                Execute = _ => HandleEscape(),
+            }
+        );
         _rootVisual.AddCommand(
             new Command
             {
@@ -309,7 +329,8 @@ public sealed partial class TuiApp
     /// 斜杠命令路由：命令识别与参数解析委托 SlashCommandParser（纯逻辑，可单测），
     /// 此处只做 UI/异步处理映射。支持 /tools、/session、/novel、/settings、/state、/history、
     /// /new、/stats、/resume、/theme、/compact、/decompress、/context、/read、/chapter、/search、
-    /// /tree、/mode、/notes、/variants(/var)、/cloud、/login、/logout 及 :cloud login|status|logout。
+    /// /tree、/mode、/notes、/variants(/var)、/cloud、/login、/logout
+    /// 及 :cloud login|status|logout。
     /// </summary>
     private void HandleSlashCommand(string input)
     {
@@ -983,6 +1004,21 @@ public sealed partial class TuiApp
         new TreeSelectorPanel(_sessionStore, result => _ = HandleTreeNavigationAsync(result)).Show(
             _sessionId
         );
+    }
+
+    /// <summary>当前焦点是否落在模态弹窗/弹层内（Dialog、Popup 等实现 IModalVisual）。</summary>
+    private bool IsModalFocused()
+    {
+        for (
+            var visual = _promptEditor.App?.FocusedElement;
+            visual is not null;
+            visual = visual.Parent
+        )
+        {
+            if (visual is IModalVisual { IsModal: true })
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

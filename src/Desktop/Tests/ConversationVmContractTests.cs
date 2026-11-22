@@ -21,37 +21,72 @@ using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 namespace Desktop.Tests;
 
 /// <summary>
-/// ConversationViewModel 命令/排队的可观察契约（含最小依赖装配：
+/// ConversationViewModel 命令/发送门控的可观察契约（含最小依赖装配：
 /// 单例 Agent + DesktopAgentBridge + SessionEngine(临时目录)，不触网、不触碰真实 ~/.mythology）。
 /// </summary>
 public sealed class ConversationVmContractTests
 {
     /// <summary>
-    /// 变体 refinement 排队：Agent 处理中提交修改要求时，必须投递 Core SteeringQueue
-    /// （turn 边界消费 → SteerPromoted/MessageStart 渲染 user 气泡），而不是被 IsProcessing
-    /// 提前 return 静默丢弃，也不是并发 RunPromptAsync（单例 Agent 下不安全）。
+    /// 运行中发送必须被拒绝：保留输入框内容，只提示先停止；不新增用户气泡、不并发 Prompt。
     /// </summary>
     [Fact]
-    public async Task Refinement_WhileProcessing_IsQueued_NotDropped()
+    public async Task SendWhileProcessing_IsRejectedAndKeepsInput()
     {
         using var h = new Harness();
         var vm = h.CreateVm();
-        vm.IsProcessing = true; // 模拟 Agent 正在写作
-        vm.BeginVariantRefinement(Explore(), RefineDecision());
-        vm.InputText = "结局再克制一点";
+        vm.IsProcessing = true;
+        vm.InputText = "等停止后再发";
 
         vm.SendMessageCommand.Execute().Subscribe();
         await Task.Delay(200);
 
-        var (message, steerId) = Assert.Single(h.Agent.SteeringQueue.DequeueAllWithIds());
-        Assert.Equal(ChatMessageRoles.User, message.Role);
-        Assert.False(string.IsNullOrEmpty(steerId));
-        // 五段式 prompt（预填前缀已剥离）
-        Assert.Contains("===== 用户修改要求 =====", message.Content);
-        Assert.Contains("结局再克制一点", message.Content);
-        Assert.DoesNotContain("修改「悲剧走向」版本：", message.Content);
-        // 暂存已消费，不会二次投递
-        Assert.False(vm.HasPendingRefinement);
+        Assert.Equal("等停止后再发", vm.InputText);
+        Assert.DoesNotContain(vm.Messages, m => m.Sender == MessageSender.User);
+        Assert.Contains(vm.Messages, m =>
+            m.Sender == MessageSender.System && m.Content.ToString().Contains("请先停止")
+        );
+    }
+
+    /// <summary>Esc 有草稿时只清空，不停止正在运行的回合。</summary>
+    [Fact]
+    public void HandleEscape_WithDraft_ClearsWithoutStopping()
+    {
+        using var h = new Harness();
+        var vm = h.CreateVm();
+        vm.IsProcessing = true;
+        vm.InputText = "草稿";
+
+        Assert.True(vm.HandleEscape());
+
+        Assert.Equal("", vm.InputText);
+        Assert.True(vm.IsProcessing);
+    }
+
+    /// <summary>Esc 输入为空时停止当前回合。</summary>
+    [Fact]
+    public void HandleEscape_OnEmptyBusy_Stops()
+    {
+        using var h = new Harness();
+        var vm = h.CreateVm();
+        vm.IsProcessing = true;
+        var cts = new CancellationTokenSource();
+        typeof(ConversationViewModel)
+            .GetField("_cts", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(vm, cts);
+
+        Assert.True(vm.HandleEscape());
+        Assert.True(cts.IsCancellationRequested);
+        cts.Dispose();
+    }
+
+    /// <summary>Esc 空闲且无内容：返回 false，不消费按键。</summary>
+    [Fact]
+    public void HandleEscape_OnEmptyIdle_ReturnsFalse()
+    {
+        using var h = new Harness();
+        var vm = h.CreateVm();
+
+        Assert.False(vm.HandleEscape());
     }
 
     [Fact]
@@ -663,7 +698,7 @@ public sealed class ConversationVmContractTests
         );
         Assert.Equal(2, vm.Messages.Count);
 
-        // 不同文本（steer/注入）正常渲染
+        // 不同文本（注入）正常渲染
         vm.HandleAgentEvent(
             new MessageStart(new LlmChatMessage(ChatMessageRoles.User, "注入提示"))
         );
@@ -673,7 +708,7 @@ public sealed class ConversationVmContractTests
         vm.HandleAgentEvent(new AgentInterrupted());
         Assert.Equal(3, vm.Messages.Count);
 
-        // flag 已被 99 行回显消费：此后同文本属于真正的再次输入（如 steer），正常渲染
+        // flag 已被 99 行回显消费：此后同文本属于真正的再次输入，正常渲染
         vm.HandleAgentEvent(
             new MessageStart(new LlmChatMessage(ChatMessageRoles.User, "第一章大纲"))
         );

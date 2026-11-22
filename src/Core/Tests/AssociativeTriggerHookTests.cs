@@ -102,10 +102,10 @@ public sealed class AssociativeTriggerHookTests : IDisposable
 
         await hook.AfterToolCallAsync(WriteContext(chapterId), ct);
 
-        var queued = agent.InjectQueue.DequeueAllWithIds();
+        var queued = agent.InjectQueue.DequeueAll();
         var single = Assert.Single(queued);
-        Assert.StartsWith(AssociativeTriggerHook.Prefix, single.Message.Content);
-        Assert.Contains("父亲的玉佩可能重现", single.Message.Content);
+        Assert.StartsWith(AssociativeTriggerHook.Prefix, single.Content);
+        Assert.Contains("父亲的玉佩可能重现", single.Content);
 
         Assert.Equal("standard", harness.LastRequest?.Depth);
         Assert.Equal(NovelId, harness.LastRequest?.NovelId);
@@ -124,7 +124,7 @@ public sealed class AssociativeTriggerHookTests : IDisposable
         await hook.AfterToolCallAsync(WriteContext(chapterId), ct);
         await hook.AfterToolCallAsync(WriteContext(chapterId), ct);
 
-        Assert.Single(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Single(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -148,9 +148,9 @@ public sealed class AssociativeTriggerHookTests : IDisposable
             ct
         );
 
-        var single = Assert.Single(agent.InjectQueue.DequeueAllWithIds());
-        Assert.StartsWith(AssociativeTriggerHook.Prefix, single.Message.Content);
-        Assert.Contains("落笔时可考虑呼应/回收", single.Message.Content);
+        var single = Assert.Single(agent.InjectQueue.DequeueAll());
+        Assert.StartsWith(AssociativeTriggerHook.Prefix, single.Content);
+        Assert.Contains("落笔时可考虑呼应/回收", single.Content);
 
         Assert.Equal("quick", harness.LastRequest?.Depth);
         Assert.Empty(harness.LastRequest!.Sources!);
@@ -176,7 +176,7 @@ public sealed class AssociativeTriggerHookTests : IDisposable
             ct
         );
 
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class AssociativeTriggerHookTests : IDisposable
 
         await hook.AfterToolCallAsync(WriteContext(chapterId), ct);
 
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class AssociativeTriggerHookTests : IDisposable
             ct
         );
 
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     /// <summary>IChapterWriteResult 测试桩（对齐 write_chapter 的真实返回形状）。</summary>

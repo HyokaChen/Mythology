@@ -506,9 +506,12 @@ public sealed class SetUpPanelLivePointerTests : IAsyncLifetime
         await WaitUntilAsync(
             async () =>
                 await OnUiAsync(() =>
-                    GetPrivate<AnchoredPopup<SetUpPanel>>(_panel, "_rowMenuPopup").List.Bounds.Width
-                    > 0
-                ),
+                {
+                    // 点击后弹层可能尚未创建：这里必须返回 false 让 WaitUntil 重试，
+                    // 不能直接解引用 null（高负载下会变成一次性 NRE 假失败）。
+                    var popup = GetPrivate<AnchoredPopup<SetUpPanel>?>(_panel, "_rowMenuPopup");
+                    return popup is not null && popup.List.Bounds.Width > 0;
+                }),
             "小说行菜单布局"
         );
 

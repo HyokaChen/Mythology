@@ -910,9 +910,12 @@
             >
               <Button
                 x:Name="StopButton"
-                Classes="Ghost"
+                Classes="Danger"
+                Padding="12,5"
+                FontSize="13"
                 Command="{Binding StopProcessingCommand}"
-                IsVisible="{Binding IsBusy}"
+                IsEnabled="{Binding IsBusy}"
+                ToolTip.Tip="停止当前回合（空闲时禁用；Esc/Ctrl+C 入口）"
                 motion:Motion.Fade="True"
               >
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -930,8 +933,9 @@
                 Classes="Primary"
                 Command="{Binding SendMessageCommand}"
                 Click="SendButton_OnClick"
-                IsVisible="{Binding IsBusy, Converter={StaticResource InvertedBoolToVisibility}}"
+                IsVisible="{Binding ShowSendButton}"
                 motion:Motion.Fade="True"
+                ToolTip.Tip="运行中不可发送：请先停止当前回合"
               >
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <TextBlock Text="发送" VerticalAlignment="Center" />
@@ -947,7 +951,7 @@
           </Grid>
         </Border>
         <TextBlock
-          Text="Enter 发送 · Shift+Enter 换行 · / 命令补全 · @ 引用文件 · # 引用任意设定 · Ctrl+K 命令面板 · Esc 中断"
+          Text="Enter 发送（运行中请先停止） · Esc/Ctrl+C 清空输入→停止 · Shift+Enter 换行 · / 命令补全 · @ 引用文件 · # 引用任意设定 · Ctrl+K 命令面板"
           Classes="Tag"
           Foreground="{DynamicResource BrushSageMist}"
         />

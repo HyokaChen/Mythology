@@ -157,7 +157,7 @@ public sealed class WritingFlowHookCloudTests
 
         // 验收②：InjectQueue 出现 [人工裁决] 前缀消息；云端成功不注入本地信号
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.StartsWith("[人工裁决]", injected.Content);
         Assert.Equal(1, calls); // 每章幂等 ≤1 次
     }
@@ -215,7 +215,7 @@ public sealed class WritingFlowHookCloudTests
 
         Assert.Empty(questions.GetPending());
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.Contains("Agent 自主处理（1/2）", injected.Content);
         Assert.Contains("不要调用 ask_user", injected.Content);
         Assert.Contains("优先修改本章", injected.Content);
@@ -279,7 +279,7 @@ public sealed class WritingFlowHookCloudTests
         await firstTask;
 
         Assert.True(agent.InjectQueue.HasPending);
-        var firstInjected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var firstInjected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.Contains("[人工裁决]", firstInjected.Content);
         Assert.Contains("不再逐次询问", firstInjected.Content);
 
@@ -299,7 +299,7 @@ public sealed class WritingFlowHookCloudTests
 
         Assert.Empty(questions.GetPending());
         Assert.True(agent.InjectQueue.HasPending);
-        var secondInjected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var secondInjected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.Contains("沿用上次 [人工裁决]", secondInjected.Content);
         Assert.Contains("已按建议继续自动迭代", secondInjected.Content);
         Assert.Equal(2, calls);
@@ -353,7 +353,7 @@ public sealed class WritingFlowHookCloudTests
         await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
 
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = agent.InjectQueue.DequeueAll()[0];
         Assert.StartsWith("[云端诊断] 结果：通过", ((LlmChatMessage)injected).Content);
     }
 
@@ -449,7 +449,7 @@ public sealed class WritingFlowHookCloudTests
 
         Assert.Equal(0, calls);
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.StartsWith("[本体 harness]", injected.Content);
         Assert.Contains("风险：", injected.Content);
     }
@@ -496,7 +496,7 @@ public sealed class WritingFlowHookCloudTests
         await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
 
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.Contains("本轮跳过", injected.Content);
         Assert.DoesNotContain("status=pass", injected.Content);
     }
@@ -537,7 +537,7 @@ public sealed class WritingFlowHookCloudTests
 
         // 降级到本地信号：InjectQueue 有消息且不含云端诊断前缀
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.DoesNotContain("[云端诊断]", injected.Content);
     }
 
@@ -756,11 +756,11 @@ public sealed class WritingFlowHookCloudTests
     }
 
     /// <summary>
-    /// §12-6 队列语义红线：Hook 产生的全部信号（云端 PASS/ACTION/DECISION 回注/本地降级/灵感）
-    /// 只走 InjectQueue；SteeringQueue 必须保持零消息（Steer 专属于用户真实输入）。
+    /// §12-6 队列语义：Hook 产生的全部信号（云端 PASS/ACTION/DECISION 回注/本地降级/灵感）
+    /// 只走 InjectQueue，不进入用户可见消息流。
     /// </summary>
     [Fact]
-    public async Task HookSignals_GoToInjectQueue_SteeringQueueStaysEmpty()
+    public async Task HookSignals_GoToInjectQueue()
     {
         var store = new MockNovelStore();
         var harness = new StubHarness(_ => new HarnessResult
@@ -803,7 +803,6 @@ public sealed class WritingFlowHookCloudTests
         await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
 
         Assert.True(agent.InjectQueue.HasPending); // 系统信号已注入
-        Assert.False(agent.SteeringQueue.HasPending); // Steer 零调用（红线 6）
     }
 
     /// <summary>
@@ -904,7 +903,7 @@ public sealed class WritingFlowHookCloudTests
         await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
 
         Assert.True(agent.InjectQueue.HasPending);
-        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injected = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.StartsWith("[云端诊断] 结果：需要修改", injected.Content);
         Assert.Contains("主角在第 1 章被杀", injected.Content);
         Assert.Contains("建议：", injected.Content);
@@ -1026,8 +1025,8 @@ public sealed class WritingFlowHookCloudTests
             await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
 
             var messages = agent
-                .InjectQueue.DequeueAllWithIds()
-                .Select(m => ((LlmChatMessage)m.Message).Content)
+                .InjectQueue.DequeueAll()
+                .Select(m => ((LlmChatMessage)m).Content)
                 .ToList();
             Assert.Contains(messages, m => m.StartsWith("[云端诊断] 结果：需要修改"));
             Assert.DoesNotContain(messages, m => m.Contains("[写作战术"));
@@ -1088,8 +1087,8 @@ public sealed class WritingFlowHookCloudTests
             await hook.AfterToolCallAsync(WriteContext("ch_1"), CancellationToken.None);
 
             var firstMessages = agent
-                .InjectQueue.DequeueAllWithIds()
-                .Select(m => ((LlmChatMessage)m.Message).Content)
+                .InjectQueue.DequeueAll()
+                .Select(m => ((LlmChatMessage)m).Content)
                 .ToList();
             var block = Assert.Single(firstMessages, m => m.StartsWith("[写作战术 · 历史验证]"));
             Assert.Contains("暗线密度", block);
@@ -1133,8 +1132,8 @@ public sealed class WritingFlowHookCloudTests
 
             // 第二章再次注入战术块（新章未命中「本章已注入过」门控）
             var secondMessages = agent
-                .InjectQueue.DequeueAllWithIds()
-                .Select(m => ((LlmChatMessage)m.Message).Content)
+                .InjectQueue.DequeueAll()
+                .Select(m => ((LlmChatMessage)m).Content)
                 .ToList();
             Assert.Contains(secondMessages, m => m.StartsWith("[写作战术 · 历史验证]"));
         }
@@ -1187,7 +1186,7 @@ public sealed class WritingFlowHookCloudTests
 
         await hook.AfterToolCallAsync(WriteContext(), TestContext.Current.CancellationToken);
         Assert.Equal(1, calls);
-        var messages = agent.InjectQueue.DequeueAllWithIds().Select(item => item.Message).ToList();
+        var messages = agent.InjectQueue.DequeueAll().Select(item => item).ToList();
         Assert.Contains(messages, message =>
             message.Content?.Contains("素材参考A", StringComparison.Ordinal) == true
         );
@@ -1421,7 +1420,7 @@ public sealed class WritingFlowHookCloudTests
         Assert.Equal(19, stateA.PoolRemaining);
 
         // 对账透出：深度档实际结算消耗随诊断信号进对话流（DeepUnits > 0 → 追加云端消耗行）
-        var injectedA = (LlmChatMessage)agent.InjectQueue.DequeueAllWithIds()[0].Message;
+        var injectedA = (LlmChatMessage)agent.InjectQueue.DequeueAll()[0];
         Assert.Contains("本轮已完成深度检查。", injectedA.Content);
 
         // 切换到 B 再写：不触发 A 的结算（会话边界 = 宿主进程，非小说切换）

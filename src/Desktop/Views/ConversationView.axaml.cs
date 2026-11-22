@@ -1447,7 +1447,7 @@ public partial class ConversationView : UserControl
                     or nameof(ChatMessage.IsSummaryExpanded)
         )
         {
-            if (e.PropertyName == nameof(ChatMessage.IsSummaryExpanded))
+            if (e.PropertyName is nameof(ChatMessage.IsSummaryExpanded))
                 _rowHeightCache.Remove(message);
             MarkRowsDirty(message);
         }
@@ -1497,6 +1497,12 @@ public partial class ConversationView : UserControl
         )
             return;
 
+        BeginUserEdit(vm, message);
+    }
+
+    /// <summary>进入用户消息行内编辑，并在模板换入后聚焦草稿末尾。</summary>
+    private void BeginUserEdit(ConversationViewModel vm, ChatMessage message)
+    {
         _editWasFollowing = MessageList.IsFollowing;
         MessageList.PauseFollow();
         vm.BeginEditUserMessage(message);
@@ -1543,6 +1549,18 @@ public partial class ConversationView : UserControl
                 .Any(p => !string.IsNullOrEmpty(p.PreeditText))
         )
             return;
+
+        // Ctrl+C（无选区）等同 Esc：取消这次行内编辑；有选区保留原生复制。
+        if (
+            e.Key == Key.C
+            && e.KeyModifiers == KeyModifiers.Control
+            && string.IsNullOrEmpty(box.SelectedText)
+        )
+        {
+            vm.CancelUserEdit(message);
+            e.Handled = true;
+            return;
+        }
 
         if (e.Key == Key.Escape)
         {
@@ -1860,13 +1878,22 @@ public partial class ConversationView : UserControl
             return;
 
         // 中文输入法组合中（拼音未上屏）方向键属于候选词导航、Enter 属于确认，不能抢
-        if (
-            InputBox
-                .GetVisualDescendants()
-                .OfType<TextPresenter>()
-                .Any(p => !string.IsNullOrEmpty(p.PreeditText))
-        )
+        if (HasInputPreedit())
             return;
+
+        // Ctrl+C（无选区）与 Esc 同优先级：清空草稿 → 停止；
+        // 有选区时保留 TextBox 的原生复制。
+        if (
+            e.Key == Key.C
+            && e.KeyModifiers == KeyModifiers.Control
+            && InputBox.IsFocused
+            && string.IsNullOrEmpty(InputBox.SelectedText)
+        )
+        {
+            if (vm.HandleEscape())
+                e.Handled = true;
+            return;
+        }
 
         // 弹窗导航必须在 TextBox 自己的 KeyDown 之前消费；否则多行输入会把
         // Up/Down 当成光标移动，弹窗永远收不到。
@@ -1883,8 +1910,8 @@ public partial class ConversationView : UserControl
         if (e.KeyModifiers != KeyModifiers.None)
             return;
 
-        // 处理中（含提交准备阶段）且没有待发变体：不发送，也不让 TextBox 插入空换行
-        if (vm.IsBusy && !vm.HasPendingRefinement)
+        // 运行 / 准备 / 压缩中：必须先停止，Enter 不发送，也不让 TextBox 插入空换行。
+        if (vm.IsBusy)
         {
             e.Handled = true;
             return;
@@ -1981,6 +2008,47 @@ public partial class ConversationView : UserControl
         return next < 0 ? next + count : next;
     }
 
+    /// <summary>
+    /// Esc 的兜底路径：输入框失焦（例如点了发送/消息区）时，按键仍沿视觉树冒泡到这里，
+    /// 保证「清空 → 停止」始终可用。已被子控件处理（补全弹窗/行内编辑）的 Esc 不重复处理。
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || Vm is not { } vm || HasInputPreedit())
+            return;
+
+        if (e.Key == Key.Escape)
+        {
+            if (vm.HandleEscape())
+                e.Handled = true;
+            return;
+        }
+
+        // Ctrl+C 与 Esc 同一优先级；文本控件/已有选区保留原生复制。
+        if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control)
+        {
+            if (e.Source is TextBox)
+                return;
+            if (
+                e.Source is SelectableTextBlock selectable
+                && !string.IsNullOrEmpty(selectable.SelectedText)
+            )
+                return;
+            if (vm.HandleEscape())
+                e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// 输入法组合中（拼音未上屏）：Esc 属于取消组合，不能当成清空/中断。
+    /// 扫描整个视图而不只是主输入框——用户消息的行内编辑器也可能正在组合。
+    /// </summary>
+    private bool HasInputPreedit() =>
+        this.GetVisualDescendants()
+            .OfType<TextPresenter>()
+            .Any(p => !string.IsNullOrEmpty(p.PreeditText));
+
     private void InputBox_OnKeyDown(object? sender, KeyEventArgs e)
     {
         var vm = Vm;
@@ -2009,9 +2077,10 @@ public partial class ConversationView : UserControl
         switch (e.Key)
         {
             case Key.Escape:
-                if (vm.IsBusy)
-                    vm.StopProcessingCommand.Execute().Subscribe();
-                e.Handled = true;
+                if (HasInputPreedit())
+                    return; // 输入法先取消组合，不误清草稿
+                if (vm.HandleEscape())
+                    e.Handled = true;
                 break;
         }
     }

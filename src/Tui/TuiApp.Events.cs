@@ -8,6 +8,7 @@ using Core.Tools;
 using LlmTornado.Code;
 using Tui.Controls;
 using Tui.Services;
+using XenoAtom.Terminal.UI.Controls;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace Tui;
@@ -67,7 +68,7 @@ public sealed partial class TuiApp
     /// 存储实体变更回调。三重职责：
     /// 1. 将变更入队检索索引（异步）；
     /// 2. 防抖刷新大纲（200ms 延迟，可取消）；
-    /// 3. 在对话面板显示变更摘要，若为用户手动编辑则向 Agent 发送 Steer 通知；
+    /// 3. 在对话面板显示变更摘要，若为用户手动编辑则向 Agent 发送系统通知；
     /// 4. 写入审计日志。
     /// </summary>
     /// <param name="evt">实体变更事件</param>
@@ -106,13 +107,13 @@ public sealed partial class TuiApp
             if (changeSummary is not null)
                 _conversationPanel.AddSystemMessage($"📝 {changeSummary}");
 
-            // 用户手动编辑时，向 Agent 发送 Steer 通知让 LLM 感知用户操作
+            // 用户手动编辑时，向 Agent 发送系统通知让 LLM 感知用户操作
             if (
                 _manualEdit
                 && evt.Action is AuditAction.Create or AuditAction.Update or AuditAction.Delete
             )
             {
-                var steerMsg = evt.Action switch
+                var noticeMsg = evt.Action switch
                 {
                     AuditAction.Create => $"[系统通知] 用户手动创建了{label}「{evt.EntityName}」",
                     AuditAction.Update => evt.FieldChanges is not null
@@ -121,9 +122,11 @@ public sealed partial class TuiApp
                     AuditAction.Delete => $"[系统通知] 用户手动删除了{label}「{evt.EntityName}」",
                     _ => "",
                 };
-                if (!string.IsNullOrEmpty(steerMsg))
-                    // ★ P0d: 系统通知改走 InjectQueue（静默注入 LLM 上下文，不触发 UI 转正气泡）
-                    _agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, steerMsg));
+                if (!string.IsNullOrEmpty(noticeMsg))
+                    // ★ P0d: 系统通知走 InjectQueue（静默注入 LLM 上下文，不触发 UI 事件）
+                    _agent.InjectQueue.Enqueue(
+                        new LlmChatMessage(ChatMessageRoles.User, noticeMsg)
+                    );
                 _manualEdit = false;
             }
         });
@@ -394,9 +397,9 @@ public sealed partial class TuiApp
     /// <summary>
     /// 通过 stty isig 启用 ISIG，使 Ctrl+C 产生 SIGINT 信号。
     /// XenoAtom 的 CBreak 模式将 ISIG 设为 0，Ctrl+C 作为 \x03 字节到达应用，
-    /// 但被 TryCopyActiveSelection 拦截后无法可靠触发中断。
+    /// 但被 TryCopyActiveSelection 拦截后无法可靠触发 Esc/Ctrl+C 的统一中断。
     /// 启用 ISIG 后 Ctrl+C 绕过所有 XenoAtom 路由，直接通过 SIGINT →
-    /// Console.CancelKeyPress 处理，100% 可靠。
+    /// Console.CancelKeyPress → TuiApp.RequestEscapeFromHost 处理，100% 可靠。
     /// </summary>
     private static void EnableCtrlCInterrupt()
     {

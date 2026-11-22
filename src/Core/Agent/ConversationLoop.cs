@@ -191,7 +191,7 @@ public sealed class ConversationLoop(
     private string? _rollAfterRun;
 
     /// <summary>
-    /// 本页最近一次「用户亲口说的请求」（只由 RunAsync 的 userMessages 更新；注入/steer 系统通知不算）。
+    /// 本页最近一次「用户亲口说的请求」（只由 RunAsync 的 userMessages 更新；注入的系统通知不算）。
     /// 预算提醒要「动态感知任务」，靠的就是它——不靠扫消息列表猜（注入通知同样是 user 角色）。
     /// </summary>
     private string? _lastUserRequest;
@@ -651,18 +651,6 @@ public sealed class ConversationLoop(
             _persistedMessages.Add(inject);
         }
 
-        // ★ 再投递 SteeringQueue 中的残留消息（中断前未消费的）
-        var residualSteer = DequeueSteeringMessages();
-        foreach (var (msg, steerId) in residualSteer)
-        {
-            await emit(new SteerPromoted(steerId ?? "", msg), ct);
-            _conversation.AddMessage(msg);
-            _persistedMessages.Add(msg);
-            newMessages.Add(msg);
-            await emit(new MessageStart(msg), ct);
-            await emit(new MessageEnd(msg), ct);
-        }
-
         // ★ GuardRail 输入检查：在用户消息加入 Conversation 之前
         if (guardRail is not null)
         {
@@ -711,7 +699,7 @@ public sealed class ConversationLoop(
             await emit(new MessageEnd(msg), ct);
         }
 
-        // ★ 及时落盘：用户消息入队后立即持久化（含 RunAsync 开头恢复的 residual inject/steer），
+        // ★ 及时落盘：用户消息入队后立即持久化（含 RunAsync 开头恢复的 residual inject），
         // 不等 Agent loop 停止，避免后续 LLM/工具调用失败时丢失用户输入。
         await NotifyMessagesReadyAsync(ct);
 
@@ -820,28 +808,12 @@ public sealed class ConversationLoop(
                 _persistedMessages.Add(inject);
             }
 
-            // ★ Steer 投递点：上一个 Turn 已结束，下一个 Turn 还没开始
-            var steerMessages = DequeueSteeringMessages();
-            foreach (var (msg, steerId) in steerMessages)
-            {
-                // ★ 先发 SteerPromoted → TUI 删 waiting 占位
-                await emit(new SteerPromoted(steerId ?? "", msg), ct);
-
-                _conversation!.AddMessage(msg);
-                _persistedMessages.Add(msg);
-                newMessages.Add(msg);
-
-                // ★ 再发 MessageStart/End → TUI 画 user 气泡
-                await emit(new MessageStart(msg), ct);
-                await emit(new MessageEnd(msg), ct);
-            }
-
-            // ★ inject/steer 消息入 _persistedMessages 后立即落盘，
+            // ★ inject 消息入 _persistedMessages 后立即落盘，
             // 防止后续 pre-flight 或 StreamOneTurnAsync 异常时丢失这些系统通知。
-            if (injectMessages.Count > 0 || steerMessages.Count > 0)
+            if (injectMessages.Count > 0)
                 await NotifyMessagesReadyAsync(ct);
 
-            // 本轮开始前刷新（覆盖 inject/steer 的追加；TurnStart 触发 UI 仪表重算）
+            // 本轮开始前刷新（覆盖 inject 的追加；TurnStart 触发 UI 仪表重算）
             RefreshLiveContextTokens();
             CoreLogger.LoopIteration(logger.Safe(), iteration);
             await emit(new TurnStart(), ct);
@@ -893,7 +865,7 @@ public sealed class ConversationLoop(
                     // Host 捕获后换页并重试同一段文本——重试把用户消息重新投进新页，无信息丢失。
                     var preflightMsg =
                         $"Token 预算接近上限（{stabilityMonitor.TotalTokens:N0}/{budgetLimit:N0}），需要压缩上下文";
-                    // ★ Pre-flight 溢出前落盘：inject/steer 消息已在上方持久化，
+                    // ★ Pre-flight 溢出前落盘：inject 消息已在上方持久化，
                     // 此处再次确认所有 _persistedMessages 已写入（防御性）
                     await SafelyPersistAsync();
                     // 自动恢复路径不发射 AgentError：避免 UI 在 85%/95% 临界处弹错误卡片。
@@ -1069,12 +1041,12 @@ public sealed class ConversationLoop(
                 try
                 {
                     // ★ 结构闸门 1（防误报）：只有模型仍在执行任务时才可能"跑题"——
-                    // 本轮回调用了工具、或有待处理 steer/inject 说明方向尚未交回用户。
+                    // 本轮回调用了工具、或有待处理 inject 说明方向尚未交回用户。
                     // 模型刚给出纯文本回答、控制权已交回用户（等待下一条指令）时，
                     // 下一轮方向由用户新消息重置，此时度量/注入提醒既无意义也会污染对话
                     // （上一轮真实案例：模型向用户澄清"你指的是哪两章？"——合法等待输入，
                     // 其问句文本与系统提示词向量天然正交，被误判为偏离并注入突兀的系统提醒）。
-                    if (_continueLoop || steerMessages.Count > 0 || injectMessages.Count > 0)
+                    if (_continueLoop || injectMessages.Count > 0)
                     {
                         // ★ 结构闸门 2（采样窗口 = 当前任务段）：只取最近一条用户消息之后的
                         // 助手内容，上限 EffectiveDriftContextWindow 条。早于最近用户消息的
@@ -1144,8 +1116,10 @@ public sealed class ConversationLoop(
                 }
             }
 
-            // ★ 有未处理的 steer/inject 消息时继续循环（即使 LLM 在本轮未调用工具）
-            if (!_continueLoop && steerMessages.Count == 0 && injectMessages.Count == 0)
+            // ★ 有未处理的 inject 消息时继续循环（即使 LLM 在本轮未调用工具）。
+            // 判定必须读实时队列：injectMessages 是本轮开始时的快照，
+            // 本轮执行期间新产生的系统通知不在其中。
+            if (!_continueLoop && !HasPendingInjectMessages(injectMessages.Count))
             {
                 // ★ 循环判定复核：一轮只有文本、没有工具调用的收尾，可能是「声明了下一步却没动手」。
                 // 判定「未完成」时注入一条提醒并继续一轮（外部控制停止 / Terminate 工具一律不推翻）。
@@ -2046,7 +2020,7 @@ public sealed class ConversationLoop(
                 || IsTransientNetworkError(ex);
 
             // ★ 错误路径：先收口本次 attempt 已完成的 tool result（或丢弃半成品），
-            // 再尽力落盘已就绪消息（含本轮之前 inject/steer + 上一轮 turn），
+            // 再尽力落盘已就绪消息（含本轮之前 inject + 上一轮 turn），
             // 避免进程崩溃或重试时丢失已确认的数据。
             CommitCompletedToolResultsForRecovery(messagesBeforeCall, reasoningText.ToString());
             await SafelyPersistAsync();
@@ -3153,31 +3127,11 @@ public sealed class ConversationLoop(
     }
 
     /// <summary>
-    /// 从 Agent.SteeringQueue 取出待投递的 steer 消息，应用配额和聚合。
-    /// 每次调用会清空队列中的消息。
-    /// 配额逻辑：≤ScaledMaxSteerPerTurn 条直接投递；超过则聚合为一条消息（避免上下文爆炸）。
-    /// 聚合时 SteerId 置空（无法对应单一 waiting 占位）。
+    /// 本轮结束后是否还有系统通知需要下一轮注入。
+    /// 快照计数覆盖「迭代开始前已在队列」的消息；实时队列覆盖「本轮执行期间刚追加」的消息。
     /// </summary>
-    private List<(ChatMessage Message, string? SteerId)> DequeueSteeringMessages()
-    {
-        if (agent is null)
-            return [];
-
-        var messages = agent.SteeringQueue.DequeueAllWithIds();
-        if (messages.Count == 0)
-            return [];
-
-        // 配额限制：单次最多投递 ScaledMaxSteerPerTurn 条
-        if (messages.Count <= _modelProfile.ScaledMaxSteerPerTurn)
-            return [.. messages];
-
-        // 超配额：聚合为一条，避免上下文爆炸。聚合消息无 SteerId。
-        var aggregated = string.Join(
-            "\n\n---\n\n",
-            messages.Select((m, i) => $"[{i + 1}] {m.Message.Content ?? ""}")
-        );
-        return [(new ChatMessage(ChatMessageRoles.User, aggregated), null)];
-    }
+    internal bool HasPendingInjectMessages(int deliveredInjectCount) =>
+        deliveredInjectCount > 0 || agent?.InjectQueue.HasPending == true;
 
     /// <summary>
     /// 从 Agent.InjectQueue 取出待注入的系统通知消息（P0d）。
@@ -3188,7 +3142,7 @@ public sealed class ConversationLoop(
         if (agent is null)
             return [];
 
-        return [.. agent.InjectQueue.DequeueAllWithIds().Select(m => m.Message)];
+        return [.. agent.InjectQueue.DequeueAll()];
     }
 
     /// <summary>异步释放资源。</summary>

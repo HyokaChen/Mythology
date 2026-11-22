@@ -472,7 +472,7 @@ public sealed class EnhancementEngine
         await _store.SaveChapter(chapter, ct);
 
         var prefix = dimension == DimensionKeys.Humanizer ? "🤖 已自动去 AI 味" : "已自动增强";
-        return $"{prefix} {enhanced.Count} 处：{string.Join("、", enhanced)}。可通过 Steer \"撤回\" 还原。";
+        return $"{prefix} {enhanced.Count} 处：{string.Join("、", enhanced)}。可通过回滚操作还原。";
     }
 
     /// <summary>

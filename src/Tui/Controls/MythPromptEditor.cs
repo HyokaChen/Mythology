@@ -27,16 +27,27 @@ public sealed class MythPromptEditor : PromptEditor
     // ── ESC 中断回调 ─────────────────────────────────────────
     /// <summary>
     /// ESC 按键回调。在 base.OnKeyDown 之前调用。
-    /// 返回 true 表示消费事件（中断 Agent），返回 false 表示不消费（让 PromptEditor 正常处理 ESC）。
+    /// 返回 true 表示消费事件（清空草稿 → 中断），false 让 PromptEditor 正常处理 ESC。
     /// </summary>
     public Func<bool>? OnEscapePressed;
 
-    // ── Ctrl+C 中断回调 ─────────────────────────────────────────
+    // ── Ctrl+C 回调（与 Esc 同优先级）────────────────────────────
     /// <summary>
     /// Ctrl+C 按键回调（无选区时触发）。替换 TextEditor.Copy 的默认行为。
-    /// 返回 true 表示消费事件（中断 Agent + 清空输入框），返回 false 表示不消费（执行复制）。
+    /// 与 Esc 完全同一优先级；有选区时仍走原生复制。
     /// </summary>
     public Func<bool>? OnCtrlCPressed;
+
+    /// <summary>
+    /// 把当前选区复制到终端剪贴板。SIGINT 路径绕过键盘命令时，
+    /// Ctrl+C 仍应保留“有选区就复制”的原生语义。
+    /// </summary>
+    internal bool CopySelectionToClipboard()
+    {
+        if (!TryCopySelection(out var text) || string.IsNullOrEmpty(text))
+            return false;
+        return App?.Terminal.Clipboard.TrySetText(text) ?? false;
+    }
 
     // ── 粘贴防重（简单版）── 复制内容含回车时不触发提交 ──
     // 假设：粘贴 = 文本长度突增（>5 字符）；粘贴后的 Enter = 不提交（存输入框，等待手动触发）
@@ -46,7 +57,7 @@ public sealed class MythPromptEditor : PromptEditor
     // ── 构造函数：替换 TextEditor.Copy Command ─────────────
     // TextEditorBase 注册了 TextEditor.Copy (Ctrl+C)，在 Command 路由中优先于
     // _rootVisual 上的 App.Interrupt。通过同 Id 替换，让 Ctrl+C 在无选区时
-    // 触发 OnCtrlCPressed 回调（中断 Agent + 清空输入框），有选区时仍执行复制。
+    // 触发 OnCtrlCPressed（与 Esc 同优先级），有选区时仍执行复制。
     public MythPromptEditor()
     {
         _prevTextLength = (Text ?? "").Length;
@@ -57,7 +68,7 @@ public sealed class MythPromptEditor : PromptEditor
                 LabelMarkup = string.Empty,
                 Gesture = new KeyGesture(TerminalChar.CtrlC, TerminalModifiers.Ctrl),
                 Presentation = CommandPresentation.None,
-                // 无选区时：由 OnCtrlCPressed 处理（中断 Agent + 清空输入框）
+                // 无选区时：由 OnCtrlCPressed 处理（与 Esc 同一优先级）
                 // 有选区时：CanExecute=false + ConsumesGestureWhenUnavailable=false，
                 //   让 Ctrl+C 穿透到 FocusedElement.RaiseEvent，由 TextEditorCore.OnKeyDown 处理复制
                 CanExecute = static v =>

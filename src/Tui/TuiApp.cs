@@ -452,7 +452,7 @@ public sealed partial class TuiApp : IDisposable
         _conversationPanel.AgentStateChanged += OnAgentStateChanged;
         _conversationPanel.AgentTurnEnded += OnAgentTurnEnded;
 
-        // Entity change event: debounce refresh + system bubble + Agent steering
+        // Entity change event: debounce refresh + system bubble + Agent system notification
         _store.OnEntityChanged += OnStoreEntityChanged;
 
         // Track tool calls: AI vs manual distinction + real-time panel refresh
@@ -513,7 +513,9 @@ public sealed partial class TuiApp : IDisposable
             .Text(_inputText)
             .PromptMarkup("[primary]❯[/] ")
             .ContinuationPromptMarkup("")
-            .Placeholder("聊天 | /命令 | #引用设定 | @文件【ESC/Ctrl+C 中断回复】")
+            .Placeholder(
+                "聊天 | /命令 | #引用设定 | @文件【运行中请先停止 · Esc/Ctrl+C 清空→中断 · Ctrl+S 立即中断】"
+            )
             .CompletionPresentation(PromptEditorCompletionPresentation.PopupList)
             .CompletionHandler(HandleCompletion)
             .Accepted(SubmitInput);
@@ -531,24 +533,12 @@ public sealed partial class TuiApp : IDisposable
         );
         promptEditor.VerticalAlignment = Align.Stretch;
 
-        // ESC 行为：运行中中断 Agent，否则清空输入
+        // Esc：清空草稿 → 中断；有文字时绝不直接中断。
         promptEditor.EscapeBehavior = PromptEditorEscapeBehavior.CancelCompletionOnly;
-        promptEditor.OnEscapePressed = () =>
-        {
-            if (_agent.IsRunning)
-                AbortAgent();
-            else
-                _inputText.Value = "";
-            return true;
-        };
-        promptEditor.OnCtrlCPressed = () =>
-        {
-            if (_agent.IsRunning)
-                AbortAgent();
-            else
-                _inputText.Value = "";
-            return true;
-        };
+        promptEditor.OnEscapePressed = HandleEscape;
+
+        // Ctrl+C（无选区）与 Esc 同优先级；有选区仍走原生复制。
+        promptEditor.OnCtrlCPressed = HandleEscape;
 
         return promptEditor;
     }
@@ -971,16 +961,34 @@ public sealed partial class TuiApp : IDisposable
     // ── 操作辅助方法 ──
 
     /// <summary>
-    /// 中断运行中的 Agent：中止 LLM 调用、清空 UI 事件队列和等待占位。
+    /// 宿主 SIGINT 路径（stty isig 下 Ctrl+C 变成 SIGINT，不在编辑器的 Ctrl+C 回调里）：
+    /// 编组到终端 UI 线程，走与 Esc 相同的逻辑（清空 → 中断）。
+    /// 模态弹窗/补全弹层有自己的 Esc 语义，SIGINT 不穿透。
     /// </summary>
+    public void RequestEscapeFromHost()
+    {
+        PostToUi(() =>
+        {
+            if (_promptEditor.IsMyPopupOpen || IsModalFocused())
+                return;
+            // SIGINT 绕过 TextEditor.Copy：有选区时仍需复制，不能清空/中断。
+            if (_promptEditor.HasSelection)
+            {
+                _promptEditor.CopySelectionToClipboard();
+                return;
+            }
+            HandleEscape();
+        });
+    }
+
+    /// <summary>中断运行中的 Agent：中止 LLM 调用，并清空积压的 UI 事件与系统通知。</summary>
     private void AbortAgent()
     {
         if (_agent.IsRunning)
         {
             _agent.Abort();
             _adapter.Cancel(); // 清空积压的 UI 事件队列，防止取消后 UI 继续更新
-            _agent.ClearAllQueues(); // 清空所有队列（含系统通知），防止旧消息混入新 prompt
-            _conversationPanel.ClearAllWaiting(); // 清空所有 ⏳ waiting 占位
+            _agent.ClearInjectQueue(); // 清空系统通知，防止旧消息混入新 prompt
             ToastService.Warning("Agent 已中断");
         }
         else
@@ -999,8 +1007,7 @@ public sealed partial class TuiApp : IDisposable
             return;
         _agent.Abort();
         _adapter.Cancel(); // 丢弃已入队的旧会话 UI 事件
-        _agent.ClearAllQueues();
-        _conversationPanel.ClearAllWaiting();
+        _agent.ClearInjectQueue();
         _statusBar.SetAgentState(TuiState.Idle);
         ToastService.Warning("Agent 已中断（切换会话）");
     }

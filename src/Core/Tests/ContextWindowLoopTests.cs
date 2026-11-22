@@ -535,6 +535,25 @@ public sealed class ContextWindowLoopTests
         await loop.DisposeAsync();
     }
 
+    /// <summary>
+    /// 最后一轮期间追加的系统通知必须触发下一轮：快照在迭代开始时取，实时队列才是判据。
+    /// </summary>
+    [Fact]
+    public void PendingInject_SeesMessagesArrivingAfterTurnSnapshot()
+    {
+        var agent = new AgentType(new ToolRegistry());
+        var loop = CreateLoop(agent: agent);
+
+        Assert.False(loop.HasPendingInjectMessages(0));
+        Assert.True(loop.HasPendingInjectMessages(1)); // 本轮已消费：仍需再跑一轮
+
+        agent.InjectQueue.Enqueue(new ChatMessage(ChatMessageRoles.User, "系统通知"));
+        Assert.True(loop.HasPendingInjectMessages(0));
+
+        agent.InjectQueue.Clear();
+        Assert.False(loop.HasPendingInjectMessages(0));
+    }
+
     [Fact]
     public async Task PendingRequest_WithoutCallback_IsDiscarded()
     {

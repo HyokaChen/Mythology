@@ -329,66 +329,29 @@ public sealed class AgentTests
     }
 
     // ══════════════════════════════════════════════════════
-    //  队列管理 (public API only)
-    // ══════════════════════════════════════════════════════
-
-    [Fact]
-    public void Steer_EnqueuesMessage()
-    {
-        var agent = CreateAgent();
-        agent.Steer(new ChatMessage(ChatMessageRoles.User, "guidance"));
-
-        Assert.True(agent.SteeringQueue.HasPending);
-    }
-
-    [Fact]
-    public void ClearSteeringQueue_RemovesAll()
-    {
-        var agent = CreateAgent();
-        agent.Steer(new ChatMessage(ChatMessageRoles.User, "m1"));
-        agent.ClearSteeringQueue();
-
-        Assert.False(agent.SteeringQueue.HasPending);
-    }
-
-    [Fact]
-    public void ClearAllQueues_ClearsSteeringQueue()
-    {
-        var agent = CreateAgent();
-        agent.Steer(new ChatMessage(ChatMessageRoles.User, "s"));
-        agent.ClearAllQueues();
-
-        Assert.False(agent.SteeringQueue.HasPending);
-    }
-
-    // ══════════════════════════════════════════════════════
     //  P0d: InjectQueue（系统通知队列）
     // ══════════════════════════════════════════════════════
 
     [Fact]
-    public void InjectQueue_IsIndependentOfSteeringQueue()
+    public void InjectQueue_EnqueuesSystemNotification()
     {
         var agent = CreateAgent();
         agent.InjectQueue.Enqueue(
             new ChatMessage(ChatMessageRoles.User, "[系统通知] 用户手动修改了角色「X」")
         );
 
-        // 系统通知入队不影响用户 steer 队列
         Assert.True(agent.InjectQueue.HasPending);
-        Assert.False(agent.SteeringQueue.HasPending);
     }
 
     [Fact]
-    public void ClearAllQueues_ClearsInjectQueue()
+    public void ClearInjectQueue_RemovesAll()
     {
         var agent = CreateAgent();
         agent.InjectQueue.Enqueue(new ChatMessage(ChatMessageRoles.User, "[系统通知]"));
-        agent.Steer(new ChatMessage(ChatMessageRoles.User, "user steer"));
 
-        agent.ClearAllQueues();
+        agent.ClearInjectQueue();
 
         Assert.False(agent.InjectQueue.HasPending);
-        Assert.False(agent.SteeringQueue.HasPending);
     }
 
     [Fact]
@@ -400,22 +363,6 @@ public sealed class AgentTests
         agent.Reset();
 
         Assert.False(agent.InjectQueue.HasPending);
-    }
-
-    [Fact]
-    public void SetSteeringMode_ChangesToSingleMode()
-    {
-        var agent = CreateAgent();
-        agent.SetSteeringMode(QueueDeliveryMode.OneAtATime);
-
-        Assert.Equal(QueueDeliveryMode.OneAtATime, agent.SteeringQueue.Mode);
-    }
-
-    [Fact]
-    public void SetSteeringMode_DefaultIsAll()
-    {
-        var agent = CreateAgent();
-        Assert.Equal(QueueDeliveryMode.All, agent.SteeringQueue.Mode);
     }
 
     // ══════════════════════════════════════════════════════

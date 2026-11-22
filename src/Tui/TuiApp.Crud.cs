@@ -11,7 +11,7 @@ public sealed partial class TuiApp
 {
     /// <summary>
     /// 用户手动编辑标记（区分 AI 工具调用和用户 UI 操作）。
-    /// 当为 true 时，<see cref="OnStoreEntityChanged"/> 会向 Agent 发送系统通知（Steer），
+    /// 当为 true 时，<see cref="OnStoreEntityChanged"/> 会向 Agent 的 InjectQueue 发送系统通知，
     /// 让 LLM 知道用户手动修改了实体，而不是 AI 自己做的。
     /// </summary>
     private bool _manualEdit;

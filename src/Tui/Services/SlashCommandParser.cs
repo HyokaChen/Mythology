@@ -252,6 +252,7 @@ internal static class SlashCommandParser
             Logout => SlashCommandKind.Logout,
             CloudColon => SlashCommandKind.CloudColon,
             WeChat or Wx => SlashCommandKind.WeChat,
+
             _ => SlashCommandKind.Unknown,
         };
     }

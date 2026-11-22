@@ -51,17 +51,25 @@ public sealed class DesktopAgentBridge
     }
 
     internal static AgentEvent SnapshotForUi(AgentEvent evt) =>
-        evt is MessageStart { Message.Role: LlmTornado.Code.ChatMessageRoles.User } ms
-            ? new MessageStart(
-                new LlmTornado.Chat.ChatMessage(
-                    ms.Message.Role ?? LlmTornado.Code.ChatMessageRoles.User,
-                    // Content 是 string?（assistant/tool 消息可为 null）；User 消息快照
-                    // 用空串归一，既满足 ChatMessage 的非空契约，也不改变 UI 语义。
-                    ms.Message.Content
-                        ?? string.Empty
-                )
-            )
-            : evt;
+        evt switch
+        {
+            MessageStart { Message.Role: LlmTornado.Code.ChatMessageRoles.User } ms => ms with
+            {
+                Message = SnapshotUserMessage(ms.Message),
+            },
+            _ => evt,
+        };
+
+    private static LlmTornado.Chat.ChatMessage SnapshotUserMessage(
+        LlmTornado.Chat.ChatMessage message
+    ) =>
+        new(
+            message.Role ?? LlmTornado.Code.ChatMessageRoles.User,
+            // Content 是 string?（assistant/tool 消息可为 null）；User 消息快照
+            // 用空串归一，既满足 ChatMessage 的非空契约，也不改变 UI 语义。
+            message.Content
+                ?? string.Empty
+        );
 
     /// <summary>
     /// 发送用户消息并等待 Agent 完成（流式事件通过 OnStreamEvent 推送）。

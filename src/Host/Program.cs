@@ -26,6 +26,9 @@ public static class Program
     /// <summary>当前活跃的 Agent 实例，用于 Ctrl+C 时调用 Abort。</summary>
     private static Agent? _agent;
 
+    /// <summary>TUI 已启动时的 SIGINT 处理：需要走完整 AbortAgent 清理。</summary>
+    private static Action? _interrupt;
+
     /// <summary>插件加载器，程序退出时需要 Dispose 释放 DLL 锁。</summary>
     private static PluginLoader? _pluginLoader;
 
@@ -163,7 +166,15 @@ public static class Program
                 interactionHub: interactionHub,
                 loggerFactory: loggerFactory
             );
-            await tui.RunAsync(_cts.Token);
+            _interrupt = tui.RequestEscapeFromHost;
+            try
+            {
+                await tui.RunAsync(_cts.Token);
+            }
+            finally
+            {
+                _interrupt = null;
+            }
             // 宿主退出结算（§16.5 方案 C）：TUI 退出 = 会话结束，同步结算当前小说预算
             // （SettleSession 为同步方法，直接调用不阻塞异步路径）
             var settleNovelId = agent.CurrentNovelId;
@@ -195,7 +206,10 @@ public static class Program
     private static void OnCancelKeyPress(object? _, ConsoleCancelEventArgs e)
     {
         e.Cancel = true;
-        _agent?.Abort();
+        if (_interrupt is not null)
+            _interrupt();
+        else
+            _agent?.Abort();
     }
 
     /// <summary>

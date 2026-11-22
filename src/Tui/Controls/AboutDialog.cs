@@ -32,6 +32,7 @@ public sealed class AboutDialog
                 Row("Ctrl+E", "会话切换"),
                 Row("Ctrl+H", "帮助"),
                 Row("Ctrl+S", "中断 Agent"),
+                Row("Ctrl+Z", "撤销输入"),
                 Row("Ctrl+T", "切换主题"),
                 Row("Ctrl+Q", "退出"),
                 Row("Tab", "输入补全"),

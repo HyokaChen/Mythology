@@ -794,8 +794,39 @@ public class Motion
         CancellationToken token,
         Easing? easing = null
     ) =>
-        BuildAnimation(() => Visual.OpacityProperty, from, to, duration, easing)
-            .RunAsync(visual, token);
+        // 无头测试关掉合成器后，Avalonia 的 Opacity 动画不会推进；
+        // 走 UI 线程逐帧写入，测试才能观察到真实的 0<t<1 中间帧。
+        !CompositionMotionEnabled
+            ? RunOpacityOnUiThread(visual, from, to, duration, token, easing)
+            : BuildAnimation(() => Visual.OpacityProperty, from, to, duration, easing)
+                .RunAsync(visual, token);
+
+    /// <summary>测试/无合成器回退：在 UI 线程按 16ms 节拍写入 Opacity。</summary>
+    private static async Task RunOpacityOnUiThread(
+        Visual visual,
+        double from,
+        double to,
+        TimeSpan duration,
+        CancellationToken token,
+        Easing? easing
+    )
+    {
+        var start = Stopwatch.GetTimestamp();
+        var totalMs = Math.Max(1d, duration.TotalMilliseconds);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var progress = Math.Clamp(
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds / totalMs,
+                0d,
+                1d
+            );
+            visual.Opacity = from + (to - from) * (easing ?? MotionEasing).Ease(progress);
+            if (progress >= 1d)
+                return;
+            await Task.Delay(16, token);
+        }
+    }
 
     private static Task RunSink(
         TranslateTransform translate,

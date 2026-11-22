@@ -227,8 +227,8 @@ public sealed class UsageWarningHookTests
 
     private static List<string> CollectMessages(Agent agent) =>
         agent
-            .InjectQueue.DequeueAllWithIds()
-            .Select(item => ((LlmChatMessage)item.Message).Content ?? "")
+            .InjectQueue.DequeueAll()
+            .Select(message => ((LlmChatMessage)message).Content ?? "")
             .ToList();
 
     private static Agent NewAgent()

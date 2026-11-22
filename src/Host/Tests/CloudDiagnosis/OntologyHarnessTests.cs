@@ -90,13 +90,13 @@ public sealed class OntologyHarnessTests : IAsyncDisposable
         );
 
         await harness.RunAsync();
-        var first = agent.InjectQueue.DequeueAllWithIds();
+        var first = agent.InjectQueue.DequeueAll();
         var message = Assert.Single(first);
-        Assert.Contains("[本体 harness]", message.Message.Content);
-        Assert.Contains(chapterId, message.Message.Content);
+        Assert.Contains("[本体 harness]", message.Content);
+        Assert.Contains(chapterId, message.Content);
 
         await harness.RunAsync();
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class OntologyHarnessTests : IAsyncDisposable
         );
 
         await harness.RunAsync();
-        agent.InjectQueue.DequeueAllWithIds();
+        agent.InjectQueue.DequeueAll();
 
         await _store.AppendOntologyActions(
             "n1",
@@ -132,7 +132,7 @@ public sealed class OntologyHarnessTests : IAsyncDisposable
         );
 
         await harness.RunAsync();
-        Assert.NotEmpty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.NotEmpty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -165,16 +165,16 @@ public sealed class OntologyHarnessTests : IAsyncDisposable
         );
 
         await harness.RunAsync();
-        var first = agent.InjectQueue.DequeueAllWithIds();
+        var first = agent.InjectQueue.DequeueAll();
         var message = Assert.Single(first);
-        Assert.Contains("[本体 harness]", message.Message.Content);
+        Assert.Contains("[本体 harness]", message.Content);
         Assert.Equal(
             await _store.GetOntologyJournalStamp("n2"),
             await _store.GetOntologyCursorAsync("n2")
         );
 
         await harness.RunAsync();
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 
     [Fact]
@@ -188,6 +188,6 @@ public sealed class OntologyHarnessTests : IAsyncDisposable
         );
 
         await harness.RunAsync();
-        Assert.Empty(agent.InjectQueue.DequeueAllWithIds());
+        Assert.Empty(agent.InjectQueue.DequeueAll());
     }
 }

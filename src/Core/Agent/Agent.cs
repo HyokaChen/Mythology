@@ -83,14 +83,12 @@ public sealed class Agent : IAsyncDisposable
     /// <summary>Agent 记忆存储（自动钩子用）。</summary>
     public AgentMemoryStore? MemoryStore { get; set; }
 
-    /// <summary>引导消息队列，用于注入引导性指令。</summary>
-    public SteeringQueue SteeringQueue { get; } = new();
-
     /// <summary>
     /// 系统通知队列（P0d）— CRUD/Hook/审计等系统生成消息走此队列，
-    /// 静默注入 LLM 上下文，不触发 MessageStart/End 等 UI 事件（不显示转正气泡）。
+    /// 静默注入 LLM 上下文，不触发 MessageStart/End 等 UI 事件。
+    /// 用户输入不进入此队列：运行中必须先停止，再发送新消息。
     /// </summary>
-    public SteeringQueue InjectQueue { get; } = new();
+    public AgentMessageQueue InjectQueue { get; } = new();
 
     /// <summary>
     /// 每个 turn 结束后调用。如果返回 true，循环优雅终止。
@@ -607,7 +605,6 @@ public sealed class Agent : IAsyncDisposable
     {
         _messages.Clear();
         _conversationLoop = null;
-        SteeringQueue.Clear();
         InjectQueue.Clear();
         _pendingToolCalls.Clear();
         _error = null;
@@ -617,24 +614,8 @@ public sealed class Agent : IAsyncDisposable
 
     // ── 队列管理 ──
 
-    /// <summary>向引导队列添加消息。</summary>
-    /// <param name="message">要加入的消息。</param>
-    /// <param name="steerId">Steer 标识符，用于匹配 Waiting 占位气泡。null 表示未关联占位气泡。</param>
-    public void Steer(ChatMessage message, string? steerId = null) =>
-        SteeringQueue.Enqueue(message, steerId);
-
-    /// <summary>清空引导队列。</summary>
-    public void ClearSteeringQueue() => SteeringQueue.Clear();
-
-    /// <summary>清空所有队列（含系统通知队列）。</summary>
-    public void ClearAllQueues()
-    {
-        SteeringQueue.Clear();
-        InjectQueue.Clear();
-    }
-
-    /// <summary>设置引导队列的投递模式。</summary>
-    public void SetSteeringMode(QueueDeliveryMode mode) => SteeringQueue.Mode = mode;
+    /// <summary>清空系统通知注入队列。</summary>
+    public void ClearInjectQueue() => InjectQueue.Clear();
 
     // ── 内部方法 ──
 

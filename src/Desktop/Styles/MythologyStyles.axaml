@@ -151,6 +151,9 @@
     <Setter Property="Background" Value="{DynamicResource BrushCrimsonSpecimen}" />
     <Setter Property="Foreground" Value="White" />
   </Style>
+  <Style Selector="Button.Danger:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
 
   <!-- ── 图标按钮（卡片右侧动作：修改 / 删除；DESIGN.md：透明底 · pill · Eucalyptus hover wash） ── -->
   <Style Selector="Button.IconButton">

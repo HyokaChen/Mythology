@@ -41,13 +41,6 @@ public sealed record TurnStart : AgentEvent;
 public sealed record TurnEnd(ChatMessage Message, IReadOnlyList<ChatMessage>? ToolResults = null)
     : AgentEvent;
 
-/// <summary>
-/// Steer 消息转正事件。在 turn 边界消费 SteeringQueue 时发射，
-/// 先于 MessageStart，让 TUI 删除对应的 ⏳ waiting 占位气泡。
-/// SteerId 为空字符串时表示非用户 steer（Hook/CRUD 等），TUI 应跳过 waiting 删除。
-/// </summary>
-public sealed record SteerPromoted(string SteerId, ChatMessage Message) : AgentEvent;
-
 /// <summary>消息开始事件，标记一条新消息的开始。</summary>
 public sealed record MessageStart(ChatMessage Message) : AgentEvent;
 

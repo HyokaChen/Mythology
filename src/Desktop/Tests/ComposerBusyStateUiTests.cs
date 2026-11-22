@@ -2,7 +2,10 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Core.Agent;
 using Core.Data;
 using Core.Shared;
@@ -17,9 +20,9 @@ using Xunit;
 namespace Desktop.Tests;
 
 /// <summary>
-/// 发送↔停止按钮的真实 UI 回归（无头 Avalonia）：
-/// Enter 受理后，为等待引擎准备（上下文注入 / 压缩预检）的阶段，右侧必须已经显示「停止」、
-/// 不再显示「发送」。否则 ReactiveCommand 执行期的 :disabled 灰态会在准备阶段闪一帧。
+/// 发送/停止按钮的真实 UI 回归（无头 Avalonia）：
+/// 停止按钮常驻可见、空闲禁用；Enter 受理后，为等待引擎准备（上下文注入 / 压缩预检）的阶段
+/// 停止必须可用、发送暂时退场，避免 ReactiveCommand 执行期的 :disabled 灰态闪帧。
 ///
 /// 复现方式：门控 INovelStore.GetNovel，让引擎的 InjectNovelContextAsync 挂起；
 /// 此窗口内真实视图的 StopButton 必须可见、SendButton 不可见。
@@ -104,6 +107,10 @@ public sealed class ComposerBusyStateUiTests : IDisposable
             window.Show();
             try
             {
+                // 停止按钮常驻可见：空闲时禁用，避免用户不知道停止入口在哪。
+                Assert.True(stop!.IsVisible);
+                Assert.False(stop.IsEnabled);
+
                 _vm.InputText = "继续写";
                 _vm.SendMessageCommand.Execute().Subscribe();
                 // ReactiveCommand 的 delegate 必须同步进入 SendMessageAsync：
@@ -117,10 +124,254 @@ public sealed class ComposerBusyStateUiTests : IDisposable
                 Assert.True(_vm.IsBusy);
                 Assert.False(send!.IsVisible);
                 Assert.True(stop!.IsVisible);
+                Assert.True(stop.IsEnabled);
 
                 _gate.Release();
-                PumpUntil(() => send!.IsVisible && !stop!.IsVisible, "提交结束并恢复发送按钮");
+                PumpUntil(() => send!.IsVisible && !stop!.IsEnabled, "提交结束并恢复发送按钮");
                 Assert.False(_vm.IsBusy);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>运行中：发送按钮退场，停止按钮可用；必须先停止再发送。</summary>
+    [Fact]
+    public void WhileProcessing_ShowsStopNotSend()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var send = view.FindControl<Button>("SendButton");
+            var stop = view.FindControl<Button>("StopButton");
+            Assert.NotNull(send);
+            Assert.NotNull(stop);
+
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+                Assert.False(send!.IsVisible);
+                Assert.True(stop!.IsVisible);
+                Assert.True(stop.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>
+    /// 运行中且有草稿：Esc 先清空输入，绝不直接中断回合；停止需要再按一次 Esc。
+    /// 锁住真实视图的 KeyDown 接线，而不只是 VM 的 HandleEscape 单测。
+    /// </summary>
+    [Fact]
+    public void Escape_WithDraft_ClearsInputWithoutStopping()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var input = view.FindControl<TextBox>("InputBox");
+            Assert.NotNull(input);
+
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                _vm.InputText = "草稿";
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+                input!.Focus();
+                input.RaiseEvent(
+                    new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }
+                );
+
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("", _vm.InputText);
+                Assert.Equal("", input.Text);
+                Assert.True(_vm.IsProcessing);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>Ctrl+C 与 Esc 同优先级：有草稿先清空，不中断。</summary>
+    [Fact]
+    public void CtrlC_WithDraft_ClearsInputWithoutStopping()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var input = view.FindControl<TextBox>("InputBox");
+            Assert.NotNull(input);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                _vm.InputText = "草稿";
+                Dispatcher.UIThread.RunJobs();
+                input!.Focus();
+                input.RaiseEvent(
+                    new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent,
+                        Key = Key.C,
+                        KeyModifiers = KeyModifiers.Control,
+                    }
+                );
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal("", _vm.InputText);
+                Assert.Equal("", input.Text);
+                Assert.True(_vm.IsProcessing);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>Ctrl+C 有选区时必须保留原生复制，不触发 Esc 优先级。</summary>
+    [Fact]
+    public void CtrlC_WithSelection_KeepsDraft()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var input = view.FindControl<TextBox>("InputBox");
+            Assert.NotNull(input);
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                _vm.InputText = "abc";
+                Dispatcher.UIThread.RunJobs();
+                input!.Focus();
+                input.SelectAll();
+                Assert.False(string.IsNullOrEmpty(input.SelectedText));
+
+                input.RaiseEvent(
+                    new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent,
+                        Key = Key.C,
+                        KeyModifiers = KeyModifiers.Control,
+                    }
+                );
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal("abc", _vm.InputText);
+                Assert.True(_vm.IsProcessing);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>输入框失焦时 Ctrl+C 也走 Esc 优先级（视图级兜底）。</summary>
+    [Fact]
+    public void CtrlC_OnView_FallsBackToPriority()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                _vm.InputText = "草稿";
+                Dispatcher.UIThread.RunJobs();
+
+                view.RaiseEvent(
+                    new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent,
+                        Key = Key.C,
+                        KeyModifiers = KeyModifiers.Control,
+                    }
+                );
+
+                Assert.Equal("", _vm.InputText);
+                Assert.True(_vm.IsProcessing);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>
+    /// 输入框失焦时 Esc 仍能沿视觉树冒泡到 ConversationView：有草稿先清空，不中断。
+    /// </summary>
+    [Fact]
+    public void Escape_OnView_FallsBackToPriority()
+    {
+        Ui.Run(() =>
+        {
+            var view = new Desktop.Views.ConversationView { DataContext = _vm };
+            var window = new Window
+            {
+                Width = 900,
+                Height = 700,
+                Content = view,
+            };
+            window.Show();
+            try
+            {
+                _vm.IsProcessing = true;
+                _vm.InputText = "草稿";
+                Dispatcher.UIThread.RunJobs();
+
+                view.RaiseEvent(
+                    new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape }
+                );
+
+                Assert.Equal("", _vm.InputText);
+                Assert.True(_vm.IsProcessing);
             }
             finally
             {

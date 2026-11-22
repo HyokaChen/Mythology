@@ -22,11 +22,6 @@ public sealed class AgentEventAdapter
     {
         switch (evt)
         {
-            // Steer 消息转正：占位提示被提升为正式消息
-            case SteerPromoted sp:
-                Enqueue(() => OnSteerPromoted?.Invoke(sp.SteerId, sp.Message.Content ?? ""));
-                break;
-
             // 消息开始：区分用户消息和助手消息
             case MessageStart ms:
                 switch (ms.Message.Role)
@@ -179,9 +174,6 @@ public sealed class AgentEventAdapter
             // 唤醒是纯优化，队列仍可由 DispatchAll 显式消费，忽略即可
         }
     }
-
-    /// <summary>Steer 消息转正事件。参数：steerId, 消息文本。</summary>
-    public event Action<string, string>? OnSteerPromoted;
 
     /// <summary>用户消息事件。</summary>
     public event Action<string>? OnUserMessage;
