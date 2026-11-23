@@ -2102,7 +2102,7 @@ public class ConversationRenderingTests
             composited = ProbeComposition(panel);
             if (composited)
             {
-                _ = Desktop.Styles.Motion.PlayPageEnter(panel, 24);
+                var enterTask = Desktop.Styles.Motion.PlayPageEnter(panel, 24); // keep rooted while pumping
                 for (var i = 0; i < 4; i++)
                 {
                     Dispatcher.UIThread.RunJobs();
@@ -2156,7 +2156,7 @@ public class ConversationRenderingTests
                 window.Show();
                 Pump();
 
-                _ = Desktop.Styles.Motion.PlayPageEnter(panel, 24);
+                var enterTask = Desktop.Styles.Motion.PlayPageEnter(panel, 24); // keep rooted while pumping
                 for (var i = 0; i < MotionFrames; i++)
                 {
                     Dispatcher.UIThread.RunJobs();
@@ -2174,6 +2174,9 @@ public class ConversationRenderingTests
                 }
                 Dispatcher.UIThread.RunJobs();
                 opacities.Add(panel.Opacity);
+                // Headless 下动画任务必须保持根引用；否则 GC 可能回收等待中的异步状态机，
+                // 表现就是 opacity 永远停在 0。
+                GC.KeepAlive(enterTask);
                 hasTranslate = panel.RenderTransform is TranslateTransform;
                 window.Close();
             }
