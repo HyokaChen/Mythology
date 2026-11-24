@@ -224,18 +224,32 @@ public sealed record WritingProfileInput(
             Tone: profile.EnhancementProfile ?? ""
         );
 
-    private static string MapProfileId(string? genre) =>
-        genre switch
-        {
-            "悬疑" or "推理" or "克苏鲁" or "规则怪谈" => "truth-mystery",
-            "言情" or "甜宠" or "日轻" or "轻小说" => "connection-relationship",
-            "科幻" or "星际" or "未来" => "wonder-exploration",
-            "历史" or "架空历史" => "ensemble-war",
-            "宫斗" or "宅斗" => "power-court",
-            "末世" => "survival-management",
-            "系统流" => "growth-system",
-            _ => "growth-progression",
-        };
+    private static string MapProfileId(string? genre)
+    {
+        var value = genre ?? "";
+
+        // 用户 Genre 常带括号/说明（例如「都市治愈（日常系轻小说，甜中带刀）」），
+        // 精确 switch 会掉进 growth 兜底，把治愈/情感小说当升级文评分。
+        if (ContainsAny(value, "治愈", "日常", "轻小说", "日轻", "言情", "甜宠"))
+            return "connection-relationship";
+        if (ContainsAny(value, "悬疑", "推理", "克苏鲁", "规则怪谈"))
+            return "truth-mystery";
+        if (ContainsAny(value, "科幻", "星际", "未来"))
+            return "wonder-exploration";
+        if (ContainsAny(value, "历史", "架空历史"))
+            return "ensemble-war";
+        if (ContainsAny(value, "宫斗", "宅斗"))
+            return "power-court";
+        if (value.Contains("末世", StringComparison.Ordinal))
+            return "survival-management";
+        if (value.Contains("系统流", StringComparison.Ordinal))
+            return "growth-system";
+
+        return "growth-progression";
+    }
+
+    private static bool ContainsAny(string value, params string[] terms) =>
+        terms.Any(term => value.Contains(term, StringComparison.Ordinal));
 }
 
 /// <summary>

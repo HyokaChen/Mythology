@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using ClientPlatform;
 using Core.Cloud;
+using Core.Data;
 using Xunit;
 
 namespace ClientPlatform.Tests;
@@ -696,6 +697,26 @@ public sealed class HttpFictionHarnessContractTests
             profile.GetProperty("axes").GetProperty("connection-relationship").GetDouble()
         );
         Assert.Equal("literary", profile.GetProperty("tone").GetString());
+    }
+
+    [Fact]
+    public void WritingProfileInput_CompositeHealingGenre_MapsToRelationshipProfile()
+    {
+        var profile = new WritingProfile
+        {
+            Genre = "都市治愈（日常系轻小说，甜中带刀）",
+            EnhancementProfile = "commercial",
+        };
+
+        var input = WritingProfileInput.FromProfile(profile);
+
+        Assert.Equal("connection-relationship", input.ProfileId);
+        Assert.Equal(profile.Genre, input.Genre);
+        Assert.Equal("commercial", input.Tone);
+        Assert.Equal(
+            "growth-progression",
+            WritingProfileInput.FromProfile(new WritingProfile { Genre = "都市爽文" }).ProfileId
+        );
     }
 
     [Fact]
