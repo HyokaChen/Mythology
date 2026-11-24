@@ -46,6 +46,7 @@ public class HarnessContextBuilderTests
                     Type = PlotlineType.Main,
                     ResolvedAtChapterId = "ch2",
                     PlannedRevealChapterId = "ch1",
+                    ReferenceNames = ["复仇", "青云宗"],
                 },
             ],
             Items = [new Item { Name = "青云剑" }],
@@ -81,6 +82,7 @@ public class HarnessContextBuilderTests
         Assert.Equal("main", main.Type);
         Assert.Equal("ch2", main.ResolvedAtChapterId);
         Assert.Equal("ch1", main.PlannedRevealChapterId);
+        Assert.Equal(["复仇", "青云宗"], main.References);
 
         // 物品
         Assert.NotNull(ctx.Items);
@@ -90,6 +92,24 @@ public class HarnessContextBuilderTests
         Assert.Equal(["藏经阁"], ctx.Locations);
         Assert.Equal(["青云宗"], ctx.Organizations);
         Assert.Equal(["山门夜谈"], ctx.Scenes);
+    }
+
+    [Fact]
+    public void Build_DerivesPlotlineReferenceFromVolumeName()
+    {
+        var novel = new Novel
+        {
+            Plotlines =
+            [
+                new Plotline { Name = "卷二·夏夜的萤火（主）" },
+                new Plotline { Name = "主线", ReferenceNames = ["复仇"] },
+            ],
+        };
+
+        var plotlines = HarnessContextBuilder.Build(novel, null).Plotlines!;
+
+        Assert.Equal(["夏夜的萤火"], plotlines[0].References);
+        Assert.Equal(["复仇"], plotlines[1].References);
     }
 
     [Fact]

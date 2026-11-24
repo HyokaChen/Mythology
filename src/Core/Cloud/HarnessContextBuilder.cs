@@ -108,7 +108,8 @@ public static class HarnessContextBuilder
                     p.Name,
                     p.Type.ToString().ToLowerInvariant(),
                     p.ResolvedAtChapterId,
-                    p.PlannedRevealChapterId
+                    p.PlannedRevealChapterId,
+                    ResolveReferenceNames(p)
                 ))
                 .ToList(),
             items,
