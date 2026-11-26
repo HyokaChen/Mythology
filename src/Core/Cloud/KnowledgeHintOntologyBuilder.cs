@@ -24,16 +24,14 @@ public static class KnowledgeHintOntologyBuilder
         try
         {
             var scenes = await store.GetScenesByChapter(chapter.Id, ct);
-            var worldRules = await store.GetWorldRules(novel.Id, ct);
-            var view = await EntityTimelineView.BuildAsync(store, novel.Id, ct);
-            var recentActions = await store.GetOntologyActions(novel.Id, ct);
+            var projection = await MaterialProjectionCache.GetAsync(store, novel.Id, ct);
             var boundaries = MaterialBoundaryDetector.DetectForChapter(
-                view,
+                projection.Timeline,
                 novel,
                 chapter,
                 scenes,
-                worldRules,
-                recentActions: recentActions
+                projection.WorldRules,
+                recentActions: projection.RecentActions
             );
             var selected = string.IsNullOrWhiteSpace(sceneId)
                 ? boundaries

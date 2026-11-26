@@ -210,24 +210,30 @@ public static class SetupDigestBuilder
 
         // entity-evolution-lifecycle §6.1 通道①（E4 镜像）：实体×章出现摘要 + 变化事件。
         // 稠密出现按实体聚合（全章序+mode 数组）；稀疏事件逐条直映射。
-        // 章节引用一律 ch_{Order} 规范化（B2 先例）；空表不上报（NullIfEmpty 语义）。
+        // 章节引用一律 ch_{Order} 规范化（B2 先例）；manual（ChapterId=""）保留为 null
+        // 并带 Manual=true，让云端知道它存在但不会把它当成某个章的事件。
         var appearanceInputs = BuildAppearanceInputs(appearances, chapterRefMap);
         var evolutionInputs = stateChanges is { Count: > 0 }
             ? stateChanges
                 .Where(c =>
                     c.Lifecycle == ChangeLifecycle.Committed
-                    && NormalizeRef(c.ChapterId) is not null
+                    && (
+                        string.IsNullOrEmpty(c.ChapterId)
+                        || NormalizeRef(c.ChapterId) is not null
+                    )
                 )
                 .Select(c => new CloudEvolutionEventInput(
                     c.TargetId,
                     c.TargetEntityType.ToString().ToLowerInvariant(),
-                    NormalizeRef(c.ChapterId)!,
+                    NormalizeRef(c.ChapterId),
                     c.Aspect.ToString().ToLowerInvariant(),
                     NullIfEmpty(c.FromSummary ?? ""),
                     NullIfEmpty(c.ToSummary ?? ""),
                     c.Summary,
                     NullIfEmpty(c.EvidenceQuote ?? ""),
-                    c.Sequence
+                    c.Sequence,
+                    c.Source.ToString().ToLowerInvariant(),
+                    Manual: string.IsNullOrEmpty(c.ChapterId)
                 ))
                 .ToList()
             : null;

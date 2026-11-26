@@ -326,18 +326,21 @@ public sealed record CloudEntityAppearanceInput(
 
 /// <summary>
 /// 变化事件（entity-evolution-lifecycle §6.1）— 云端 CloudEvolutionEvent 镜像。
-/// 稀疏语义事件：目标实体 + 发生章 + 变化面 + 前后态 + 证据 + 章内 Sequence。
+/// 稀疏语义事件：目标实体 + 发生章 + 变化面 + 前后态 + 证据 + 章内 Sequence；
+/// ChapterOrder=null 表示 manual 设定变更（ChapterId=""），不参与章序 as-of。
 /// </summary>
 public sealed record CloudEvolutionEventInput(
     string TargetId,
     string TargetType, // character/location/faction/item/plotline/scene
-    string ChapterOrder, // ch_{Order}
+    string? ChapterOrder, // ch_{Order}; null = manual（ChapterId=""）
     string Aspect, // status/personality/motivation/relationship/ability/possession/location/knowledge/behavior/other
     string? From = null,
     string? To = null,
     string Summary = "",
     string? Evidence = null,
-    int Sequence = 0
+    int Sequence = 0,
+    string? Source = null, // system/ai/user
+    bool Manual = false
 );
 
 /// <summary>设定角色（云端 CloudSetupCharacter 镜像）。</summary>

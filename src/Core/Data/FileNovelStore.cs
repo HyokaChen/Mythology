@@ -3364,6 +3364,69 @@ public sealed class FileNovelStore : INovelStore
         return Task.FromResult(File.Exists(path) ? new FileInfo(path).Length : 0L);
     }
 
+    /// <summary>
+    /// 素材投影戳：MaterialBoundaryDetector 读取的权威文件集合
+    /// （novel/appearances/evolution/scenes/entities/rules/relationships/chapters）的
+    /// 文件名 + 长度 + mtime FNV-1a。只做目录元数据，不读 YAML 内容。
+    /// </summary>
+    public Task<long> GetMaterialProjectionStamp(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult(ComputeMaterialProjectionStamp(GetNovelDir(novelId)));
+
+    private static long ComputeMaterialProjectionStamp(string novelDir)
+    {
+        if (!File.Exists(Path.Combine(novelDir, "novel.yaml")))
+            return 0L;
+
+        var paths = new List<string> { Path.Combine(novelDir, "novel.yaml") };
+        void AddFiles(string directory, string pattern)
+        {
+            var path = Path.Combine(novelDir, directory);
+            if (Directory.Exists(path))
+                paths.AddRange(Directory.GetFiles(path, pattern));
+        }
+
+        foreach (var directory in new[]
+        {
+            "appearances",
+            "evolution",
+            "scenes",
+            "characters",
+            "factions",
+            "locations",
+            "items",
+            "plotlines",
+            "chapters",
+        })
+            AddFiles(directory, directory == "chapters" ? "*.md" : "*.yaml");
+
+        foreach (var file in new[] { "world-rules.yaml", "relationships.yaml" })
+        {
+            var path = Path.Combine(novelDir, file);
+            if (File.Exists(path))
+                paths.Add(path);
+        }
+
+        paths.Sort(StringComparer.Ordinal);
+
+        var hash = 1469598103934665603UL;
+        foreach (var path in paths)
+        {
+            var info = new FileInfo(path);
+            foreach (var ch in Path.GetRelativePath(novelDir, path))
+            {
+                hash ^= ch;
+                hash *= 1099511628211UL;
+            }
+            hash ^= (ulong)info.Length;
+            hash *= 1099511628211UL;
+            hash ^= (ulong)info.LastWriteTimeUtc.Ticks;
+            hash *= 1099511628211UL;
+        }
+        return unchecked((long)hash);
+    }
+
     /// <summary>本体日志游标文件路径（字节偏移，跨会话摘要用）。</summary>
     private string GetOntologyCursorPath(string novelId) =>
         Path.Combine(GetNovelDir(novelId), "ontology", "cursor.yaml");

@@ -675,6 +675,49 @@ public class SetupDigestBuilderTests
         Assert.Equal(7, ev.Sequence);
     }
 
+    [Fact]
+    public void Build_WithManualEvolution_MapsNullChapterAndSource()
+    {
+        var (novel, characters, factions, relationships, scenes, plotlines, chapters, timeline) =
+            Sample();
+        var stateChanges = new List<EntityStateChange>
+        {
+            new()
+            {
+                Id = "manual_1",
+                NovelId = novel.Id,
+                TargetEntityType = EntityType.Character,
+                TargetId = "c1",
+                ChapterId = "",
+                Aspect = EvolutionAspect.Status,
+                FromSummary = "active",
+                ToSummary = "deceased",
+                Summary = "作者手动改状态",
+                Source = AuditSource.User,
+                Lifecycle = ChangeLifecycle.Committed,
+                Sequence = 0,
+            },
+        };
+
+        var setup = SetupDigestBuilder.Build(
+            novel,
+            characters,
+            factions,
+            relationships,
+            scenes,
+            plotlines,
+            chapters,
+            timeline,
+            stateChanges: stateChanges
+        );
+
+        var ev = Assert.Single(setup.EntityEvolutionEvents!);
+        Assert.Null(ev.ChapterOrder);
+        Assert.True(ev.Manual);
+        Assert.Equal("user", ev.Source);
+        Assert.Equal("deceased", ev.To);
+    }
+
     // ── 设定联动（change-impact）：被编辑元素透传 + wire 键 kebab ──
 
     [Fact]
