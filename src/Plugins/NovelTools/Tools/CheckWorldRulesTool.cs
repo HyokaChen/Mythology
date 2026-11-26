@@ -60,8 +60,10 @@ public sealed class CheckWorldRulesTool(INovelStore store, Agent? agent = null)
             if (chapter is null)
                 return Error("没有可检查的章节");
 
-            var worldRules = await store.GetWorldRules(novelId, ct);
-            var rules = worldRules.Where(r => r.EntryKind == WorldRuleEntryKind.Rule).ToList();
+            var projection = await MaterialProjectionCache.GetAsync(store, novelId, ct);
+            var rules = projection.WorldRules
+                .Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
+                .ToList();
             if (rules.Count == 0)
             {
                 return Ok(
@@ -71,13 +73,12 @@ public sealed class CheckWorldRulesTool(INovelStore store, Agent? agent = null)
             }
 
             var scenes = await store.GetScenesByChapter(chapter.Id, ct);
-            var view = await EntityTimelineView.BuildAsync(store, novelId, ct);
             var boundaries = MaterialBoundaryDetector.DetectForChapter(
-                view,
+                projection.Timeline,
                 novel,
                 chapter,
                 scenes,
-                worldRules
+                projection.WorldRules
             );
             var findings = boundaries
                 .SelectMany(b => b.Deltas)

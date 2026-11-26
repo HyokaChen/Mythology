@@ -15,18 +15,17 @@ public static class OntologyHarnessEvaluator
     )
     {
         var scenes = await store.GetScenesByChapter(chapter.Id, ct);
-        var rules = (await store.GetWorldRules(novel.Id, ct))
+        var projection = await MaterialProjectionCache.GetAsync(store, novel.Id, ct);
+        var rules = projection.WorldRules
             .Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
             .ToList();
-        var view = await EntityTimelineView.BuildAsync(store, novel.Id, ct);
-        var actions = await store.GetOntologyActions(novel.Id, ct);
         return OntologyHarnessPolicy.Evaluate(
             novel,
             chapter,
             scenes,
             rules,
-            view,
-            actions,
+            projection.Timeline,
+            projection.RecentActions,
             new OntologyHarnessRules(
                 options.OntologyHarnessMaxSignals,
                 options.OntologyHarnessStallWindow,
