@@ -104,6 +104,37 @@ public sealed class SignalBuilderTests
     }
 
     [Fact]
+    public void Format_Proposals_EmitTargetPatchAndApplyTool()
+    {
+        var report = Report() with
+        {
+            Artifact = new ReviewArtifact("setting-entity-set"),
+            Proposals =
+            [
+                new ReviewProposal(
+                    "sp_001",
+                    "update",
+                    new ReviewArtifact("setting-entity", EntityType: "character", EntityId: "c1"),
+                    "角色已死亡，场景仍列为参与者。",
+                    [new ReviewFieldPatch("status", "set", "active", "deceased")],
+                    new ReviewEvidence("setup-graph", Detail: "character.status=deceased"),
+                    Confidence: 0.99,
+                    Risk: "high",
+                    RequiresAuthor: true,
+                    ApplyTool: "record_evolution"
+                ),
+            ],
+        };
+
+        var text = SignalBuilder.Format(report, []);
+
+        Assert.Contains("变更建议：", text);
+        Assert.Contains("1. [character:c1]", text);
+        Assert.Contains("status: active -> deceased", text);
+        Assert.Contains("应用：record_evolution（需作者确认）", text);
+    }
+
+    [Fact]
     public void Format_AskAuthor_EmitsQuestionAndOptions()
     {
         var text = SignalBuilder.Format(

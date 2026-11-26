@@ -29,6 +29,7 @@ public static class SignalBuilder
         builder.Append('\n').Append("检查：云端诊断");
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
         AppendDigest(builder, report.Digest);
+        AppendProposals(builder, report.Proposals);
 
         if (report.Action == "proceed")
             return builder.ToString();
@@ -78,6 +79,7 @@ public static class SignalBuilder
             .Append('）');
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
         AppendDigest(builder, report.Digest);
+        AppendProposals(builder, report.Proposals);
         AppendFindings(builder, report, localFindings);
         builder
             .Append('\n')
@@ -98,7 +100,52 @@ public static class SignalBuilder
         return builder.ToString();
     }
 
-    /// <summary>问题清单共用格式：云端 fix-now/suggest 最多 5 条 + 本地最多 2 条。</summary>
+    /// <summary>设定/大纲变更提案：最多 5 条，明确目标、字段、证据与应用工具。</summary>
+    private static void AppendProposals(
+        StringBuilder builder,
+        IReadOnlyList<ReviewProposal>? proposals
+    )
+    {
+        if (proposals is not { Count: > 0 })
+            return;
+        builder.Append('\n').Append("变更建议：");
+        var count = 0;
+        foreach (var proposal in proposals.Take(5))
+        {
+            count++;
+            var artifact = proposal.Artifact;
+            var target = artifact is null
+                ? "实体"
+                : $"{artifact.EntityType ?? artifact.Kind}:{artifact.EntityId ?? "-"}";
+            builder
+                .Append('\n')
+                .Append(count)
+                .Append(". [")
+                .Append(target)
+                .Append("] ")
+                .Append(OneLine(proposal.Reason));
+            foreach (var patch in proposal.FieldPatches ?? [])
+            {
+                builder
+                    .Append('\n')
+                    .Append("   ")
+                    .Append(patch.Field)
+                    .Append(": ")
+                    .Append(patch.From ?? "?")
+                    .Append(" -> ")
+                    .Append(patch.To ?? "(清空)");
+            }
+            if (!string.IsNullOrWhiteSpace(proposal.Evidence?.Detail))
+                builder.Append('\n').Append("   证据：").Append(OneLine(proposal.Evidence.Detail));
+            if (!string.IsNullOrWhiteSpace(proposal.ApplyTool))
+                builder
+                    .Append('\n')
+                    .Append("   应用：")
+                    .Append(proposal.ApplyTool)
+                    .Append(proposal.RequiresAuthor ? "（需作者确认）" : "");
+        }
+    }
+
     private static void AppendDigest(StringBuilder builder, ReviewDigest? digest)
     {
         if (digest is null)

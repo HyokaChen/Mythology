@@ -22,6 +22,7 @@ public sealed record OutlineReviewInput(
     OutlineBookInput? Book = null,
     OutlineVolumeInput? Volume = null,
     OutlineChapterInput? Chapter = null,
+    IReadOnlyList<OutlineVolumeInput>? Volumes = null,
     IReadOnlyList<OutlineChapterInput>? PreviousChapters = null,
     IReadOnlyList<OutlineChapterInput>? NextChapters = null,
     IReadOnlyList<CloudPlotlineInput>? Plotlines = null,
@@ -39,7 +40,8 @@ public sealed record OutlineVolumeInput(
     string? Goal = null,
     string? Notes = null,
     IReadOnlyList<string>? PlotlineIds = null,
-    IReadOnlyList<string>? CharacterIds = null
+    IReadOnlyList<string>? CharacterIds = null,
+    IReadOnlyList<OutlineChapterInput>? Chapters = null
 );
 
 public sealed record OutlineChapterInput(
@@ -78,7 +80,9 @@ public sealed record ReviewArtifact(
     string? ChapterId = null,
     int? Order = null,
     IReadOnlyList<int>? ChapterRange = null,
-    IReadOnlyList<string>? EntityTypes = null
+    IReadOnlyList<string>? EntityTypes = null,
+    string? EntityType = null,
+    string? EntityId = null
 );
 
 public sealed record ReviewCoverage(
