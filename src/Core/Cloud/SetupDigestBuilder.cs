@@ -226,7 +226,8 @@ public static class SetupDigestBuilder
                     NullIfEmpty(c.FromSummary ?? ""),
                     NullIfEmpty(c.ToSummary ?? ""),
                     c.Summary,
-                    NullIfEmpty(c.EvidenceQuote ?? "")
+                    NullIfEmpty(c.EvidenceQuote ?? ""),
+                    c.Sequence
                 ))
                 .ToList()
             : null;

@@ -640,6 +640,7 @@ public class SetupDigestBuilderTests
                 EvidenceQuote = "「这条命给你了」",
                 Summary = "化敌为友",
                 Source = AuditSource.Ai,
+                Sequence = 7,
             },
         };
 
@@ -671,6 +672,7 @@ public class SetupDigestBuilderTests
         Assert.Equal("信任", ev.To);
         Assert.Equal("「这条命给你了」", ev.Evidence);
         Assert.Equal("化敌为友", ev.Summary);
+        Assert.Equal(7, ev.Sequence);
     }
 
     // ── 设定联动（change-impact）：被编辑元素透传 + wire 键 kebab ──

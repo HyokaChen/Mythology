@@ -3,8 +3,8 @@ namespace Core.Cloud;
 /// <summary>
 /// <c>POST /v1/knowledge/hint</c> 的请求契约。
 /// 请求体由客户端用 camelCase 序列化（服务端手工读取 sceneGoal/currentText/... 字面量键）。
-/// 自动素材预取只使用 SceneGoal / CurrentText / Genre / Limit / MaxChars；
-/// <c>knowledge_hint</c> 工具额外使用 Tags / Kinds / Expand / Ontology。
+/// 自动素材预取使用 SceneGoal / CurrentText / Genre / Limit / MaxChars / Ontology；
+/// <c>knowledge_hint</c> 工具额外使用 Tags / Kinds / Expand，并共享同一本体投影。
 /// </summary>
 public sealed record KnowledgeHintRequest(
     string SceneGoal,

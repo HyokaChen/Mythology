@@ -559,13 +559,21 @@ public sealed class WritingFlowHook(
             {
                 content = content[^2000..];
             }
+            // 预取与 knowledge_hint 工具共用本体投影；否则同章两条素材路径会看到不同的 delta。
+            var ontology = await KnowledgeHintOntologyBuilder.BuildAsync(
+                _store,
+                input.Novel,
+                chapter,
+                ct: cts.Token
+            );
             var response = await _knowledge.HintAsync(
                 new KnowledgeHintRequest(
                     SceneGoal: input.SceneGoal ?? chapter.Title,
                     CurrentText: content,
                     Genre: WritingProfile.FromNovel(input.Novel).Genre,
                     Limit: 5,
-                    MaxChars: _options.MaterialHintMaxChars
+                    MaxChars: _options.MaterialHintMaxChars,
+                    Ontology: ontology
                 ),
                 cts.Token
             );

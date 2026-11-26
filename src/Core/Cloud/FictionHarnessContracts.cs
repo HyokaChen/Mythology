@@ -326,7 +326,7 @@ public sealed record CloudEntityAppearanceInput(
 
 /// <summary>
 /// 变化事件（entity-evolution-lifecycle §6.1）— 云端 CloudEvolutionEvent 镜像。
-/// 稀疏语义事件：目标实体 + 发生章 + 变化面 + 前后态 + 证据。
+/// 稀疏语义事件：目标实体 + 发生章 + 变化面 + 前后态 + 证据 + 章内 Sequence。
 /// </summary>
 public sealed record CloudEvolutionEventInput(
     string TargetId,
@@ -336,7 +336,8 @@ public sealed record CloudEvolutionEventInput(
     string? From = null,
     string? To = null,
     string Summary = "",
-    string? Evidence = null
+    string? Evidence = null,
+    int Sequence = 0
 );
 
 /// <summary>设定角色（云端 CloudSetupCharacter 镜像）。</summary>

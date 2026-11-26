@@ -3,7 +3,6 @@ using ClientPlatform;
 using Core.Agent;
 using Core.Cloud;
 using Core.Data;
-using Core.Evolution;
 using Core.Shared;
 using Core.Tools;
 
@@ -179,7 +178,8 @@ public sealed class KnowledgeHintTool(
 
     /// <summary>
     /// 自动拼装本体 delta：优先 args 指定章/场景，否则取最新章 + 其全部场景。
-    /// 失败静默返回 null（提示仍走纯文本检索）。
+    /// 构建逻辑收敛在 <see cref="KnowledgeHintOntologyBuilder"/>，与 WritingFlowHook
+    /// 的自动预取共用同一份 persisted/planned/ruleTrigger 投影。
     /// </summary>
     private async Task<KnowledgeHintOntology?> TryBuildOntologyAsync(
         KnowledgeHintParams args,
@@ -206,52 +206,15 @@ public sealed class KnowledgeHintTool(
             var chapter = !string.IsNullOrWhiteSpace(args.ChapterId)
                 ? chapters.FirstOrDefault(c => c.Id == args.ChapterId)
                 : chapters.OrderBy(c => c.Order).LastOrDefault();
-            if (chapter is null)
-            {
-                return null;
-            }
-            var scenes = await store.GetScenesByChapter(chapter.Id, ct);
-            var worldRules = await store.GetWorldRules(novelId, ct);
-            var view = await EntityTimelineView.BuildAsync(store, novelId, ct);
-            var recentActions = await store.GetOntologyActions(novelId, ct);
-            var boundaries = MaterialBoundaryDetector.DetectForChapter(
-                view,
-                novel,
-                chapter,
-                scenes,
-                worldRules,
-                recentActions: recentActions
-            );
-            var selected = !string.IsNullOrWhiteSpace(args.SceneId)
-                ? boundaries.Where(b => b.Scene.Id == args.SceneId)
-                : boundaries;
-            var deltas = selected
-                .SelectMany(b => b.Deltas)
-                .GroupBy(d => d.Id, StringComparer.Ordinal)
-                .Select(g => g.First())
-                .Take(20)
-                .ToList();
-            if (deltas.Count == 0)
-            {
-                return null;
-            }
-            return new KnowledgeHintOntology(
-                chapter.Order,
-                deltas
-                    .Select(d => new KnowledgeHintOntologyDelta(
-                        Id: d.Id,
-                        Kind: d.Kind.ToString().ToLowerInvariant(),
-                        EntityType: d.EntityType.ToKebabCaseString(),
-                        EntityId: d.EntityId,
-                        EntityName: d.EntityName,
-                        Aspect: d.Aspect?.ToString().ToLowerInvariant(),
-                        From: d.From,
-                        To: d.To,
-                        Summary: d.Summary,
-                        Need: d.Need.ToString().ToLowerInvariant()
-                    ))
-                    .ToList()
-            );
+            return chapter is null
+                ? null
+                : await KnowledgeHintOntologyBuilder.BuildAsync(
+                    store,
+                    novel,
+                    chapter,
+                    args.SceneId,
+                    ct
+                );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
