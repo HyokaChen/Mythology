@@ -156,6 +156,37 @@ public sealed class HttpFictionHarnessContractTests
                         IncludeFeatures: false,
                         RetainResult: false
                     ),
+                    Target = new ReviewTargetInput(
+                        "volume-outline",
+                        NovelId: "novel_1",
+                        VolumeId: "vol_3",
+                        ChapterRange: [61, 80],
+                        EntityTypes: ["character", "plotline"]
+                    ),
+                    Outline = new OutlineReviewInput(
+                        Book: new OutlineBookInput("恋爱吧！折花君", "全书走向"),
+                        Volume: new OutlineVolumeInput(
+                            "vol_3",
+                            3,
+                            "遗忘的纸鸢",
+                            Goal: "找回被遗忘的记忆",
+                            PlotlineIds: ["pl_main"]
+                        ),
+                        Chapter: new OutlineChapterInput(
+                            "ch_61",
+                            61,
+                            "活死人的早晨",
+                            "亚里克现身",
+                            Beats: [new OutlineBeatInput("pl_main", "progress", 0.6)]
+                        ),
+                        PreviousChapters: [new OutlineChapterInput("ch_60", 60, "上一章")],
+                        NextChapters: [new OutlineChapterInput("ch_62", 62, "下一章")]
+                    ),
+                    ReviewOptions = new ReviewOptionsInput(
+                        Mode: "sync",
+                        IncludeProposals: true,
+                        MaxEntities: 50
+                    ),
                 };
                 await client.ExecuteAsync(request, "idem-contract-1", CancellationToken.None);
             }
@@ -253,6 +284,45 @@ public sealed class HttpFictionHarnessContractTests
         Assert.True(options.GetProperty("include-evidence").GetBoolean());
         Assert.False(options.GetProperty("include-features").GetBoolean());
         Assert.False(options.GetProperty("retain-result").GetBoolean());
+
+        // target / outline / review-options：四类评审对象的 wire 契约
+        var target = root.GetProperty("target");
+        Assert.Equal("volume-outline", target.GetProperty("kind").GetString());
+        Assert.Equal("vol_3", target.GetProperty("volume-id").GetString());
+        Assert.Equal(61, target.GetProperty("chapter-range")[0].GetInt32());
+        Assert.Equal("character", target.GetProperty("entity-types")[0].GetString());
+
+        var outline = root.GetProperty("outline");
+        Assert.Equal(
+            "恋爱吧！折花君",
+            outline.GetProperty("book").GetProperty("title").GetString()
+        );
+        Assert.Equal(
+            "找回被遗忘的记忆",
+            outline.GetProperty("volume").GetProperty("goal").GetString()
+        );
+        Assert.Equal("ch_61", outline.GetProperty("chapter").GetProperty("id").GetString());
+        Assert.Equal(
+            "progress",
+            outline.GetProperty("chapter").GetProperty("beats")[0].GetProperty("type").GetString()
+        );
+        Assert.Equal(
+            0.6,
+            outline
+                .GetProperty("chapter")
+                .GetProperty("beats")[0]
+                .GetProperty("tension")
+                .GetDouble()
+        );
+        Assert.Equal(
+            "ch_60",
+            outline.GetProperty("previous-chapters")[0].GetProperty("id").GetString()
+        );
+
+        var reviewOptions = root.GetProperty("review-options");
+        Assert.Equal("sync", reviewOptions.GetProperty("mode").GetString());
+        Assert.True(reviewOptions.GetProperty("include-proposals").GetBoolean());
+        Assert.Equal(50, reviewOptions.GetProperty("max-entities").GetInt32());
 
         // 幂等键头
         Assert.Equal("idem-contract-1", invocation.IdempotencyKey);

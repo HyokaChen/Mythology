@@ -82,6 +82,28 @@ public sealed class SignalBuilderTests
     }
 
     [Fact]
+    public void Format_Digest_EmitsScoreWeakestAndConstraint()
+    {
+        var report = Report() with
+        {
+            Digest = new ReviewDigest(
+                Score: 35.1,
+                ScoreLabel: "content-quality",
+                ScoreStatus: "provisional",
+                Action: "revise",
+                Weakest: [new ReviewDimension("tension", "张力", 15.6, "low")],
+                Constraints: ["只改正文；不要改大纲。"]
+            ),
+        };
+
+        var text = SignalBuilder.Format(report, []);
+
+        Assert.Contains("综合：35.1/100（正文质量）", text);
+        Assert.Contains("最弱：张力 15.6", text);
+        Assert.Contains("边界：只改正文；不要改大纲。", text);
+    }
+
+    [Fact]
     public void Format_AskAuthor_EmitsQuestionAndOptions()
     {
         var text = SignalBuilder.Format(

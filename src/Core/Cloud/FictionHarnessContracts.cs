@@ -22,6 +22,15 @@ public sealed record HarnessRequest
     public string Output { get; init; } = "report";
     public IReadOnlyList<ChapterInput> Chapters { get; init; } = [];
 
+    /// <summary>评审目标：正文/细纲/卷纲/总纲/设定实体。null = 沿用旧能力默认目标。</summary>
+    public ReviewTargetInput? Target { get; init; }
+
+    /// <summary>大纲评审输入（细纲/卷纲/总纲）。不携带正文。</summary>
+    public OutlineReviewInput? Outline { get; init; }
+
+    /// <summary>评审行为选项（audit/sync、提案开关、实体上限）。</summary>
+    public ReviewOptionsInput? ReviewOptions { get; init; }
+
     /// <summary>
     /// 创作目标（P2 契约扩展，HARNESS-CLOUD §14 Q7）：scene.plan 规划语义的驱动字段。
     /// 缺省时云端注入 run.Goal 兜底（恒非空），score 分支不受影响。
@@ -508,7 +517,18 @@ public sealed record DiagnosisReport(
     string? DecisionQuestion,
     IReadOnlyList<string>? DecisionOptions,
     AgentContextSnapshot? Snapshot,
-    IReadOnlyList<string>? Strengths
+    IReadOnlyList<string>? Strengths,
+    ReviewArtifact? Artifact = null,
+    string? ScoreLabel = null,
+    string? ScoreStatus = null,
+    double? Confidence = null,
+    ReviewCoverage? Coverage = null,
+    ReviewOverview? Overview = null,
+    ReviewScorecard? Scorecard = null,
+    ReviewGate? Gates = null,
+    IReadOnlyList<ReviewNextAction>? NextActions = null,
+    IReadOnlyList<ReviewProposal>? Proposals = null,
+    ReviewDigest? Digest = null
 );
 
 /// <summary>报告中的单条问题；<see cref="Id"/> 为不透明追踪号。</summary>
@@ -522,7 +542,15 @@ public sealed record DiagnosisFinding(
     string Location,
     string Problem,
     string? Evidence,
-    string? Suggestion
+    string? Suggestion,
+    string? Dimension = null,
+    double? Confidence = null,
+    int? Priority = null,
+    string? FixScope = null,
+    bool AutoFixable = false,
+    bool RequiresAuthor = false,
+    string? ExpectedImpact = null,
+    ReviewEvidence? EvidenceDetail = null
 )
 {
     /// <summary>本地规则触发键，仅供 TacticLedger；不进入 wire 或 Prompt。</summary>

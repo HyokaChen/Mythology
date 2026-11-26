@@ -22,6 +22,15 @@ public sealed class FictionHarnessRequestDto
     public string? SceneGoal { get; init; }
     public string? NovelId { get; init; }
 
+    /// <summary>评审目标：正文/细纲/卷纲/总纲/设定实体。</summary>
+    public ReviewTargetInput? Target { get; init; }
+
+    /// <summary>大纲评审输入；不携带正文。</summary>
+    public OutlineReviewInput? Outline { get; init; }
+
+    /// <summary>评审行为选项（audit/sync、提案开关、实体上限）。</summary>
+    public ReviewOptionsInput? ReviewOptions { get; init; }
+
     /// <summary>
     /// 联想来源单元（仅 <c>fiction.associative.link</c> 使用）— 云端
     /// <c>CreateHarnessInvocationRequest.Sources</c> 的镜像；缺省时云端对非 quick 档
@@ -47,6 +56,9 @@ public sealed class FictionHarnessRequestDto
             Output = request.Output,
             SceneGoal = request.SceneGoal,
             NovelId = request.NovelId,
+            Target = request.Target,
+            Outline = request.Outline,
+            ReviewOptions = request.ReviewOptions,
             Sources = request.Sources,
             Profile = request.Profile,
             Chapters = request.Chapters.Select(c => new ChapterDto

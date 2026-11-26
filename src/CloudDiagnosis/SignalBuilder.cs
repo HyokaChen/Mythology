@@ -28,6 +28,7 @@ public static class SignalBuilder
         builder.Append(Prefix).Append(" 结果：").Append(report.Verdict);
         builder.Append('\n').Append("检查：云端诊断");
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
+        AppendDigest(builder, report.Digest);
 
         if (report.Action == "proceed")
             return builder.ToString();
@@ -76,6 +77,7 @@ public static class SignalBuilder
             .Append(maxRounds)
             .Append('）');
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
+        AppendDigest(builder, report.Digest);
         AppendFindings(builder, report, localFindings);
         builder
             .Append('\n')
@@ -96,15 +98,60 @@ public static class SignalBuilder
         return builder.ToString();
     }
 
-    /// <summary>问题清单共用格式：云端 fix-now/suggest 最多 3 条 + 本地最多 2 条。</summary>
+    /// <summary>问题清单共用格式：云端 fix-now/suggest 最多 5 条 + 本地最多 2 条。</summary>
+    private static void AppendDigest(StringBuilder builder, ReviewDigest? digest)
+    {
+        if (digest is null)
+            return;
+        if (digest.Score is { } score)
+            builder
+                .Append('\n')
+                .Append("综合：")
+                .Append(score.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))
+                .Append("/100（")
+                .Append(ScoreLabel(digest.ScoreLabel))
+                .Append('）');
+        if (digest.Weakest is { Count: > 0 } weakest)
+        {
+            builder
+                .Append('\n')
+                .Append("最弱：")
+                .Append(
+                    string.Join(
+                        "、",
+                        weakest
+                            .Where(d => d.Score is not null)
+                            .Select(d =>
+                                $"{d.Label} {d.Score!.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}"
+                            )
+                    )
+                );
+        }
+        if (digest.Constraints is { Count: > 0 } constraints)
+        {
+            builder.Append('\n').Append("边界：").Append(OneLine(string.Join("；", constraints)));
+        }
+    }
+
+    private static string ScoreLabel(string? label) =>
+        label switch
+        {
+            "content-quality" => "正文质量",
+            "setting-readiness" => "设定完备度",
+            "chapter-plan-readiness" => "章节规划可写性",
+            "chapter-context-readiness" => "上下文完备度",
+            _ => "综合",
+        };
+
     private static void AppendFindings(
         StringBuilder builder,
         DiagnosisReport report,
         IReadOnlyList<DiagnosisFinding> localFindings
     )
     {
+        var cloudFindings = report.Digest?.Findings ?? report.Findings;
         var selected = new List<DiagnosisFinding>();
-        selected.AddRange(report.Findings.Where(f => f.Action is "fix-now" or "suggest").Take(3));
+        selected.AddRange(cloudFindings.Where(f => f.Action is "fix-now" or "suggest").Take(5));
         selected.AddRange(localFindings.Take(2));
 
         for (var i = 0; i < selected.Count; i++)

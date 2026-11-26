@@ -7,6 +7,14 @@
 ## [Unreleased]
 
 ### Added
+- **Harness Review V2 契约**：`HarnessRequest` / `FictionHarnessRequestDto` 新增
+  `Target`（正文/细纲/卷纲/总纲/设定实体）、`Outline`（Book/Volume/Chapter/Beats）与
+  `ReviewOptions`（audit/sync、提案开关、实体上限）；`DiagnosisReport` 新增
+  `Artifact` / `ScoreLabel` / `ScoreStatus` / `Overview` / `Scorecard` / `Gates` /
+  `NextActions` / `Proposals` / `Digest`，`DiagnosisFinding` 增加维度、置信度、修复范围、
+  可自动修复、需作者确认与结构化证据。`SignalBuilder` 优先消费 `Digest` 的分数、最弱维度、
+  边界与最多 5 条云端问题。回归：`DiagnosisReportContractTests`、
+  `HttpFictionHarnessContractTests`、`SignalBuilderTests`、`DiagnosisReportBuilderTests`。
 - **Harness 实体名通道**：`AnalysisContextInput` 新增 `Locations`/`Organizations`/`Scenes`，
   `HarnessContextBuilder` 从 `Novel.Locations/Factions/Scenes` 上传，云端在分析前注册
   jieba 用户词典，避免地点/组织/道具被默认分词切碎；与云端 `NovelLexicon` 同口径
