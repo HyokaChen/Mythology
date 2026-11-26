@@ -92,6 +92,7 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
             changedElements = mapped.Count > 0 ? mapped : null;
         }
 
+        var target = ResolveTargetChapter(args.ChapterId, chapters);
         var setup = SetupDigestBuilder.Build(
             novel,
             characters,
@@ -110,14 +111,14 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
         const string depth = "standard";
         try
         {
-            var result = await ExecuteWithDepthAsync(novel, setup, depth, ct);
+            var result = await ExecuteWithDepthAsync(novel, setup, depth, args, target, ct);
             return MapResult(result);
         }
         catch (CloudApiException ex)
             when (ex.Code == "invalid_analysis_input" && ex.Message.Contains("Depth"))
         {
             // 服务端拒绝该深度（422 invalid_analysis_input，按能力声明）→ 优雅降级重试一次
-            var result = await ExecuteWithDepthAsync(novel, setup, "quick", ct);
+            var result = await ExecuteWithDepthAsync(novel, setup, "quick", args, target, ct);
             return MapResult(result);
         }
         catch (CloudApiException ex)
@@ -171,6 +172,8 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
         Novel novel,
         SetupCheckInput setup,
         string depth,
+        CheckSetupParams args,
+        Chapter? target,
         CancellationToken ct
     )
     {
@@ -184,15 +187,48 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
             Depth = depth,
             Locale = "zh-CN",
             Output = "data",
-            Chapters = [],
+            Chapters = target is null
+                ? []
+                :
+                [
+                    new ChapterInput(
+                        target.Id,
+                        target.Order,
+                        target.Title,
+                        "target",
+                        target.Content
+                    ),
+                ],
+            Target = new ReviewTargetInput(
+                "setting-entity-set",
+                NovelId: novel.Id,
+                ChapterId: target?.Id,
+                Order: target?.Order,
+                EntityTypes: args.EntityTypes,
+                EntityIds: args.EntityIds
+            ),
+            ReviewOptions = new ReviewOptionsInput(
+                Mode: "sync",
+                IncludeProposals: args.IncludeProposals,
+                MaxEntities: args.MaxEntities
+            ),
             Context = new AnalysisContextInput { Setup = setup, NovelTitle = novel.Title },
         };
-        // 内容寻址幂等键：设定变更后重查必得新结果（CHANGE_10 §3.1 content-hash 缓存键语义）
-        var serialized = JsonSerializer.Serialize(setup, ClientJsonDefaults.Cloud);
+        // 内容寻址幂等键：设定/目标章/提案选项任一变化 → 新结论文本。
+        var serialized = JsonSerializer.Serialize(request, ClientJsonDefaults.Cloud);
         var hash = Convert
             .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)))[..12]
             .ToLowerInvariant();
         return await cloudHarness.ExecuteAsync(request, $"setup-check-{novel.Id}-{hash}", ct);
+    }
+
+    private static Chapter? ResolveTargetChapter(string? raw, IReadOnlyList<Chapter> chapters)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        return chapters.FirstOrDefault(c =>
+            c.Id == raw || c.Title == raw || c.Order.ToString() == raw
+        );
     }
 
     private static AgentToolResult<CheckSetupDetails> MapResult(HarnessResult result)
@@ -334,6 +370,32 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
 
         // v3 · 锚点覆盖率（harness "能不能按设定写" 总闸仪表）
         var changeImpact = ParseChangeImpact(element);
+        var proposals = new List<ReviewProposal>();
+        if (
+            element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty("proposals", out var proposalsJson)
+            && proposalsJson.ValueKind == JsonValueKind.Array
+        )
+        {
+            foreach (var proposal in proposalsJson.EnumerateArray())
+            {
+                if (proposal.ValueKind != JsonValueKind.Object)
+                    continue;
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<ReviewProposal>(
+                        proposal.GetRawText(),
+                        ClientJsonDefaults.Cloud
+                    );
+                    if (parsed is not null)
+                        proposals.Add(parsed);
+                }
+                catch (JsonException)
+                {
+                    // 单条畸形提案不阻断整套检查。
+                }
+            }
+        }
 
         return new CheckSetupDetails
         {
@@ -350,6 +412,7 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
             Graph = graph,
             Volumes = volumes,
             ChangeImpact = changeImpact,
+            Proposals = proposals,
         };
     }
 
@@ -611,4 +674,21 @@ public sealed record CheckSetupParams
             + "服务端返回这些改动影响到哪些设定/大纲元素、牵连了哪些既有问题。默认 false（旧行为）。"
     )]
     public bool IncludeChangeImpact { get; init; }
+
+    [Description("目标章节 ID/名称/序；提供正文时允许 LLM 抽取设定提案")]
+    public string? ChapterId { get; init; }
+
+    [Description("是否请求字段级设定提案（含 LLM 抽取）；默认 true")]
+    public bool IncludeProposals { get; init; } = true;
+
+    [Description(
+        "限制提案涉及的实体类型：character/location/item/faction/plotline/relationship/scene"
+    )]
+    public List<string>? EntityTypes { get; init; }
+
+    [Description("限制提案涉及的实体 ID；空 = 不按 ID 过滤")]
+    public List<string>? EntityIds { get; init; }
+
+    [Description("提案上限")]
+    public int MaxEntities { get; init; } = 50;
 }

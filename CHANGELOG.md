@@ -15,6 +15,12 @@
   可自动修复、需作者确认与结构化证据。`SignalBuilder` 优先消费 `Digest` 的分数、最弱维度、
   边界与最多 5 条云端问题。回归：`DiagnosisReportContractTests`、
   `HttpFictionHarnessContractTests`、`SignalBuilderTests`、`DiagnosisReportBuilderTests`。
+- **大纲/设定评审 LLM 与 UI 闭环**：新增 `review_outline` 工具（细纲/卷纲/总纲）与
+  `check_setup` 目标参数；`SetupCheckWindow` 展示字段提案并可一键应用 update 提案；
+  `SetUpPanelView` 增加实体「检查设定」、章「检查细纲 / 检查本章设定」、卷/书「检查大纲」
+  入口与「待同步」标记。云端 `RACE:ReviewLlm` 配置后启用大纲语义评分与正文设定抽取，
+  未配置时保持确定性规则。回归：`OutlineReviewServiceTests`、`ReviewSemanticTests`、
+  `SettingProposalBuilderTests`、Desktop 846/846、NovelTools 251/251。
 - **Harness 实体名通道**：`AnalysisContextInput` 新增 `Locations`/`Organizations`/`Scenes`，
   `HarnessContextBuilder` 从 `Novel.Locations/Factions/Scenes` 上传，云端在分析前注册
   jieba 用户词典，避免地点/组织/道具被默认分词切碎；与云端 `NovelLexicon` 同口径

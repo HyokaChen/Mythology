@@ -34,6 +34,9 @@ public sealed record CheckSetupDetails
     /// 形态 = 影响面 + 既有建议透传（不生成修订动作）。
     /// </summary>
     public ChangeImpactDetails? ChangeImpact { get; init; }
+
+    /// <summary>设定字段级提案（服务端 `proposals`；未请求/未生成 → 空表）。</summary>
+    public List<ReviewProposal> Proposals { get; init; } = [];
 }
 
 /// <summary>变更影响：改了哪些元素 → 影响了哪些元素 → 哪些既有问题被牵连。</summary>

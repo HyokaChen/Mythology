@@ -53,6 +53,14 @@
               >
                 <TextBlock Classes="Tag" FontSize="10" Text="{Binding MarkerText}" />
               </Border>
+              <Border
+                Classes="TagPill"
+                Padding="6,1"
+                VerticalAlignment="Center"
+                IsVisible="{Binding HasReviewMarker}"
+              >
+                <TextBlock Classes="Tag" FontSize="10" Text="{Binding ReviewMarker}" />
+              </Border>
             </StackPanel>
             <TextBlock
               Text="{Binding Summary}"
@@ -102,6 +110,11 @@
                 <MenuItem Header="查看 / 编辑" Click="EntityEdit_OnClick">
                   <MenuItem.Icon>
                     <lucide:LucideIcon Kind="PenLine" Size="14" StrokeWidth="1.8" />
+                  </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="检查设定" Click="EntityCheck_OnClick">
+                  <MenuItem.Icon>
+                    <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />
                   </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="插入引用" Click="EntityInsert_OnClick">
@@ -667,6 +680,42 @@
                                 Header="检查"
                                 Click="OnSetupCheck_Click"
                                 IsVisible="{Binding IsVolume}"
+                              >
+                                <MenuItem.Icon>
+                                  <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                              <MenuItem
+                                Header="检查大纲"
+                                Click="OnOutlineCheck_Click"
+                                IsVisible="{Binding IsNovel}"
+                              >
+                                <MenuItem.Icon>
+                                  <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                              <MenuItem
+                                Header="检查大纲"
+                                Click="OnOutlineCheck_Click"
+                                IsVisible="{Binding IsVolume}"
+                              >
+                                <MenuItem.Icon>
+                                  <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                              <MenuItem
+                                Header="检查细纲"
+                                Click="OnOutlineCheck_Click"
+                                IsVisible="{Binding IsChapter}"
+                              >
+                                <MenuItem.Icon>
+                                  <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />
+                                </MenuItem.Icon>
+                              </MenuItem>
+                              <MenuItem
+                                Header="检查本章设定"
+                                Click="OnChapterSettingCheck_Click"
+                                IsVisible="{Binding IsChapter}"
                               >
                                 <MenuItem.Icon>
                                   <lucide:LucideIcon Kind="Search" Size="14" StrokeWidth="1.8" />

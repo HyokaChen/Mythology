@@ -8,7 +8,7 @@
   xmlns:vm="clr-namespace:Desktop.ViewModels"
   xmlns:motion="clr-namespace:Desktop.Styles"
   x:DataType="vm:SetUpPanelViewModel"
-  Title="设定检查"
+  Title="{Binding CheckTitle}"
   Width="560"
   Height="640"
   MinWidth="440"
@@ -19,7 +19,7 @@
 >
   <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="24,20,24,16">
     <!-- 标题 -->
-    <TextBlock Grid.Row="0" Classes="Eyebrow" Text="设定检查" />
+    <TextBlock Grid.Row="0" Classes="Eyebrow" Text="{Binding CheckTitle}" />
 
     <!-- hairline -->
     <Border Grid.Row="1" Height="1" Margin="0,14,0,0" Background="{DynamicResource BrushMist}" />
@@ -117,6 +117,76 @@
                     <TextBlock
                       Text="{Binding Id}"
                       FontSize="9"
+                      Foreground="{DynamicResource BrushSageMist}"
+                      VerticalAlignment="Center"
+                    />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Proposals}" motion:Motion.Stagger="True">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="models:SetupProposalItem">
+              <Border Padding="0,0,0,8" Margin="0,0,0,4">
+                <StackPanel Spacing="3">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <lucide:LucideIcon
+                      Kind="WandSparkles"
+                      Size="12"
+                      StrokeWidth="1.6"
+                      Foreground="{DynamicResource BrushSageLeaf}"
+                      VerticalAlignment="Center"
+                    />
+                    <TextBlock
+                      Text="{Binding Target}"
+                      FontFamily="{StaticResource FontMono}"
+                      FontSize="10"
+                      VerticalAlignment="Center"
+                    />
+                    <TextBlock
+                      Text="{Binding RiskLabel}"
+                      FontSize="10"
+                      Foreground="{DynamicResource BrushSageMist}"
+                      VerticalAlignment="Center"
+                    />
+                  </StackPanel>
+                  <TextBlock
+                    Text="{Binding Reason}"
+                    TextWrapping="Wrap"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushForestInk}"
+                  />
+                  <TextBlock
+                    Text="{Binding PatchSummary}"
+                    FontFamily="{StaticResource FontMono}"
+                    FontSize="10"
+                    Foreground="{DynamicResource BrushSageGray}"
+                    TextWrapping="Wrap"
+                  />
+                  <TextBlock
+                    Text="{Binding Evidence, StringFormat='证据: {0}'}"
+                    IsVisible="{Binding HasEvidence}"
+                    FontSize="10"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    TextWrapping="Wrap"
+                  />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button
+                      Classes="NavPill"
+                      Padding="8,3"
+                      FontSize="11"
+                      IsVisible="{Binding CanApply}"
+                      IsEnabled="{Binding !Applied}"
+                      Tag="{Binding}"
+                      Click="OnProposalApply_Click"
+                    >
+                      <TextBlock Text="应用" />
+                    </Button>
+                    <TextBlock
+                      Text="{Binding StatusText}"
+                      FontSize="10"
                       Foreground="{DynamicResource BrushSageMist}"
                       VerticalAlignment="Center"
                     />

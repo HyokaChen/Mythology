@@ -733,6 +733,61 @@ public sealed class SetUpPanelViewModel : ViewModelBase
     /// <summary>检查结果 findings 集合。</summary>
     public ObservableCollection<SetupFindingItem> Findings { get; } = [];
 
+    /// <summary>设定字段级提案集合。</summary>
+    public ObservableCollection<SetupProposalItem> Proposals { get; } = [];
+
+    public string CheckTitle
+    {
+        get => field;
+        set => this.RaiseAndSetIfChanged(ref field, value);
+    } = "设定检查";
+
+    private string _checkKind = "setup";
+    private EntityType? _checkEntityType;
+    private string? _checkEntityId;
+    private string? _checkChapterId;
+    private string? _checkVolumeId;
+
+    public void SetEntityCheckTarget(EntityType type, string entityId)
+    {
+        _checkKind = "setup";
+        CheckTitle = "设定检查";
+        _checkEntityType = type;
+        _checkEntityId = entityId;
+        _checkChapterId = null;
+        _checkVolumeId = null;
+    }
+
+    public void SetChapterCheckTarget(string chapterId)
+    {
+        _checkKind = "setup";
+        CheckTitle = "本章设定检查";
+        _checkEntityType = null;
+        _checkEntityId = null;
+        _checkChapterId = chapterId;
+        _checkVolumeId = null;
+    }
+
+    public void SetOutlineCheckTarget(string level, string? volumeId, string? chapterId)
+    {
+        _checkKind = level;
+        CheckTitle = "大纲检查";
+        _checkEntityType = null;
+        _checkEntityId = null;
+        _checkVolumeId = volumeId;
+        _checkChapterId = chapterId;
+    }
+
+    public void ResetCheckTarget()
+    {
+        _checkKind = "setup";
+        CheckTitle = "设定检查";
+        _checkEntityType = null;
+        _checkEntityId = null;
+        _checkChapterId = null;
+        _checkVolumeId = null;
+    }
+
     /// <summary>
     /// 执行云端设定检查（CHANGE_10 · fiction.setup.check）。
     /// 通过工具注册表获取 check_setup 工具，异步执行后反填结果。
@@ -742,6 +797,12 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         var novelId = _novelIdProvider();
         if (string.IsNullOrEmpty(novelId))
             return;
+
+        if (_checkKind is "chapter" or "volume" or "book")
+        {
+            await ExecuteOutlineCheckAsync(novelId);
+            return;
+        }
 
         IsChecking = true;
         try
@@ -754,8 +815,22 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                 return;
             }
 
+            var payload = new Dictionary<string, object?>
+            {
+                ["novel-id"] = novelId,
+                ["include-change-impact"] = true,
+                ["include-proposals"] = true,
+                ["chapter-id"] = _checkChapterId,
+            };
+            if (_checkEntityType is { } entityType)
+            {
+                payload["entity-types"] = new[] { entityType.ToString().ToLowerInvariant() };
+                payload["entity-ids"] = _checkEntityId is { Length: > 0 } id
+                    ? new[] { id }
+                    : Array.Empty<string>();
+            }
             using var args = JsonDocument.Parse(
-                $$"""{"novel-id":"{{novelId}}","include-change-impact":true}""",
+                JsonSerializer.Serialize(payload),
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip }
             );
             var result = await tool.ExecuteAsync(
@@ -791,10 +866,242 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         }
     }
 
+    private async Task ExecuteOutlineCheckAsync(string novelId)
+    {
+        IsChecking = true;
+        try
+        {
+            var tool = _registry.TryGet("review_outline");
+            if (tool is null)
+            {
+                HasCheckResult = true;
+                CheckSummary = "大纲检查不可用：未找到 review_outline 工具";
+                return;
+            }
+            var payload = new Dictionary<string, object?>
+            {
+                ["novel-id"] = novelId,
+                ["level"] = _checkKind,
+                ["volume-id"] = _checkVolumeId,
+                ["chapter-id"] = _checkChapterId,
+            };
+            using var args = JsonDocument.Parse(
+                JsonSerializer.Serialize(payload),
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip }
+            );
+            var result = await tool.ExecuteAsync(
+                $"desktop-outline-{Guid.NewGuid():N}",
+                args.RootElement,
+                CancellationToken.None
+            );
+            if (result.Details is DiagnosisReport report)
+            {
+                RefreshOutlineResult(report);
+                return;
+            }
+            HasCheckResult = true;
+            CheckSummary = string.Join(
+                "\n\n",
+                result.Content.OfType<TextContent>().Select(t => t.Text)
+            );
+        }
+        catch (Exception ex)
+        {
+            HasCheckResult = true;
+            CheckSummary = $"大纲检查失败：{ex.Message}";
+        }
+        finally
+        {
+            IsChecking = false;
+        }
+    }
+
+    private void RefreshOutlineResult(DiagnosisReport report)
+    {
+        Findings.Clear();
+        Proposals.Clear();
+        ClearEntityReviewMarkers();
+        foreach (var finding in report.Findings)
+        {
+            Findings.Add(
+                new SetupFindingItem
+                {
+                    Id = finding.Id,
+                    Verdict =
+                        finding.Severity == "high" ? "conflict"
+                        : finding.Severity == "medium" ? "anomaly"
+                        : "undetermined",
+                    Description = finding.Problem,
+                    Evidence = finding.Evidence,
+                    Suggestion = finding.Suggestion,
+                }
+            );
+        }
+        AddProposals(report.Proposals);
+        CheckSummary =
+            $"大纲可写性 {report.Score?.ToString("0.#") ?? "-"} / 100 · {report.Verdict}";
+        OutlineMetrics = report.Summary;
+        HasOutlineMetrics = !string.IsNullOrWhiteSpace(report.Summary);
+        HasCheckResult = true;
+    }
+
+    private void AddProposals(IReadOnlyList<ReviewProposal>? proposals)
+    {
+        if (proposals is null)
+            return;
+        foreach (var proposal in proposals)
+        {
+            Proposals.Add(
+                new SetupProposalItem
+                {
+                    ProposalId = proposal.ProposalId,
+                    Kind = proposal.Kind,
+                    EntityType = proposal.Artifact?.EntityType ?? "",
+                    EntityId = proposal.Artifact?.EntityId ?? "",
+                    EntityName = "",
+                    Reason = proposal.Reason,
+                    Evidence = proposal.Evidence?.Detail,
+                    ApplyTool = proposal.ApplyTool,
+                    Risk = proposal.Risk,
+                    RequiresAuthor = proposal.RequiresAuthor,
+                    Patches = proposal.FieldPatches ?? [],
+                    EntityDraft = proposal.EntityDraft,
+                    SourceChapterId = proposal.SourceChapterId,
+                }
+            );
+        }
+        foreach (var proposal in Proposals)
+        {
+            if (string.IsNullOrWhiteSpace(proposal.EntityType))
+                continue;
+            if (Enum.TryParse<EntityType>(proposal.EntityType, ignoreCase: true, out var type))
+                SetEntityMarker(type, proposal.EntityId, "待同步");
+        }
+    }
+
+    public async Task ApplyProposalAsync(SetupProposalItem proposal)
+    {
+        if (!proposal.CanApply)
+        {
+            CheckSummary = "该提案需要打开实体编辑或新建实体，当前不支持一键应用。";
+            return;
+        }
+        var novelId = _novelIdProvider();
+        if (string.IsNullOrEmpty(novelId))
+            return;
+        var tool = _registry.TryGet("edit_entities");
+        if (tool is null)
+        {
+            CheckSummary = "实体编辑工具不可用。";
+            return;
+        }
+        if (!Enum.TryParse<EntityType>(proposal.EntityType, ignoreCase: true, out var type))
+        {
+            CheckSummary = $"无法识别的实体类型：{proposal.EntityType}";
+            return;
+        }
+        var fields = proposal
+            .Patches.Select(p =>
+            {
+                var isList =
+                    p.Field.EndsWith("-ids", StringComparison.Ordinal)
+                    || p.Field is "members" or "tags";
+                var patch = new Dictionary<string, object?> { ["field"] = p.Field };
+                if (p.Operation == "clear")
+                {
+                    if (isList)
+                        patch["values"] = Array.Empty<string>();
+                    else
+                        patch["value"] = "";
+                }
+                else if (isList)
+                {
+                    patch["values"] = p.To is null ? Array.Empty<string>() : new[] { p.To };
+                }
+                else
+                {
+                    patch["value"] = p.To ?? "";
+                }
+                return patch;
+            })
+            .ToArray();
+        var payload = new Dictionary<string, object?>
+        {
+            ["novel-id"] = novelId,
+            ["items"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["entity-type"] = proposal.EntityType,
+                    ["entity-id"] = proposal.EntityId,
+                    ["fields"] = fields,
+                },
+            },
+        };
+        try
+        {
+            using var args = JsonDocument.Parse(JsonSerializer.Serialize(payload));
+            var result = await tool.ExecuteAsync(
+                $"desktop-proposal-{Guid.NewGuid():N}",
+                args.RootElement,
+                CancellationToken.None
+            );
+            if (result.IsError)
+            {
+                CheckSummary = string.Join(
+                    "\n",
+                    result.Content.OfType<TextContent>().Select(t => t.Text)
+                );
+                return;
+            }
+            proposal.Applied = true;
+            ClearEntityReviewMarkers();
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            CheckSummary = $"应用提案失败：{ex.Message}";
+        }
+    }
+
+    private void SetEntityMarker(EntityType type, string id, string marker)
+    {
+        var items = type switch
+        {
+            EntityType.Character => Characters,
+            EntityType.Faction => Factions,
+            EntityType.Location => Locations,
+            EntityType.Plotline => Plotlines,
+            EntityType.Scene => Scenes,
+            EntityType.Item => Items,
+            EntityType.Relationship => Relationships,
+            _ => null,
+        };
+        var item = items?.FirstOrDefault(x => x.Id == id);
+        if (item is not null)
+            item.ReviewMarker = marker;
+    }
+
+    private void ClearEntityReviewMarkers()
+    {
+        foreach (
+            var item in Characters
+                .Concat(Factions)
+                .Concat(Locations)
+                .Concat(Plotlines)
+                .Concat(Scenes)
+                .Concat(Items)
+                .Concat(Relationships)
+        )
+            item.ReviewMarker = "";
+    }
+
     /// <summary>从云端返回的 CheckSetupDetails 刷新 UI 绑定属性。</summary>
     private void RefreshCheckResult(CheckSetupDetails details)
     {
         Findings.Clear();
+        Proposals.Clear();
+        ClearEntityReviewMarkers();
         foreach (var f in details.Findings)
         {
             Findings.Add(
@@ -812,6 +1119,8 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                 }
             );
         }
+
+        AddProposals(details.Proposals);
 
         CheckSummary =
             $"冲突 {details.Conflicts} · 异常 {details.Anomalies} · 待定 {details.Undetermined}";
@@ -912,6 +1221,8 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         ImpactSummary = "";
         HasImpactSummary = false;
         Findings.Clear();
+        Proposals.Clear();
+        ClearEntityReviewMarkers();
     }
 
     // ══════════ Tab 加载 ══════════

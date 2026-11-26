@@ -66,6 +66,7 @@ public sealed class NovelToolsPlugin : IToolPlugin
         // ════════════════════════════════════════════════
         yield return new CreateOutlineTool(_store, _kernel);
         yield return new GetOutlineTool(_store);
+        yield return new ReviewOutlineTool(_store, _cloudHarness);
         yield return new ReadChapterTool(_store);
         yield return new ManageVolumeTool(_store);
         yield return new ReorderChaptersTool(_store);

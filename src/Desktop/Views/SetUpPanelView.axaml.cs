@@ -175,6 +175,20 @@ public partial class SetUpPanelView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>实体「检查设定」→ 以当前实体为 target 打开设定检查窗。</summary>
+    private void EntityCheck_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (
+            sender is MenuItem { DataContext: EntityItem item }
+            && DataContext is ViewModels.SetUpPanelViewModel vm
+        )
+        {
+            vm.SetEntityCheckTarget(CurrentTabType, item.Id);
+            ShowDialog(new SetupCheckWindow(vm, NavigateToEntity));
+        }
+        e.Handled = true;
+    }
+
     /// <summary>本体关系按钮 → 打开本体关系窗（任何实体类型）。</summary>
     private void EntityRelations_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -230,7 +244,53 @@ public partial class SetUpPanelView : UserControl
     private void OnSetupCheck_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (DataContext is ViewModels.SetUpPanelViewModel vm)
+        {
+            vm.ResetCheckTarget();
             ShowDialog(new SetupCheckWindow(vm, NavigateToEntity));
+        }
+    }
+
+    private void OnChapterSettingCheck_Click(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e
+    )
+    {
+        if (
+            sender is MenuItem { DataContext: OutlineRow row }
+            && row.IsChapter
+            && DataContext is ViewModels.SetUpPanelViewModel vm
+        )
+        {
+            vm.SetChapterCheckTarget(row.Id);
+            ShowDialog(new SetupCheckWindow(vm, NavigateToEntity));
+        }
+        e.Handled = true;
+    }
+
+    private void OnOutlineCheck_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (
+            sender is MenuItem { DataContext: OutlineRow row }
+            && DataContext is ViewModels.SetUpPanelViewModel vm
+        )
+        {
+            switch (row.Kind)
+            {
+                case OutlineRowKind.Novel:
+                    vm.SetOutlineCheckTarget("book", null, null);
+                    break;
+                case OutlineRowKind.VolumeHeader:
+                    vm.SetOutlineCheckTarget("volume", row.Id, null);
+                    break;
+                case OutlineRowKind.Chapter:
+                    vm.SetOutlineCheckTarget("chapter", null, row.Id);
+                    break;
+                default:
+                    return;
+            }
+            ShowDialog(new SetupCheckWindow(vm, NavigateToEntity));
+        }
+        e.Handled = true;
     }
 
     /// <summary>书级「删除」→ 确认后删除整本小说（含全部卷/章/实体；章节按小说目录整桶删除）。</summary>

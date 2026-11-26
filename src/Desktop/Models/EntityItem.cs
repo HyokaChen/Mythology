@@ -1,9 +1,11 @@
 namespace Desktop.Models;
 
+using Desktop.ViewModels;
 using Lucide.Avalonia;
+using ReactiveUI;
 
 /// <summary>设定面板实体项（右侧 8-Tab，UI.md §3）。</summary>
-public sealed class EntityItem
+public sealed class EntityItem : ViewModelBase
 {
     /// <summary>实体 ID。</summary>
     public string Id { get; init; } = "";
@@ -25,6 +27,21 @@ public sealed class EntityItem
 
     /// <summary>是否有状态标记。</summary>
     public bool HasMarker => Marker.Length > 0;
+
+    /// <summary>设定检查标记（冲突 / 待同步 / 待补充）；空 = 无。</summary>
+    public string ReviewMarker
+    {
+        get => field;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            this.RaisePropertyChanged(nameof(HasReviewMarker));
+        }
+    } = "";
+
+    public bool HasReviewMarker => ReviewMarker.Length > 0;
 
     /// <summary>标记单行文本（图标 + 文字，与名字同行的 pill；无标记为空）。</summary>
     public string MarkerText =>

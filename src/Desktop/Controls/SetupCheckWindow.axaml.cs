@@ -19,7 +19,7 @@ public partial class SetupCheckWindow : Window
         _onNavigate = onNavigate;
 
         InitializeComponent();
-        DialogTheme.ApplyWindowStyle(this, "设定检查", 560, 640);
+        DialogTheme.ApplyWindowStyle(this, vm.CheckTitle, 560, 720);
         DataContext = vm;
 
         CloseButton.Click += (_, _) => Close();
@@ -30,6 +30,16 @@ public partial class SetupCheckWindow : Window
                 return;
             await vm.ExecuteCheckSetupAsync();
         };
+    }
+
+    /// <summary>应用设定字段提案（当前仅 update + set/clear）。</summary>
+    private async void OnProposalApply_Click(object? sender, RoutedEventArgs e)
+    {
+        if (
+            sender is Button { DataContext: SetupProposalItem proposal }
+            && DataContext is SetUpPanelViewModel vm
+        )
+            await vm.ApplyProposalAsync(proposal);
     }
 
     /// <summary>👍/👎 反馈按钮 → 上报 finding 采纳/忽略（CHANGE_10 §4.3）。</summary>

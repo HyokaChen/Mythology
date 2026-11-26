@@ -150,7 +150,9 @@ public sealed record ReviewProposal(
     bool AutoApply = false,
     bool RequiresAuthor = true,
     string? ApplyTool = null,
-    string Status = "proposed"
+    string Status = "proposed",
+    IReadOnlyDictionary<string, string>? EntityDraft = null,
+    string? SourceChapterId = null
 );
 
 public sealed record ReviewFieldPatch(
