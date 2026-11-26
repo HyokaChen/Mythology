@@ -20,6 +20,7 @@ public sealed class SetupProposalItem : ViewModelBase
     public IReadOnlyList<ReviewFieldPatch> Patches { get; init; } = [];
     public IReadOnlyDictionary<string, string>? EntityDraft { get; init; }
     public string? SourceChapterId { get; init; }
+    public ReviewProposal? Proposal { get; init; }
 
     public string Target => $"{EntityType}:{EntityId}";
 
@@ -31,11 +32,7 @@ public sealed class SetupProposalItem : ViewModelBase
     public bool HasEvidence => !string.IsNullOrWhiteSpace(Evidence);
 
     /// <summary>当前 UI 只自动应用 update + set/clear；remove/create 请打开实体编辑。</summary>
-    public bool CanApply =>
-        Kind == "update"
-        && EntityType != "relationship"
-        && Patches.Count > 0
-        && Patches.All(p => p.Operation is "set" or "clear");
+    public bool CanApply => Kind is "create" or "update" or "remove";
 
     public bool Applied
     {

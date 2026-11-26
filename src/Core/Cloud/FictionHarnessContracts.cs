@@ -528,7 +528,8 @@ public sealed record DiagnosisReport(
     ReviewGate? Gates = null,
     IReadOnlyList<ReviewNextAction>? NextActions = null,
     IReadOnlyList<ReviewProposal>? Proposals = null,
-    ReviewDigest? Digest = null
+    ReviewDigest? Digest = null,
+    IReadOnlyList<OutlinePatch>? OutlinePatches = null
 );
 
 /// <summary>报告中的单条问题；<see cref="Id"/> 为不透明追踪号。</summary>

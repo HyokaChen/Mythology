@@ -162,6 +162,7 @@ public sealed class NovelToolsPlugin : IToolPlugin
 
         // CHANGE_10：设定阶段云端分析（fiction.setup.check，0 章节 + Context.Setup）
         yield return new CheckSetupTool(_store, _cloudHarness);
+        yield return new ApplySettingProposalTool(_store, _kernel);
 
         // 幻觉扫描（fiction.hallucination.scan：正文 vs 设定图反漂移审计）
         yield return new ScanHallucinationTool(_store, _cloudHarness);

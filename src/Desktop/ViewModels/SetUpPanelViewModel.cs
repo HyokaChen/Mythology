@@ -22,6 +22,11 @@ namespace Desktop.ViewModels;
 /// </summary>
 public sealed class SetUpPanelViewModel : ViewModelBase
 {
+    private static readonly JsonSerializerOptions ToolJson = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower,
+    };
+
     private readonly INovelStore _store;
     private readonly DesktopAgentBridge? _bridge;
     private readonly ToolRegistry _registry;
@@ -958,7 +963,7 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                     Kind = proposal.Kind,
                     EntityType = proposal.Artifact?.EntityType ?? "",
                     EntityId = proposal.Artifact?.EntityId ?? "",
-                    EntityName = "",
+                    EntityName = proposal.EntityName ?? "",
                     Reason = proposal.Reason,
                     Evidence = proposal.Evidence?.Detail,
                     ApplyTool = proposal.ApplyTool,
@@ -967,6 +972,7 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                     Patches = proposal.FieldPatches ?? [],
                     EntityDraft = proposal.EntityDraft,
                     SourceChapterId = proposal.SourceChapterId,
+                    Proposal = proposal,
                 }
             );
         }
@@ -981,66 +987,28 @@ public sealed class SetUpPanelViewModel : ViewModelBase
 
     public async Task ApplyProposalAsync(SetupProposalItem proposal)
     {
-        if (!proposal.CanApply)
+        if (!proposal.CanApply || proposal.Proposal is null)
         {
-            CheckSummary = "该提案需要打开实体编辑或新建实体，当前不支持一键应用。";
+            CheckSummary = "该提案没有可应用数据。";
             return;
         }
         var novelId = _novelIdProvider();
         if (string.IsNullOrEmpty(novelId))
             return;
-        var tool = _registry.TryGet("edit_entities");
+        var tool = _registry.TryGet("apply_setting_proposal");
         if (tool is null)
         {
-            CheckSummary = "实体编辑工具不可用。";
+            CheckSummary = "设定提案应用工具不可用。";
             return;
         }
-        if (!Enum.TryParse<EntityType>(proposal.EntityType, ignoreCase: true, out var type))
-        {
-            CheckSummary = $"无法识别的实体类型：{proposal.EntityType}";
-            return;
-        }
-        var fields = proposal
-            .Patches.Select(p =>
-            {
-                var isList =
-                    p.Field.EndsWith("-ids", StringComparison.Ordinal)
-                    || p.Field is "members" or "tags";
-                var patch = new Dictionary<string, object?> { ["field"] = p.Field };
-                if (p.Operation == "clear")
-                {
-                    if (isList)
-                        patch["values"] = Array.Empty<string>();
-                    else
-                        patch["value"] = "";
-                }
-                else if (isList)
-                {
-                    patch["values"] = p.To is null ? Array.Empty<string>() : new[] { p.To };
-                }
-                else
-                {
-                    patch["value"] = p.To ?? "";
-                }
-                return patch;
-            })
-            .ToArray();
         var payload = new Dictionary<string, object?>
         {
             ["novel-id"] = novelId,
-            ["items"] = new[]
-            {
-                new Dictionary<string, object?>
-                {
-                    ["entity-type"] = proposal.EntityType,
-                    ["entity-id"] = proposal.EntityId,
-                    ["fields"] = fields,
-                },
-            },
+            ["proposal"] = proposal.Proposal,
         };
         try
         {
-            using var args = JsonDocument.Parse(JsonSerializer.Serialize(payload));
+            using var args = JsonDocument.Parse(JsonSerializer.Serialize(payload, ToolJson));
             var result = await tool.ExecuteAsync(
                 $"desktop-proposal-{Guid.NewGuid():N}",
                 args.RootElement,
@@ -1061,6 +1029,16 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         catch (Exception ex)
         {
             CheckSummary = $"应用提案失败：{ex.Message}";
+        }
+    }
+
+    private async Task AutoApplyProposalsAsync()
+    {
+        foreach (var proposal in Proposals.ToList())
+        {
+            if (proposal.Applied)
+                continue;
+            await ApplyProposalAsync(proposal);
         }
     }
 
@@ -1121,6 +1099,7 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         }
 
         AddProposals(details.Proposals);
+        _ = AutoApplyProposalsAsync();
 
         CheckSummary =
             $"冲突 {details.Conflicts} · 异常 {details.Anomalies} · 待定 {details.Undetermined}";

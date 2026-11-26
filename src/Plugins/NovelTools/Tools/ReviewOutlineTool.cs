@@ -60,7 +60,7 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
                     Chapters = [],
                     Target = target,
                     Outline = outline,
-                    ReviewOptions = new ReviewOptionsInput("audit"),
+                    ReviewOptions = new ReviewOptionsInput("audit", AutoRepair: args.ApplyRepair),
                 },
                 $"outline-review-{args.NovelId}-{level}-{args.VolumeId}-{args.ChapterId}",
                 ct
@@ -74,9 +74,10 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
             if (report is null)
                 return Error("大纲检查结果无法解析。");
 
+            var repaired = args.ApplyRepair ? await ApplyRepairsAsync(args, level, report, ct) : "";
             return new AgentToolResult<DiagnosisReport>
             {
-                Content = [new TextContent(BuildText(report))],
+                Content = [new TextContent(BuildText(report) + repaired)],
                 Details = report,
             };
         }
@@ -226,6 +227,62 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
         return orders.Length == 0 ? null : [orders[0], orders[^1]];
     }
 
+    private async Task<string> ApplyRepairsAsync(
+        ReviewOutlineParams args,
+        string level,
+        DiagnosisReport report,
+        CancellationToken ct
+    )
+    {
+        if (report.OutlinePatches is not { Count: > 0 } patches)
+            return "";
+        var changed = new List<string>();
+        if (level == "volume")
+        {
+            var volume = await store.GetVolume(args.NovelId, args.VolumeId ?? "", ct);
+            if (volume is null)
+                return "\n\n（大纲修复未应用：卷不存在）";
+            foreach (var patch in patches)
+            {
+                switch (patch.Field)
+                {
+                    case "goal":
+                        volume.Goal = patch.Value;
+                        changed.Add("卷目标");
+                        break;
+                    case "summary":
+                        volume.Summary = patch.Value;
+                        changed.Add("卷梗概");
+                        break;
+                    case "description":
+                        volume.Description = patch.Value;
+                        changed.Add("卷描述");
+                        break;
+                    case "notes":
+                        volume.Notes = patch.Value;
+                        changed.Add("卷备注");
+                        break;
+                }
+            }
+            if (changed.Count > 0)
+                await store.SaveVolume(volume, ct);
+        }
+        else if (level == "book")
+        {
+            var novel = await store.GetNovel(args.NovelId, ct);
+            if (novel is null)
+                return "\n\n（大纲修复未应用：小说不存在）";
+            var outline = patches.FirstOrDefault(p => p.Field == "outline");
+            if (outline is not null)
+            {
+                novel.Outline = outline.Value;
+                await store.SaveNovel(novel, ct);
+                changed.Add("总纲");
+            }
+        }
+        return changed.Count == 0 ? "" : $"\n\n已自动修改：{string.Join("、", changed)}";
+    }
+
     private static string BuildText(DiagnosisReport report)
     {
         var builder = new StringBuilder();
@@ -261,4 +318,7 @@ public sealed record ReviewOutlineParams
 
     [Description("章节 ID；chapter 层级必填")]
     public string? ChapterId { get; init; }
+
+    [Description("是否让 LLM 自动修改卷纲/总纲；默认 true")]
+    public bool ApplyRepair { get; init; } = true;
 }

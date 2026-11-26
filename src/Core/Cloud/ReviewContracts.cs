@@ -69,7 +69,8 @@ public sealed record ReviewOptionsInput(
     bool IncludeProposals = false,
     bool IncludePending = true,
     bool IncludeStale = true,
-    int MaxEntities = 50
+    int MaxEntities = 50,
+    bool AutoRepair = false
 );
 
 /// <summary>报告 artifact 标识；wire 键与 <see cref="ReviewTargetInput"/> 同源。</summary>
@@ -151,6 +152,7 @@ public sealed record ReviewProposal(
     bool RequiresAuthor = true,
     string? ApplyTool = null,
     string Status = "proposed",
+    string? EntityName = null,
     IReadOnlyDictionary<string, string>? EntityDraft = null,
     string? SourceChapterId = null
 );
@@ -179,6 +181,9 @@ public sealed record ReviewEvidence(
 );
 
 /// <summary>自动注入/模型判断使用的紧凑摘要；完整报告仍保留全部可见 findings。</summary>
+/// <summary>卷纲/总纲字段修复；由 review_outline 在本地应用。</summary>
+public sealed record OutlinePatch(string Field, string Value);
+
 public sealed record ReviewDigest(
     double? Score = null,
     string? ScoreLabel = null,
