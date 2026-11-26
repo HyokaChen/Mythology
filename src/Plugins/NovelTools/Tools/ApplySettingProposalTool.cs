@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Core.Cloud;
 using Core.Data;
+using Core.Evolution;
 using Core.Shared;
 using Core.Tools;
 using Core.Vector;
@@ -45,6 +46,14 @@ public sealed class ApplySettingProposalTool(INovelStore store, RetrievalKernel?
         var entityType = ParseType(proposal.Artifact?.EntityType);
         if (entityType is null)
             return Error($"不支持的实体类型：{proposal.Artifact?.EntityType}");
+
+        // 自动应用也是 AI 来源：写本体 journal 时带上提案 ID/证据，便于审计回溯。
+        using var ontologyScope = OntologyWriteContext.Begin(
+            AuditSource.Ai,
+            Name,
+            evidence: proposal.Evidence?.Quote ?? proposal.Evidence?.Detail,
+            proposalId: proposal.ProposalId
+        );
 
         try
         {
@@ -106,6 +115,11 @@ public sealed class ApplySettingProposalTool(INovelStore store, RetrievalKernel?
                 $"实体不存在：{proposal.Artifact?.EntityType}:{proposal.Artifact?.EntityId}"
             );
 
+        // status 不能直接改字段：必须走 record_evolution，才能生成 EntityStateChange，
+        // 让出场连续性/as-of/素材边界共享同一条审计事实。
+        if (TryGetStatusPatch(proposal, out var statusPatch))
+            return await UpdateStatusAsync(novelId, type, entity, proposal, statusPatch, ct);
+
         var patches = ToPatches(entity, proposal.FieldPatches ?? []);
         if (patches.Count == 0)
             return Error("提案没有可应用字段。");
@@ -118,6 +132,77 @@ public sealed class ApplySettingProposalTool(INovelStore store, RetrievalKernel?
             entity.Id,
             $"已更新 {type}「{EntityFieldWriter.DisplayName(entity)}」：{string.Join("；", changes)}"
         );
+    }
+
+    /// <summary>
+    /// 状态字段必须走 record_evolution：它会创建 EntityStateChange（草稿章 Pending，
+    /// 已发布章立即补记），而不是只改当前快照。否则出场矩阵/as-of 看不到这次死亡。
+    /// </summary>
+    private async Task<AgentToolResult<ApplySettingProposalDetails>> UpdateStatusAsync(
+        string novelId,
+        EntityType type,
+        Entity entity,
+        ReviewProposal proposal,
+        ReviewFieldPatch patch,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrWhiteSpace(proposal.SourceChapterId))
+            return Error("状态变化缺少来源章（source-chapter-id），不能绕过本体审计直接改快照。");
+        if (string.IsNullOrWhiteSpace(patch.To))
+            return Error("状态变化缺少目标值（to）。");
+
+        var evolution = new RecordEvolutionTool(store);
+        var result = await evolution.ExecuteAsync(
+            "apply_setting_proposal",
+            new RecordEvolutionParams
+            {
+                NovelId = novelId,
+                TargetId = entity.Id,
+                TargetType = type,
+                ChapterId = proposal.SourceChapterId,
+                Aspect = EvolutionAspect.Status,
+                From = patch.From,
+                To = patch.To,
+                Evidence = proposal.Evidence?.Quote ?? proposal.Evidence?.Detail,
+                Summary = proposal.Reason,
+                ProposalId = proposal.ProposalId,
+            },
+            ct
+        );
+
+        var text = string.Join(" ", result.Content.Select(c => c.ToString()));
+        if (result.IsError)
+            return Error(text);
+
+        return new AgentToolResult<ApplySettingProposalDetails>
+        {
+            Content = [new TextContent(text)],
+            Details = new ApplySettingProposalDetails
+            {
+                Applied = true,
+                EntityId = entity.Id,
+            },
+        };
+    }
+
+    private static bool TryGetStatusPatch(
+        ReviewProposal proposal,
+        out ReviewFieldPatch patch
+    )
+    {
+        patch = null!;
+        var patches = proposal.FieldPatches ?? [];
+        if (patches.Count != 1)
+            return false;
+        var candidate = patches[0];
+        if (
+            !string.Equals(candidate.Field, "status", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(candidate.Operation, "set", StringComparison.OrdinalIgnoreCase)
+        )
+            return false;
+        patch = candidate;
+        return true;
     }
 
     private static Entity? CreateEntity(
