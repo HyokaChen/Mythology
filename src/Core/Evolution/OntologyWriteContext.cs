@@ -65,9 +65,23 @@ public static class OntologyWriteContext
             new OntologyWriteScope(source, toolName, sessionId, evidence, proposalId)
         );
 
-    /// <summary>用户手动编辑的便捷入口。</summary>
-    public static IDisposable BeginUser(string? sessionId = null) =>
-        Begin(AuditSource.User, sessionId: sessionId);
+    /// <summary>
+    /// 用户手动编辑的便捷入口。effectiveChapterId 只在 manual 状态变更上写入
+    /// <see cref="Core.Data.EntityStateChange.EffectiveChapterId"/>；普通实体编辑可省略。
+    /// </summary>
+    public static IDisposable BeginUser(
+        string? sessionId = null,
+        string? effectiveChapterId = null
+    ) =>
+        new ScopeHandle(
+            Scope.Value,
+            new OntologyWriteScope(
+                AuditSource.User,
+                ToolName: null,
+                SessionId: sessionId,
+                ChapterId: effectiveChapterId
+            )
+        );
 
     /// <summary>变更集写入作用域：一次发布/补记内所有写入共享同一变更集与章节上下文。</summary>
     public static IDisposable BeginForChangeSet(ChapterChangeSet set, Chapter? chapter)

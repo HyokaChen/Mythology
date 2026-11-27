@@ -718,6 +718,86 @@ public class SetupDigestBuilderTests
         Assert.Equal("deceased", ev.To);
     }
 
+    [Fact]
+    public void Build_WithManualEffectiveChapter_MapsToCanonicalChapterOrder()
+    {
+        var (novel, characters, factions, relationships, scenes, plotlines, chapters, timeline) =
+            Sample();
+        var stateChanges = new List<EntityStateChange>
+        {
+            new()
+            {
+                Id = "manual_2",
+                NovelId = novel.Id,
+                TargetEntityType = EntityType.Character,
+                TargetId = "c1",
+                ChapterId = "",
+                EffectiveChapterId = "ch-guid-0002",
+                Aspect = EvolutionAspect.Status,
+                FromSummary = "active",
+                ToSummary = "deceased",
+                Summary = "作者指定从第二章生效",
+                Source = AuditSource.User,
+                Lifecycle = ChangeLifecycle.Committed,
+            },
+        };
+
+        var setup = SetupDigestBuilder.Build(
+            novel,
+            characters,
+            factions,
+            relationships,
+            scenes,
+            plotlines,
+            chapters,
+            timeline,
+            stateChanges: stateChanges
+        );
+
+        var ev = Assert.Single(setup.EntityEvolutionEvents!);
+        Assert.Equal("ch_2", ev.ChapterOrder);
+        Assert.True(ev.Manual);
+    }
+
+    [Fact]
+    public void Build_WithManualEffectiveChapter_AcceptsCanonicalChapterRef()
+    {
+        var (novel, characters, factions, relationships, scenes, plotlines, chapters, timeline) =
+            Sample();
+        var stateChanges = new List<EntityStateChange>
+        {
+            new()
+            {
+                Id = "manual_3",
+                NovelId = novel.Id,
+                TargetEntityType = EntityType.Character,
+                TargetId = "c1",
+                ChapterId = "",
+                EffectiveChapterId = "ch_2",
+                Aspect = EvolutionAspect.Status,
+                FromSummary = "active",
+                ToSummary = "deceased",
+                Summary = "作者指定第二章",
+                Source = AuditSource.User,
+                Lifecycle = ChangeLifecycle.Committed,
+            },
+        };
+
+        var setup = SetupDigestBuilder.Build(
+            novel,
+            characters,
+            factions,
+            relationships,
+            scenes,
+            plotlines,
+            chapters,
+            timeline,
+            stateChanges: stateChanges
+        );
+
+        Assert.Equal("ch_2", Assert.Single(setup.EntityEvolutionEvents!).ChapterOrder);
+    }
+
     // ── 设定联动（change-impact）：被编辑元素透传 + wire 键 kebab ──
 
     [Fact]

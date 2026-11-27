@@ -39,9 +39,17 @@ public static class SetupDigestBuilder
             if (c.Order > 0)
                 chapterRefMap[c.Id] = $"ch_{c.Order}";
         }
+        var canonicalChapterRefs = chapterRefMap.Values.ToHashSet(StringComparer.Ordinal);
 
-        string? NormalizeRef(string? raw) =>
-            raw is not null && chapterRefMap.TryGetValue(raw, out var canonical) ? canonical : null;
+        string? NormalizeRef(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+            if (chapterRefMap.TryGetValue(raw, out var canonical))
+                return canonical;
+            // UI/工具也可能直接传 ch_N；只在锚点确实存在时接受。
+            return canonicalChapterRefs.Contains(raw) ? raw : null;
+        }
 
         var characterInputs = characters
             .Select(c => new SetupCharacterInput(
@@ -225,7 +233,7 @@ public static class SetupDigestBuilder
                 .Select(c => new CloudEvolutionEventInput(
                     c.TargetId,
                     c.TargetEntityType.ToString().ToLowerInvariant(),
-                    NormalizeRef(c.ChapterId),
+                    NormalizeRef(c.EffectiveChapterId) ?? NormalizeRef(c.ChapterId),
                     c.Aspect.ToString().ToLowerInvariant(),
                     NullIfEmpty(c.FromSummary ?? ""),
                     NullIfEmpty(c.ToSummary ?? ""),

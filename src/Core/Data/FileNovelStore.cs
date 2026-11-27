@@ -1794,6 +1794,7 @@ public sealed class FileNovelStore : INovelStore
             ["target-entity-type"] = c.TargetEntityType.ToKebabCaseString(),
             ["target-id"] = c.TargetId,
             ["chapter-id"] = c.ChapterId,
+            ["effective-chapter-id"] = c.EffectiveChapterId,
             ["aspect"] = YamlHelper.EnumToYaml(c.Aspect),
             ["from-summary"] = c.FromSummary,
             ["to-summary"] = c.ToSummary,
@@ -1899,6 +1900,7 @@ public sealed class FileNovelStore : INovelStore
             ),
             TargetId = GetString(dict, "target-id") ?? "",
             ChapterId = GetString(dict, "chapter-id") ?? "",
+            EffectiveChapterId = GetString(dict, "effective-chapter-id"),
             Aspect = YamlHelper.YamlToEnum(dict, "aspect", EvolutionAspect.Other),
             FromSummary = GetString(dict, "from-summary"),
             ToSummary = GetString(dict, "to-summary"),
@@ -3639,6 +3641,9 @@ public sealed class FileNovelStore : INovelStore
                 TargetEntityType = entityType,
                 TargetId = entityId,
                 ChapterId = "",
+                EffectiveChapterId = string.IsNullOrWhiteSpace(scope.ChapterId)
+                    ? null
+                    : scope.ChapterId,
                 Aspect = EvolutionAspectFor(field),
                 FromSummary = oldText,
                 ToSummary = newText,

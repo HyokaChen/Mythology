@@ -123,11 +123,11 @@ public sealed class EntityTimelineView
         foreach (
             var change in committed
                 .Where(c =>
-                    !string.IsNullOrEmpty(c.ChapterId)
-                    && chapterIdToOrder.TryGetValue(c.ChapterId, out var o)
+                    ChapterRefOf(c) is { Length: > 0 } chapterRef
+                    && chapterIdToOrder.TryGetValue(chapterRef, out var o)
                     && o <= chapterOrder
                 )
-                .OrderBy(c => chapterIdToOrder[c.ChapterId])
+                .OrderBy(c => chapterIdToOrder[ChapterRefOf(c)])
                 .ThenBy(c => c.CommittedAt ?? c.CreatedAt)
         )
         {
@@ -135,10 +135,13 @@ public sealed class EntityTimelineView
             narrativeTime[change.Aspect] = change.CommittedAt ?? change.CreatedAt;
         }
 
-        // 设定变更（manual）：只有晚于该切面最新叙事变化时才覆盖。
+        // 无章序 manual：只有晚于该切面最新叙事变化时才覆盖。
         foreach (
             var manual in committed
-                .Where(c => string.IsNullOrEmpty(c.ChapterId))
+                .Where(c =>
+                    string.IsNullOrEmpty(c.ChapterId)
+                    && string.IsNullOrEmpty(c.EffectiveChapterId)
+                )
                 .GroupBy(c => c.Aspect)
                 .Select(g => g.OrderByDescending(c => c.CommittedAt ?? c.CreatedAt).First())
         )
@@ -152,6 +155,12 @@ public sealed class EntityTimelineView
         }
         return result;
     }
+
+    /// <summary>叙事章引用：普通事件用 ChapterId；manual 事件用显式 effective 章。</summary>
+    private static string ChapterRefOf(EntityStateChange change) =>
+        !string.IsNullOrEmpty(change.ChapterId)
+            ? change.ChapterId
+            : change.EffectiveChapterId ?? "";
 
     /// <summary>
     /// 近 window 章未出场的配角（精确版——取代 FindAbsentSupportingCandidates 的字符串扫描）。

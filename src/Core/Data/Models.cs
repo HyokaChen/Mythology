@@ -667,8 +667,14 @@ public class EntityStateChange : Entity
     /// <summary>变化目标实体 ID。</summary>
     public string TargetId { get; set; } = "";
 
-    /// <summary>变化发生章节 ID。</summary>
+    /// <summary>变化发生章节 ID。manual 设定变更固定为空。</summary>
     public string ChapterId { get; set; } = "";
+
+    /// <summary>
+    /// 仅 manual 设定变更使用的有效章节 ID：作者明确该变更应从哪一章开始生效。
+    /// 为空表示无章序（不参与 as-of 连续性），不要猜最后一章。
+    /// </summary>
+    public string? EffectiveChapterId { get; set; }
 
     /// <summary>变化面（本体「状态」的切面）：状态/性格/动机/关系/能力/持有/位置/认知/行为/其他。</summary>
     public EvolutionAspect Aspect { get; set; } = EvolutionAspect.Other;

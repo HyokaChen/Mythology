@@ -31,6 +31,7 @@
 ### 2.2 状态变化 `EntityStateChange`
 
 在基础字段（`TargetEntityType/TargetId/ChapterId/Aspect/FromSummary/ToSummary/EvidenceQuote/Summary/Source`）之上：
+`EffectiveChapterId` 仅用于 manual（`ChapterId=""`）设定变更，表示作者明确指定的生效章。
 
 ```csharp
 public List<StateEffect> Effects { get; set; } = [];   // 结构化效果（发布时逐条应用）
@@ -46,9 +47,11 @@ public string? ChangeSetId { get; set; }
 public bool IsCascade { get; set; }
 public string? SourceChangeId { get; set; }
 public string? SessionId { get; set; }                  // 跨会话摘要标注「上次会话」
+public string? EffectiveChapterId { get; set; }         // manual 专用；空=无章序，不猜
 ```
 
 `ChapterId == ""` 表示**设定变更**（无章节归属），落 `evolution/manual.yaml`，不进入章节分片。
+manual 若显式填写 `EffectiveChapterId`，云端/派生视图按该章序 replay；为空时只作为无章序覆盖，不自动绑定最后一章。
 
 ### 2.3 状态效果 `StateEffect`
 
@@ -114,7 +117,9 @@ public string? SessionId { get; set; }                  // 跨会话摘要标注
 
 ### 4.4 人工设定变更
 
-`FileNovelStore.SaveEntityAsync` 中心钩子：`Source==User`、非变更集写入、未抑制时，按状态字段白名单（status / faction-id / current-location-id / owner-id / location-id / leader / members / headquarters-id / parent-id / planned-reveal-chapter-id / resolved-at-chapter-id / role / tags / 场景列表等）生成 `EntityStateChange{ChapterId="", Lifecycle=Committed}` → `evolution/manual.yaml`，journal 记录 User 行。自由文本（性格/描述）只写 journal。
+`FileNovelStore.SaveEntityAsync` 中心钩子：`Source==User`、非变更集写入、未抑制时，按状态字段白名单（status / faction-id / current-location-id / owner-id / location-id / leader / members / headquarters-id / parent-id / planned-reveal-chapter-id / resolved-at-chapter-id / role / tags / 场景列表等）生成 `EntityStateChange{ChapterId="", EffectiveChapterId=?, Lifecycle=Committed}` → `evolution/manual.yaml`，journal 记录 User 行。自由文本（性格/描述）只写 journal。
+
+调用方可用 `OntologyWriteContext.BeginUser(sessionId, effectiveChapterId)` 指定生效章；不指定则保持 null，不猜。
 
 `undo_manual_state_change` 用 `Effects[0].From` 反向应用并保存，store 自动生成一条新的反向 manual 记录；journal 正常记录。
 
@@ -175,7 +180,7 @@ public string? SessionId { get; set; }                  // 跨会话摘要标注
 
 ### 7.1 `EntityTimelineView`（as-of）
 
-内存构建，按章序重放 `Committed` 变化；`GetStateAsOf` 取每个 Aspect 最新值。设定变更在叙事重放之后，仅当 `CommittedAt` 更晚时覆盖。派生视图不落盘。
+内存构建，按章序重放 `Committed` 变化；`GetStateAsOf` 取每个 Aspect 最新值。带 `EffectiveChapterId` 的 manual 变更进入章序 replay；无章序 manual 仍在叙事重放之后按 `CommittedAt` 覆盖。派生视图不落盘。
 
 ### 7.2 `EntityLogView`（全实体时间线）
 

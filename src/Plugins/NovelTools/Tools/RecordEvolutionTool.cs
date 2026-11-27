@@ -602,7 +602,12 @@ public sealed class UndoManualStateChangeTool(INovelStore store)
             From = effect.Value,
         };
 
-        using (OntologyWriteContext.BeginUser(OntologyWriteContext.Current.SessionId))
+        using (
+            OntologyWriteContext.BeginUser(
+                OntologyWriteContext.Current.SessionId,
+                latest.EffectiveChapterId
+            )
+        )
         {
             var result = await StateEffectApplier.ApplyAllAsync(
                 store,

@@ -910,6 +910,52 @@ public sealed class ChapterLifecycleServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ManualEffectiveChapter_BoundsAsOf()
+    {
+        var chapter1 = await SeedAsync();
+        var chapter2 = new Chapter
+        {
+            Id = "ch-effective-2",
+            NovelId = "nov001",
+            Title = "第十三章",
+            Order = 13,
+            Content = "第十三章正文",
+        };
+        await _store.SaveChapter(chapter2);
+
+        using (
+            OntologyWriteContext.BeginUser("session-effective", chapter2.Id)
+        )
+        {
+            var character = await _store.GetCharacter("nov001", "char1");
+            character!.Status = CharacterStatus.Deceased;
+            await _store.SaveCharacter(character);
+        }
+
+        var manual = Assert.Single(await _store.GetManualStateChanges("nov001"));
+        Assert.Equal("", manual.ChapterId);
+        Assert.Equal(chapter2.Id, manual.EffectiveChapterId);
+
+        var view = await EntityTimelineView.BuildAsync(_store, "nov001");
+        var map = new Dictionary<string, int>
+        {
+            [chapter1.Id] = chapter1.Order,
+            [chapter2.Id] = chapter2.Order,
+        };
+
+        Assert.False(
+            view.GetStateAsOf(EntityType.Character, "char1", map, chapter1.Order)
+                .ContainsKey(EvolutionAspect.Status)
+        );
+        Assert.Equal(
+            "deceased",
+            view.GetStateAsOf(EntityType.Character, "char1", map, chapter2.Order)[
+                EvolutionAspect.Status
+            ]
+        );
+    }
+
+    [Fact]
     public async Task ManualOverlay_LosesToLaterPublishedChange_AndWinsAfterNewerManual()
     {
         var chapter = await SeedAsync();

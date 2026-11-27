@@ -190,13 +190,17 @@ public static class MaterialBoundaryDetector
                     c.Lifecycle == ChangeLifecycle.Committed
                     && c.TargetEntityType == type
                     && c.TargetId == id
-                    && chapterOrder.TryGetValue(c.ChapterId, out var order)
+                    && ChapterRefOf(c) is { Length: > 0 } chapterRef
+                    && chapterOrder.TryGetValue(chapterRef, out var order)
                     && order > lastPresent.Value
                     && order < chapter.Order
                 )
                 .GroupBy(c => c.Aspect)
                 .Select(g =>
-                    g.OrderBy(c => chapterOrder[c.ChapterId]).ThenBy(c => c.CreatedAt).Last()
+                    g.OrderBy(c => chapterOrder[ChapterRefOf(c)])
+                        .ThenBy(c => c.Sequence)
+                        .ThenBy(c => c.CreatedAt)
+                        .Last()
                 )
                 .ToList();
 
@@ -235,6 +239,12 @@ public static class MaterialBoundaryDetector
             }
         }
     }
+
+    /// <summary>叙事章引用：普通事件用 ChapterId；manual 事件用显式 effective 章。</summary>
+    private static string ChapterRefOf(EntityStateChange change) =>
+        !string.IsNullOrEmpty(change.ChapterId)
+            ? change.ChapterId
+            : change.EffectiveChapterId ?? "";
 
     private static void AddPlotlineRevealDeltas(
         Novel novel,
