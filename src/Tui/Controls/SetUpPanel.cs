@@ -247,6 +247,12 @@ public sealed partial class SetUpPanel
     private string? _revealVolumeId;
     private string? _revealChapterId;
 
+    /// <summary>
+    /// 最近一次定位/打开的章 id；实体编辑窗把它作为 manual 状态变更的
+    /// EffectiveChapterId。null = 尚无章上下文，不指定。
+    /// </summary>
+    public string? EffectiveChapterId => _revealChapterId;
+
     /// <summary>最近一次渲染的行序列指纹（内容未变则跳过重建，避免滚动位置被刷新重置）。</summary>
     private string _outlineSignature = "";
 

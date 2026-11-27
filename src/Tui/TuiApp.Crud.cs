@@ -557,7 +557,8 @@ public sealed partial class TuiApp
                 _store,
                 entityType,
                 novelId: novelId,
-                genreCatalog: _genreCatalog
+                genreCatalog: _genreCatalog,
+                effectiveChapterId: _setUpPanel.EffectiveChapterId
             ).Show();
         };
         subscribe(handler);
@@ -587,7 +588,8 @@ public sealed partial class TuiApp
                 entityType,
                 entityId: id,
                 novelId: novelId,
-                genreCatalog: _genreCatalog
+                genreCatalog: _genreCatalog,
+                effectiveChapterId: _setUpPanel.EffectiveChapterId
             ).Show();
         };
         subscribe(handler);
