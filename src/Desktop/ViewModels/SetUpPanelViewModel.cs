@@ -753,6 +753,12 @@ public sealed class SetUpPanelViewModel : ViewModelBase
     private string? _checkChapterId;
     private string? _checkVolumeId;
 
+    /// <summary>
+    /// 当前检查目标章；实体编辑窗用它作为 manual status 的 EffectiveChapterId。
+    /// 没有检查过章时为 null，不猜生效章。
+    /// </summary>
+    public string? EffectiveChapterId => _checkChapterId;
+
     public void SetEntityCheckTarget(EntityType type, string entityId)
     {
         _checkKind = "setup";

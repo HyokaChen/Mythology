@@ -35,7 +35,8 @@ public sealed class EntityEditDialog(
     string? novelId = null,
     string? presetVolumeId = null,
     ChapterEditScope editScope = ChapterEditScope.Full,
-    GenreCatalogService? genreCatalog = null
+    GenreCatalogService? genreCatalog = null,
+    string? effectiveChapterId = null
 )
 {
     /// <summary>当前小说 ID。</summary>
@@ -47,8 +48,11 @@ public sealed class EntityEditDialog(
     /// <summary>新建章节时的预置所属分卷（null = 未分卷）。</summary>
     private readonly string? _presetVolumeId = presetVolumeId;
 
-    /// <summary>章节编辑作用域（细纲 = 不含正文；内容 = 只留正文；新建恒 Full）。</summary>
+/// <summary>章节编辑作用域(细纲 = 不含正文;内容 = 只留正文;新建恒 Full)。</summary>
     private readonly ChapterEditScope _editScope = editScope;
+
+    /// <summary>manual 状态变更的生效章;null = 不指定。</summary>
+    private readonly string? _effectiveChapterId = effectiveChapterId;
 
     // ── 字段类型 ──
     private enum FieldType
@@ -2280,7 +2284,10 @@ public sealed class EntityEditDialog(
     /// <summary>保存实体数据（FileNovelStore 需手动开启写入事务）。</summary>
     private async Task SaveEntityAsync(Dictionary<string, object?> values)
     {
-        using var _ = Core.Evolution.OntologyWriteContext.BeginUser();
+        using var _ = Core.Evolution.OntologyWriteContext.BeginUser(
+            Core.Evolution.OntologyWriteContext.Current.SessionId,
+            _effectiveChapterId
+        );
         if (store is FileNovelStore fns1)
         {
             using (fns1.BeginManualWrite())

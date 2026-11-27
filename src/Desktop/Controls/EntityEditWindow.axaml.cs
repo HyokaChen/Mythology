@@ -57,7 +57,10 @@ public partial class EntityEditWindow : Window
 
     private Entity? _entity;
 
-    /// <summary>编辑模式：关联节（挂起编辑 → 保存时写穿透）。</summary>
+    /// <summary>manual 状态变更的生效章(来自当前章检查目标;null = 不指定)。</summary>
+    private readonly string? _effectiveChapterId;
+
+    /// <summary>编辑模式:关联节(挂起编辑 → 保存时写穿透)。</summary>
     private EntityRelationsSection? _relationsSection;
 
     /// <summary>编辑模式：成员对账快照（OnOpened 采集；保存时 diff 补齐双写）。</summary>
@@ -81,7 +84,8 @@ public partial class EntityEditWindow : Window
         string novelId,
         string? entityId,
         string? presetVolumeId = null,
-        ChapterEditScope chapterScope = ChapterEditScope.Full
+        ChapterEditScope chapterScope = ChapterEditScope.Full,
+        string? effectiveChapterId = null
     )
     {
         _store = store;
@@ -90,6 +94,7 @@ public partial class EntityEditWindow : Window
         _entityId = entityId;
         _presetVolumeId = presetVolumeId;
         _chapterScope = chapterScope;
+        _effectiveChapterId = effectiveChapterId;
         _tabs = EntityFieldRegistry.GetTabs(type);
 
         // 作用域化章节表单：细纲 = 去掉「正文」页签；内容 = 只留「正文」。
@@ -731,7 +736,13 @@ public partial class EntityEditWindow : Window
     /// <summary>关联行导航：打开对端实体编辑窗（叠加于当前窗之上；关闭后重建关联数据，保留暂存）。</summary>
     private async Task OpenCounterpartAsync(EntityType type, string entityId)
     {
-        var window = new EntityEditWindow(_store, type, _novelId, entityId);
+        var window = new EntityEditWindow(
+            _store,
+            type,
+            _novelId,
+            entityId,
+            effectiveChapterId: _effectiveChapterId
+        );
         await window.ShowDialog(this);
         if (_relationsSection is not null)
             await _relationsSection.ReloadAsync();
@@ -1052,6 +1063,13 @@ public partial class EntityEditWindow : Window
     /// </summary>
     private async Task PersistEntityAsync(Entity entity)
     {
+        // 实体编辑窗也是人工写入：Source=User 才能触发 manual 状态补记；
+        // effectiveChapterId 只在当前检查过章时存在，否则保持 null。
+        using var ontologyScope = OntologyWriteContext.BeginUser(
+            OntologyWriteContext.Current.SessionId,
+            _effectiveChapterId
+        );
+
         if (string.IsNullOrEmpty(entity.NovelId))
             entity.NovelId = _novelId;
 

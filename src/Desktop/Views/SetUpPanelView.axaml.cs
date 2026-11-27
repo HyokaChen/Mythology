@@ -579,7 +579,15 @@ public partial class SetUpPanelView : UserControl
     {
         if (Store is { } store && CurrentNovelId is { Length: > 0 } novelId)
         {
-            var window = new EntityEditWindow(store, CurrentTabType, novelId, null);
+            var effectiveChapterId = (DataContext as ViewModels.SetUpPanelViewModel)
+                ?.EffectiveChapterId;
+            var window = new EntityEditWindow(
+                store,
+                CurrentTabType,
+                novelId,
+                null,
+                effectiveChapterId: effectiveChapterId
+            );
             window.Closed += async (_, _) =>
             {
                 if (DataContext is ViewModels.SetUpPanelViewModel vm)
@@ -605,7 +613,15 @@ public partial class SetUpPanelView : UserControl
                 OpenVolumeEditor(entityId);
                 return;
             }
-            var window = new EntityEditWindow(store, CurrentTabType, novelId, entityId);
+            var effectiveChapterId = (DataContext as ViewModels.SetUpPanelViewModel)
+                ?.EffectiveChapterId;
+            var window = new EntityEditWindow(
+                store,
+                CurrentTabType,
+                novelId,
+                entityId,
+                effectiveChapterId: effectiveChapterId
+            );
             window.Closed += async (_, _) =>
             {
                 if (DataContext is ViewModels.SetUpPanelViewModel vm)
