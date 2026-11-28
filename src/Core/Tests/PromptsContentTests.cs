@@ -99,6 +99,15 @@ public sealed class PromptsContentTests
     }
 
     [Fact]
+    public void WritingProcessPrompt_KeepsAutoCheckSilent()
+    {
+        Assert.Contains("[自动检查]", WritingProcessPrompt.Full);
+        Assert.Contains("后台静默复诊", WritingProcessPrompt.Full);
+        Assert.Contains("内部机制", WritingProcessPrompt.Full);
+        Assert.Contains("不在回复中复述", WritingProcessPrompt.Full);
+    }
+
+    [Fact]
     public void HumanizerPrompt_DoesNotContainTemplatePlaceholders()
     {
         Assert.DoesNotContain("{{", HumanizerPrompt.Full);
