@@ -13,12 +13,12 @@ public sealed class SecretRedactorTests
     public void Redact_LlmTornadoRequestHeaders_RemovesApiKey()
     {
         const string message = """
-            Error at Embeddings (https://api.example.cn/v1/embeddings) with HTTP status code: ServiceUnavailable. Request: {"User-Agent":["Mozilla/5.0"],"Authorization":["Bearer ***REDACTED***"],"api-key":["***REDACTED***"]}
+            Error at Embeddings (https://api.example.cn/v1/embeddings) with HTTP status code: ServiceUnavailable. Request: {"User-Agent":["Mozilla/5.0"],"Authorization":["Bearer sk-test-redaction-0123456789abcdef"],"api-key":["sk-test-redaction-0123456789abcdef"]}
             """;
 
         var redacted = SecretRedactor.Redact(message);
 
-        Assert.DoesNotContain("***REDACTED***", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-test-redaction", redacted, StringComparison.Ordinal);
         Assert.Contains("\"Authorization\":", redacted, StringComparison.Ordinal);
         Assert.Contains("\"api-key\":", redacted, StringComparison.Ordinal);
         Assert.Contains(SecretRedactor.Mask, redacted, StringComparison.Ordinal);
