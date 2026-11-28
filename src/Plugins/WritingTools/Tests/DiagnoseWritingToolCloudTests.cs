@@ -524,15 +524,15 @@ public sealed class DiagnoseWritingToolCloudTests
                 severity == "high" ? "严重" : "中等"
             )}}","action":"{{action}}","action-label":"{{(
                 action == "fix-now" ? "直接修改" : "建议修改"
-            )}}","location":"第 1 章 · 全章","problem":"{{problem}}","evidence":"证据 {{index}}","suggestion":"建议 {{index}}"}
+            )}}","location":"第 1 章 · 全章","problem":"{{problem}}","evidence":"证据 {{index}}","suggestion":"建议 {{index}}","provenance":{"source":"analyzer","formula-id":"D-CLOUD-TEST","formula-version":"v1"} }
             """;
 
     private static string ReportJson(double score, string summary, params string[] findings) =>
         $$"""
-            {"verdict":"需要修改","action":"revise","summary":"{{summary}}","score":{{score}},"findings":[{{string.Join(
+            {"schema-version":"4.0","identity":{"report-id":"f_0000000000000000","capability":"fiction.story.check","scope":"story","as-of":"ch1","generated-at":"2026-06-01T00:00:00+00:00","engine-version":"test-engine","ontology-version":"narrative-ontology/1.0"},"verdict":{"status":"revise","action":"revise","label":"需要修改","confidence":0.8},"summary":"{{summary}}","score":{"value":{{score}},"label":"content-quality","status":"provisional","scale":"0-100"},"findings":[{{string.Join(
                 ",",
                 findings
-            )}}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}
+            )}}],"strengths":null,"decision":null,"snapshot":null,"ontology":null,"extensions":null}
             """;
 
     private static HarnessResult ReportResult(
