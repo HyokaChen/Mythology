@@ -55,8 +55,10 @@
 ### Fixed
 - **Desktop 输入区空闲只显示发送**：移除 steering 后停止按钮仍常驻在发送旁边，空闲时看起来
   像残留的 steering 入口。现在 `StopButton` 仅在 `IsBusy`（运行 / 提交准备 / 压缩）时显示，
-  空闲只显示发送；运行中发送继续退场，必须先停止再发送。回归：
-  `ComposerBusyStateUiTests`。
+  空闲只显示发送；运行中发送继续退场，必须先停止再发送。停止按钮同时回归
+  DESIGN.md §Outlined Ghost Button（透明底 / Lichen 描边 / Olive Press 文字），不再用
+  Crimson `Danger` 充当状态色，也去掉局部 Padding/FontSize 的节奏漂移。回归：
+  `ComposerBusyStateUiTests`、`AdalineDesignSystemTests.ComposerStopButton_UsesGhostSecondaryAction`。
 - **Desktop /new 不再重复等待旧回合**：新建对话原先在 MainWindow、ConversationViewModel、
   SwitchToConversation 三处各等一次 `StopAsync`；旧 Agent 不响应取消时每次 5 秒，实测可到 15 秒。
   `StopAsync` 现在同一时刻共享一次等待，Agent 已 Idle 时立即返回；新空 VM 先绑定 UI，

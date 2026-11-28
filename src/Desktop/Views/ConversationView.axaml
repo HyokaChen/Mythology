@@ -910,9 +910,7 @@
             >
               <Button
                 x:Name="StopButton"
-                Classes="Danger"
-                Padding="12,5"
-                FontSize="13"
+                Classes="Ghost"
                 Command="{Binding StopProcessingCommand}"
                 IsVisible="{Binding IsBusy}"
                 IsEnabled="{Binding IsBusy}"

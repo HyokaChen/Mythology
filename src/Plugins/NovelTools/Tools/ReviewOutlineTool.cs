@@ -223,8 +223,10 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
         );
     }
 
-    private static IReadOnlyList<int>? ChapterRange(string volumeId, NovelStructure structure)
+    private static IReadOnlyList<int>? ChapterRange(string? volumeId, NovelStructure structure)
     {
+        if (volumeId is null)
+            return null;
         var orders = structure
             .Chapters.Where(c => c.VolumeId == volumeId)
             .OrderBy(c => c.Order)

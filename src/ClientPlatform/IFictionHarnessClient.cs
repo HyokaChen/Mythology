@@ -24,7 +24,7 @@ public sealed class HttpFictionHarnessClient : IFictionHarnessClient
     private readonly JsonSerializerOptions _json = ClientJsonDefaults.Cloud;
     private readonly TimeProvider _clock;
     private readonly Func<string?> _apiKeyProvider;
-    private readonly ILogger? _logger;
+    private readonly ILogger _logger;
 
     /// <summary>
     /// 复用中的 Agent run（API Key → runId）。run 是调用容器，服务端允许一 run 多 invocation；

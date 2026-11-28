@@ -335,6 +335,24 @@ public sealed class AdalineDesignSystemTests
         Assert.Equal(5, secretInputs.Count);
     }
 
+    /// <summary>
+    /// 停止是生成中的次要动作，必须走 DESIGN.md §Outlined Ghost Button：
+    /// 透明底、Lichen 描边、Olive Press 文字；Crimson 只是 supporting accent，不是状态色。
+    /// 同理不得用局部 Padding / FontSize 把停止按钮缩成另一套节奏。
+    /// </summary>
+    [Fact]
+    public void ComposerStopButton_UsesGhostSecondaryAction()
+    {
+        var stop = Load("Views", "ConversationView.axaml")
+            .Descendants()
+            .Single(e => e.Name.LocalName == "Button" && Attr(e, "Name") == "StopButton");
+
+        Assert.Equal("Ghost", Attr(stop, "Classes"));
+        Assert.DoesNotContain("Danger", Attr(stop, "Classes"), StringComparison.Ordinal);
+        Assert.Equal("", Attr(stop, "Padding"));
+        Assert.Equal("", Attr(stop, "FontSize"));
+    }
+
     private static string BindingPath(string binding)
     {
         if (!binding.StartsWith("{Binding ", StringComparison.Ordinal))
