@@ -116,8 +116,8 @@ public sealed class CloudDiagnosisOptions
     /// <summary>硬偏差时阻断本轮云端诊断（默认 true）。</summary>
     public bool OntologyHarnessGateCloud { get; init; } = true;
 
-    /// <summary>客户端预取素材提示（knowledge.hint，按次计费）。默认 false。</summary>
-    public bool MaterialHintsEnabled { get; init; }
+    /// <summary>客户端预取素材提示（knowledge.hint，按次计费）。默认开启。</summary>
+    public bool MaterialHintsEnabled { get; init; } = true;
 
     /// <summary>改用 context.retrieve 捎带 material-hints（与 MaterialHintsEnabled 互斥）。</summary>
     public bool MaterialHintsFromHarnessEnabled { get; init; }
@@ -245,10 +245,10 @@ public sealed class CloudDiagnosisOptions
                 || !bool.TryParse(gate, out var gateCloud)
                 || gateCloud,
             MaterialHintsEnabled =
-                bool.TryParse(
-                    config[ConfigurationKeys.CloudDiagnosisMaterialHintsEnabled],
-                    out var materialHints
-                ) && materialHints,
+                config[ConfigurationKeys.CloudDiagnosisMaterialHintsEnabled]
+                    is not { } materialHintsValue
+                || !bool.TryParse(materialHintsValue, out var materialHintsOn)
+                || materialHintsOn,
             MaterialHintsFromHarnessEnabled =
                 bool.TryParse(
                     config[ConfigurationKeys.CloudDiagnosisMaterialHintsFromHarnessEnabled],

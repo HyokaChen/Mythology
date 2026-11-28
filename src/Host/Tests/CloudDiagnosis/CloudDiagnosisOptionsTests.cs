@@ -42,6 +42,8 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(5, options.UsageReconcileChapterInterval);
         Assert.Equal(100, options.UsageLowRemainingThreshold);
         Assert.True(options.HumanizerAutoPassEnabled);
+        Assert.True(options.MaterialHintsEnabled);
+        Assert.False(options.MaterialHintsFromHarnessEnabled);
         Assert.Equal(2, options.HumanizerMaxPassesPerChapter);
         Assert.Equal(10, options.HumanizerPassTimeoutSeconds);
         Assert.Equal(50, options.HumanizerMinContentChars);
@@ -69,6 +71,7 @@ public sealed class CloudDiagnosisOptionsTests
                 ("CloudDiagnosis:UsageReconcileChapterInterval", "abc"),
                 ("CloudDiagnosis:UsageLowRemainingThreshold", "xyz"),
                 ("CloudDiagnosis:HumanizerMaxPassesPerChapter", "abc"),
+                ("CloudDiagnosis:MaterialHintsEnabled", "not-a-bool"),
                 ("CloudDiagnosis:HumanizerPassTimeoutSeconds", "x"),
                 ("CloudDiagnosis:HumanizerMinContentChars", "?")
             )
@@ -90,6 +93,7 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(0.7, options.LateNovelOrderRatio, precision: 10);
         Assert.Equal(5, options.UsageReconcileChapterInterval);
         Assert.Equal(100, options.UsageLowRemainingThreshold);
+        Assert.True(options.MaterialHintsEnabled);
         Assert.Equal(2, options.HumanizerMaxPassesPerChapter);
         Assert.Equal(10, options.HumanizerPassTimeoutSeconds);
         Assert.Equal(50, options.HumanizerMinContentChars);
@@ -119,6 +123,7 @@ public sealed class CloudDiagnosisOptionsTests
                 ("CloudDiagnosis:UsageReconcileChapterInterval", "9"),
                 ("CloudDiagnosis:UsageLowRemainingThreshold", "250"),
                 ("CloudDiagnosis:HumanizerAutoPassEnabled", "false"),
+                ("CloudDiagnosis:MaterialHintsEnabled", "false"),
                 ("CloudDiagnosis:HumanizerMaxPassesPerChapter", "3"),
                 ("CloudDiagnosis:HumanizerPassTimeoutSeconds", "7"),
                 ("CloudDiagnosis:HumanizerMinContentChars", "80")
@@ -144,6 +149,7 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(9, options.UsageReconcileChapterInterval);
         Assert.Equal(250, options.UsageLowRemainingThreshold);
         Assert.False(options.HumanizerAutoPassEnabled);
+        Assert.False(options.MaterialHintsEnabled);
         Assert.Equal(3, options.HumanizerMaxPassesPerChapter);
         Assert.Equal(7, options.HumanizerPassTimeoutSeconds);
         Assert.Equal(80, options.HumanizerMinContentChars);
