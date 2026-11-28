@@ -27,8 +27,6 @@ public sealed class AutoEntityCheckHook(
     ILogger<AutoEntityCheckHook>? logger = null
 ) : IToolHook
 {
-    private const string Prefix = "[自动检查]";
-
     private readonly ILogger _logger = logger ?? NullLogger<AutoEntityCheckHook>.Instance;
 
     private static readonly HashSet<string> SetupMutationTools = new(StringComparer.Ordinal)
@@ -464,7 +462,10 @@ public sealed class AutoEntityCheckHook(
             }
 
             agent.InjectQueue.Enqueue(
-                new LlmChatMessage(ChatMessageRoles.User, $"{Prefix} {toolName}\n{text}")
+                new LlmChatMessage(
+                    ChatMessageRoles.User,
+                    $"{SessionInternalMessages.AutoCheckPrefix} {toolName}\n{text}"
+                )
             );
             CloudDiagnosisLogs.AutoCheckCompleted(
                 _logger,

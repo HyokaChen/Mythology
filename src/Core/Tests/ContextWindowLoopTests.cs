@@ -555,6 +555,26 @@ public sealed class ContextWindowLoopTests
     }
 
     [Fact]
+    public void PendingInject_AutoCheckDoesNotForceExtraTurn()
+    {
+        var agent = new AgentType(new ToolRegistry());
+        var loop = CreateLoop(agent: agent);
+
+        agent.InjectQueue.Enqueue(
+            new ChatMessage(
+                ChatMessageRoles.User,
+                $"{Core.Data.SessionInternalMessages.AutoCheckPrefix} review_outline\n## 大纲检查"
+            )
+        );
+
+        Assert.True(agent.InjectQueue.HasPending);
+        Assert.False(agent.InjectQueue.HasPendingContinuation);
+        Assert.False(loop.HasPendingInjectMessages(0));
+
+        agent.InjectQueue.Clear();
+    }
+
+    [Fact]
     public async Task PendingRequest_WithoutCallback_IsDiscarded()
     {
         var agent = new AgentType(new ToolRegistry());

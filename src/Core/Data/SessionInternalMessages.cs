@@ -11,11 +11,15 @@ public static class SessionInternalMessages
     /// <summary>compact 摘要在 UI 系统行中的前缀；Desktop/TUI 历史恢复共用。</summary>
     public const string CompactSummaryPrefix = "🗜 上下文摘要：";
 
+    /// <summary>设定/大纲自动检查的静默注入前缀；AutoEntityCheckHook 与历史过滤共用。</summary>
+    public const string AutoCheckPrefix = "[自动检查]";
+
     /// <summary>系统注入的 user 消息首行前缀（按注入点维护）。</summary>
     private static readonly string[] UserPrefixes =
     [
         "[本体 harness]",
         "[云端诊断]",
+        AutoCheckPrefix,
         "[远期推演]",
         "[联想记忆]",
         "[写作战术",
@@ -41,6 +45,14 @@ public static class SessionInternalMessages
         return IsAskUserReply(trimmed)
             || UserPrefixes.Any(prefix => trimmed.StartsWith(prefix, StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// 自动检查结果只进入上下文供下一轮参考，不应单独触发一次 Assistant 回复。
+    /// 它仍属于内部注入消息，只是不参与「有待注入消息就必须继续循环」的判定。
+    /// </summary>
+    public static bool SuppressesContinuation(string? content) =>
+        !string.IsNullOrWhiteSpace(content)
+        && content.TrimStart().StartsWith(AutoCheckPrefix, StringComparison.Ordinal);
 
     /// <summary>ask_user 回复：新 OMP 风格块或历史 <c>**用户回复:**</c> 块。</summary>
     public static bool IsAskUserReply(string? content) => AskUserReplyFormatter.IsReply(content);

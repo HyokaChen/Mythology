@@ -86,9 +86,11 @@ public sealed class AutoEntityCheckHookTests
 
         Assert.Equal(1, setup.CallCount);
         Assert.Equal(0, outline.CallCount);
-        Assert.Contains(agent.InjectQueue.DequeueAll(), message =>
-            message.Content?.Contains("[自动检查] check_setup", StringComparison.Ordinal) == true
+        var injected = Assert.Single(agent.InjectQueue.DequeueAll());
+        Assert.True(
+            injected.Content?.Contains("[自动检查] check_setup", StringComparison.Ordinal) == true
         );
+        Assert.True(SessionInternalMessages.IsInjectedUserMessage(injected.Content));
     }
 
     [Fact]

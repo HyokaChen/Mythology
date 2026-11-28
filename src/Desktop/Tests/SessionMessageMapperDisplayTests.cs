@@ -242,6 +242,7 @@ public sealed class SessionMessageMapperDisplayTests
 
     [Theory]
     [InlineData("[本体 harness] 当前章节违反设定")]
+    [InlineData("[自动检查] check_setup\n## 设定检查报告")]
     [InlineData("[云端诊断] 素材参考")]
     [InlineData("[远期推演] 下一章")]
     [InlineData("[联想记忆] 呼应前文")]

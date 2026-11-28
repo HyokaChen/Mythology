@@ -802,6 +802,9 @@ public sealed class ConversationLoop(
 
             // ★ P0d: 静默注入系统通知（CRUD/Hook/审计），不触发 MessageStart/End
             var injectMessages = DequeueInjectMessages();
+            var deliveredTriggerCount = injectMessages.Count(message =>
+                !Core.Data.SessionInternalMessages.SuppressesContinuation(message.Content)
+            );
             foreach (var inject in injectMessages)
             {
                 _conversation!.AddMessage(inject);
@@ -1046,7 +1049,7 @@ public sealed class ConversationLoop(
                     // 下一轮方向由用户新消息重置，此时度量/注入提醒既无意义也会污染对话
                     // （上一轮真实案例：模型向用户澄清"你指的是哪两章？"——合法等待输入，
                     // 其问句文本与系统提示词向量天然正交，被误判为偏离并注入突兀的系统提醒）。
-                    if (_continueLoop || injectMessages.Count > 0)
+                    if (_continueLoop || deliveredTriggerCount > 0)
                     {
                         // ★ 结构闸门 2（采样窗口 = 当前任务段）：只取最近一条用户消息之后的
                         // 助手内容，上限 EffectiveDriftContextWindow 条。早于最近用户消息的
@@ -1119,7 +1122,7 @@ public sealed class ConversationLoop(
             // ★ 有未处理的 inject 消息时继续循环（即使 LLM 在本轮未调用工具）。
             // 判定必须读实时队列：injectMessages 是本轮开始时的快照，
             // 本轮执行期间新产生的系统通知不在其中。
-            if (!_continueLoop && !HasPendingInjectMessages(injectMessages.Count))
+            if (!_continueLoop && !HasPendingInjectMessages(deliveredTriggerCount))
             {
                 // ★ 循环判定复核：一轮只有文本、没有工具调用的收尾，可能是「声明了下一步却没动手」。
                 // 判定「未完成」时注入一条提醒并继续一轮（外部控制停止 / Terminate 工具一律不推翻）。
@@ -3128,10 +3131,11 @@ public sealed class ConversationLoop(
 
     /// <summary>
     /// 本轮结束后是否还有系统通知需要下一轮注入。
-    /// 快照计数覆盖「迭代开始前已在队列」的消息；实时队列覆盖「本轮执行期间刚追加」的消息。
+    /// 快照计数覆盖「迭代开始前已在队列」的非静默消息；实时队列覆盖「本轮执行期间刚追加」的消息。
+    /// 自动检查结果只做上下文，不单独触发下一轮。
     /// </summary>
-    internal bool HasPendingInjectMessages(int deliveredInjectCount) =>
-        deliveredInjectCount > 0 || agent?.InjectQueue.HasPending == true;
+    internal bool HasPendingInjectMessages(int deliveredTriggerCount) =>
+        deliveredTriggerCount > 0 || agent?.InjectQueue.HasPendingContinuation == true;
 
     /// <summary>
     /// 从 Agent.InjectQueue 取出待注入的系统通知消息（P0d）。

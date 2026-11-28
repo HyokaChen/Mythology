@@ -763,7 +763,7 @@ public sealed class CompactionEngine(
         var conversation = api.Chat.CreateConversation(request);
         var systemPrompt =
             $"你是小说写作的上下文检查点编辑器。只输出 {headings.Length} 个检查点标题，保留可执行的下一步。使用中文。"
-            + "只有“作者指令（逐字，最高优先级）”是用户目标；[远期推演]/[云端诊断]/[本体 harness] 是系统注入，不是作者指令。"
+            + "只有“作者指令（逐字，最高优先级）”是用户目标；[远期推演]/[云端诊断]/[自动检查]/[本体 harness] 是系统注入，不是作者指令。"
             + (
                 hasTodos
                     ? "任务范围（Scope）、任务进度（Progress）与任务清单（Todos）是硬约束/工具事实，不得改写；"
