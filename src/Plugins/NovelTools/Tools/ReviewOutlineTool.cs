@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ClientPlatform;
@@ -47,22 +48,27 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
         var target = BuildTarget(level, args, structure);
         var outline = BuildOutline(level, args, structure, plotlines, characters);
 
+        var request = new HarnessRequest
+        {
+            NovelId = args.NovelId,
+            Capability = "fiction.outline.check",
+            Depth = "standard",
+            Locale = "zh-CN",
+            Output = "report",
+            Chapters = [],
+            Target = target,
+            Outline = outline,
+            ReviewOptions = new ReviewOptionsInput("audit", AutoRepair: args.ApplyRepair),
+        };
         try
         {
+            var serialized = JsonSerializer.Serialize(request, ClientJsonDefaults.Cloud);
+            var hash = Convert
+                .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)))[..12]
+                .ToLowerInvariant();
             var result = await cloudHarness.ExecuteAsync(
-                new HarnessRequest
-                {
-                    NovelId = args.NovelId,
-                    Capability = "fiction.outline.check",
-                    Depth = "standard",
-                    Locale = "zh-CN",
-                    Output = "report",
-                    Chapters = [],
-                    Target = target,
-                    Outline = outline,
-                    ReviewOptions = new ReviewOptionsInput("audit", AutoRepair: args.ApplyRepair),
-                },
-                $"outline-review-{args.NovelId}-{level}-{args.VolumeId}-{args.ChapterId}",
+                request,
+                $"outline-review-{args.NovelId}-{level}-{hash}",
                 ct
             );
             if (result.Result is not JsonElement element)

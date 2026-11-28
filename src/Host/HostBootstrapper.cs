@@ -1131,6 +1131,14 @@ public static class HostBootstrapper
                 provider.GetService<ILogger<HumanizerAuditService>>()
             )
             : null;
+        var autoEntityCheckHook = new AutoEntityCheckHook(
+            agent,
+            store,
+            provider.GetRequiredService<ToolRegistry>(),
+            cloudHarness,
+            cloudOptions,
+            provider.GetService<ILogger<AutoEntityCheckHook>>()
+        );
         var decisionBridge = questionStore is not null
             ? new HumanDecisionBridge(
                 interactionHub,
@@ -1166,6 +1174,7 @@ public static class HostBootstrapper
                     humanizerAudit: humanizerAudit,
                     knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
                 ),
+                autoEntityCheckHook,
                 new AgentMemoryHook(logger),
                 new AssociativeTriggerHook(
                     agent,
@@ -1199,6 +1208,7 @@ public static class HostBootstrapper
                     humanizerAudit: humanizerAudit,
                     knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
                 ),
+                autoEntityCheckHook,
                 new AssociativeTriggerHook(
                     agent,
                     store,

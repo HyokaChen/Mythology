@@ -457,6 +457,14 @@ public static class Program
                     loggerFactory.CreateLogger<HumanizerAuditService>()
                 )
                 : null;
+            var autoEntityCheckHook = new AutoEntityCheckHook(
+                agent,
+                store,
+                provider.GetRequiredService<Core.Tools.ToolRegistry>(),
+                cloudHarness,
+                cloudOptions,
+                loggerFactory.CreateLogger<AutoEntityCheckHook>()
+            );
             var decisionBridge = questionStore is not null
                 ? new HumanDecisionBridge(
                     interactionHub,
@@ -494,6 +502,7 @@ public static class Program
                 agent.AfterToolCall = new CompositeToolHook(
                     novelHook,
                     writingFlowHook,
+                    autoEntityCheckHook,
                     new AgentMemoryHook(memoryLogger),
                     new AssociativeTriggerHook(
                         agent,
@@ -514,6 +523,7 @@ public static class Program
                 agent.AfterToolCall = new CompositeToolHook(
                     novelHook,
                     writingFlowHook,
+                    autoEntityCheckHook,
                     new AssociativeTriggerHook(
                         agent,
                         store,
