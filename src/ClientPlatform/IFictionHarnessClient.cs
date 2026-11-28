@@ -542,14 +542,7 @@ public sealed class HttpFictionHarnessClient : IFictionHarnessClient
         try
         {
             var report = JsonSerializer.Deserialize<DiagnosisReport>(element.GetRawText(), _json);
-            if (
-                report is null
-                || string.IsNullOrWhiteSpace(report.Verdict)
-                || string.IsNullOrWhiteSpace(report.Action)
-                || string.IsNullOrWhiteSpace(report.Summary)
-            )
-                return null;
-            return report with { Findings = report.Findings ?? [] };
+            return report?.Normalize();
         }
         catch (JsonException)
         {

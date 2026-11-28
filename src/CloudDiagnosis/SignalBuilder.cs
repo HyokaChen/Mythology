@@ -25,25 +25,22 @@ public static class SignalBuilder
     )
     {
         var builder = new StringBuilder();
-        builder.Append(Prefix).Append(" 结果：").Append(report.Verdict);
+        builder.Append(Prefix).Append(" 结果：").Append(report.Verdict.Label);
         builder.Append('\n').Append("检查：云端诊断");
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
-        AppendDigest(builder, report.Digest);
-        AppendProposals(builder, report.Proposals);
+        AppendDigest(builder, report.Extensions.Digest);
+        AppendProposals(builder, report.Extensions.Proposals);
 
-        if (report.Action == "proceed")
+        if (report.Verdict.Action == "proceed")
             return builder.ToString();
 
         AppendFindings(builder, report, localFindings);
 
-        if (report.Action == "ask-author")
+        if (report.Verdict.Action == "ask-author")
         {
-            if (!string.IsNullOrWhiteSpace(report.DecisionQuestion))
-                builder
-                    .Append('\n')
-                    .Append("需要作者决定：")
-                    .Append(OneLine(report.DecisionQuestion));
-            if (report.DecisionOptions is { Count: > 0 } options)
+            if (report.Decision?.Question is { Length: > 0 } question)
+                builder.Append('\n').Append("需要作者决定：").Append(OneLine(question));
+            if (report.Decision?.Options is { Count: > 0 } options)
             {
                 builder.Append('\n').Append("选项：");
                 for (var i = 0; i < options.Count; i++)
@@ -78,8 +75,8 @@ public static class SignalBuilder
             .Append(maxRounds)
             .Append('）');
         builder.Append('\n').Append("结论：").Append(OneLine(report.Summary));
-        AppendDigest(builder, report.Digest);
-        AppendProposals(builder, report.Proposals);
+        AppendDigest(builder, report.Extensions.Digest);
+        AppendProposals(builder, report.Extensions.Proposals);
         AppendFindings(builder, report, localFindings);
         builder
             .Append('\n')
@@ -196,7 +193,7 @@ public static class SignalBuilder
         IReadOnlyList<DiagnosisFinding> localFindings
     )
     {
-        var cloudFindings = report.Digest?.Findings ?? report.Findings;
+        var cloudFindings = report.Extensions.Digest?.Findings ?? report.Findings;
         var selected = new List<DiagnosisFinding>();
         selected.AddRange(cloudFindings.Where(f => f.Action is "fix-now" or "suggest").Take(5));
         selected.AddRange(localFindings.Take(2));

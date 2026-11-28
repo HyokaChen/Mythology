@@ -3371,10 +3371,8 @@ public sealed class FileNovelStore : INovelStore
     /// （novel/appearances/evolution/scenes/entities/rules/relationships/chapters）的
     /// 文件名 + 长度 + mtime FNV-1a。只做目录元数据，不读 YAML 内容。
     /// </summary>
-    public Task<long> GetMaterialProjectionStamp(
-        string novelId,
-        CancellationToken ct = default
-    ) => Task.FromResult(ComputeMaterialProjectionStamp(GetNovelDir(novelId)));
+    public Task<long> GetMaterialProjectionStamp(string novelId, CancellationToken ct = default) =>
+        Task.FromResult(ComputeMaterialProjectionStamp(GetNovelDir(novelId)));
 
     private static long ComputeMaterialProjectionStamp(string novelDir)
     {
@@ -3389,18 +3387,20 @@ public sealed class FileNovelStore : INovelStore
                 paths.AddRange(Directory.GetFiles(path, pattern));
         }
 
-        foreach (var directory in new[]
-        {
-            "appearances",
-            "evolution",
-            "scenes",
-            "characters",
-            "factions",
-            "locations",
-            "items",
-            "plotlines",
-            "chapters",
-        })
+        foreach (
+            var directory in new[]
+            {
+                "appearances",
+                "evolution",
+                "scenes",
+                "characters",
+                "factions",
+                "locations",
+                "items",
+                "plotlines",
+                "chapters",
+            }
+        )
             AddFiles(directory, directory == "chapters" ? "*.md" : "*.yaml");
 
         foreach (var file in new[] { "world-rules.yaml", "relationships.yaml" })

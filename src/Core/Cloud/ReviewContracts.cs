@@ -154,7 +154,12 @@ public sealed record ReviewProposal(
     string Status = "proposed",
     string? EntityName = null,
     IReadOnlyDictionary<string, string>? EntityDraft = null,
-    string? SourceChapterId = null
+    string? SourceChapterId = null,
+    string? Source = null,
+    string? RuleId = null,
+    string? RuleVersion = null,
+    string? Actor = null,
+    IReadOnlyList<string>? EvidenceRefs = null
 );
 
 public sealed record ReviewFieldPatch(
@@ -195,4 +200,43 @@ public sealed record ReviewDigest(
     IReadOnlyList<ReviewDimension>? Strongest = null,
     IReadOnlyList<DiagnosisFinding>? Findings = null,
     IReadOnlyList<string>? Constraints = null
+);
+
+/// <summary>素材提示投影；只保留可读命中，不携带内部向量或整篇正文。</summary>
+public sealed record ReviewMaterials(
+    string Status,
+    string? PromptBlock = null,
+    IReadOnlyList<ReviewMaterialHit>? Hits = null
+);
+
+public sealed record ReviewMaterialHit(
+    Guid CardId,
+    Guid? DocumentId,
+    string Title,
+    string Kind,
+    string[] Tags,
+    string Excerpt,
+    string Suggestion,
+    double Score,
+    string SourceTitle,
+    string? SourceUrl,
+    IReadOnlyList<Guid>? RelatedCardIds = null,
+    IReadOnlyList<string>? MatchedDeltaIds = null
+);
+
+/// <summary>9 维题材校准区间的只读投影；unavailable 表示该 profile 尚未达到校准门槛。</summary>
+public sealed record ReviewCalibration(
+    string ProfileId,
+    string ProfileName,
+    string Status,
+    string? Note,
+    IReadOnlyList<ReviewCalibrationRange>? Dimensions = null
+);
+
+public sealed record ReviewCalibrationRange(
+    string Key,
+    string Label,
+    double? Lower,
+    double? Upper,
+    string Status
 );

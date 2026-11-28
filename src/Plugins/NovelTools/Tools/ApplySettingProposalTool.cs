@@ -178,18 +178,11 @@ public sealed class ApplySettingProposalTool(INovelStore store, RetrievalKernel?
         return new AgentToolResult<ApplySettingProposalDetails>
         {
             Content = [new TextContent(text)],
-            Details = new ApplySettingProposalDetails
-            {
-                Applied = true,
-                EntityId = entity.Id,
-            },
+            Details = new ApplySettingProposalDetails { Applied = true, EntityId = entity.Id },
         };
     }
 
-    private static bool TryGetStatusPatch(
-        ReviewProposal proposal,
-        out ReviewFieldPatch patch
-    )
+    private static bool TryGetStatusPatch(ReviewProposal proposal, out ReviewFieldPatch patch)
     {
         patch = null!;
         var patches = proposal.FieldPatches ?? [];

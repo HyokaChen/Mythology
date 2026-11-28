@@ -56,10 +56,7 @@ public sealed class DetectSelfIndulgenceTool(
     private static SelfIndulgenceDetails MapCloudResult(JsonElement element)
     {
         var dim = GetDimension(element, "self-indulgence");
-        return new SelfIndulgenceDetails
-        {
-            SelfIndulgenceScore = GetDimensionScore(dim),
-        };
+        return new SelfIndulgenceDetails { SelfIndulgenceScore = GetDimensionScore(dim) };
     }
 
     private static string BuildReportText(SelfIndulgenceDetails d)

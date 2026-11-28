@@ -333,7 +333,7 @@ public sealed class WritingFlowHook(
                 {
                     // 规则评估提前到本轮注入前一次完成：既有诊断注入与双速自进化
                     // （结算/记录/战术注入）共用同一结论，避免二次评估（BuildLocalFacts 含章节扫描）。
-                    var cloudAction = PickReport(round)?.Action ?? "proceed";
+                    var cloudAction = PickReport(round)?.Verdict.Action ?? "proceed";
                     var localFindings =
                         cloudAction == "revise"
                             ? SignalRules.Evaluate(BuildLocalFacts(round, input))
@@ -603,7 +603,7 @@ public sealed class WritingFlowHook(
     )
     {
         if (
-            round.ScenePlan is { Action: "ask-author" } decisionOutcome
+            round.ScenePlan is { Verdict.Action: "ask-author" } decisionOutcome
             && _decisionBridge is { } bridge
         )
         {
@@ -699,12 +699,12 @@ public sealed class WritingFlowHook(
             return true;
         }
 
-        if (round.ScenePlan is { Action: "ask-author" })
+        if (round.ScenePlan is { Verdict.Action: "ask-author" })
             return true; // 无 bridge 可用：保守视为已介入，不触发灵感
 
         // 层 1 采样门槛（跨仓库）：引擎/能力层判定样本不可测（实质字符不足）→ 不产出评分，
         // 不触发修复/人工裁决；注入一行跳过说明，避免落入 PASS 文案（“综合=0 可按计划推进”）。
-        if (round.ScenePlan is { Verdict: "内容不足" })
+        if (round.ScenePlan is { Verdict.Label: "内容不足" })
         {
             agent.InjectQueue.Enqueue(
                 new LlmChatMessage(
@@ -723,7 +723,7 @@ public sealed class WritingFlowHook(
         var text = report is not null
             ? SignalBuilder.Format(report, localFindings)
             : $"{SignalBuilder.Prefix} 结果：通过\n结论：本轮未发现需要修改的问题。";
-        var hasAction = report is { Action: not "proceed" };
+        var hasAction = report is { Verdict.Action: not "proceed" };
 
         if (round.DeepDenied)
             text += "\n备注：本轮未执行深度检查，仅使用基础检查。";
@@ -747,7 +747,7 @@ public sealed class WritingFlowHook(
         var hintKey = $"{input.NovelId}#{input.ChapterOrder}";
         if (
             _hintInjectedChapter != hintKey
-            && round.ContextRetrieve?.Snapshot?.MaterialHint is { } materialHint
+            && round.ContextRetrieve?.Extensions.Materials?.PromptBlock is { } materialHint
             && !string.IsNullOrWhiteSpace(materialHint)
         )
         {
@@ -762,7 +762,7 @@ public sealed class WritingFlowHook(
     private static DiagnosisReport? PickReport(CloudRound round) =>
         new[] { round.StoryCheck, round.ScenePlan, round.ContextRetrieve }
             .Where(report => report is not null)
-            .OrderByDescending(report => ActionRank(report!.Action))
+            .OrderByDescending(report => ActionRank(report!.Verdict.Action))
             .FirstOrDefault();
 
     private static int ActionRank(string? action) =>
@@ -801,8 +801,8 @@ public sealed class WritingFlowHook(
         {
             // verdict 优先级：需要作者决定 > 需要修改 > 通过；内容不足轮无判定（不写）。
             string? verdict =
-                round.ScenePlan is { Action: "ask-author" } ? "decision"
-                : round.ScenePlan is { Verdict: "内容不足" } ? null
+                round.ScenePlan is { Verdict.Action: "ask-author" } ? "decision"
+                : round.ScenePlan is { Verdict.Label: "内容不足" } ? null
                 : localFindings.Count > 0 ? "action"
                 : "pass";
 

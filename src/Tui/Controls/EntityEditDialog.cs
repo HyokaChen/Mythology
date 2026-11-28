@@ -48,7 +48,7 @@ public sealed class EntityEditDialog(
     /// <summary>新建章节时的预置所属分卷（null = 未分卷）。</summary>
     private readonly string? _presetVolumeId = presetVolumeId;
 
-/// <summary>章节编辑作用域(细纲 = 不含正文;内容 = 只留正文;新建恒 Full)。</summary>
+    /// <summary>章节编辑作用域(细纲 = 不含正文;内容 = 只留正文;新建恒 Full)。</summary>
     private readonly ChapterEditScope _editScope = editScope;
 
     /// <summary>manual 状态变更的生效章;null = 不指定。</summary>

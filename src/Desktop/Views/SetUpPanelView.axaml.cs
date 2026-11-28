@@ -579,8 +579,9 @@ public partial class SetUpPanelView : UserControl
     {
         if (Store is { } store && CurrentNovelId is { Length: > 0 } novelId)
         {
-            var effectiveChapterId = (DataContext as ViewModels.SetUpPanelViewModel)
-                ?.EffectiveChapterId;
+            var effectiveChapterId = (
+                DataContext as ViewModels.SetUpPanelViewModel
+            )?.EffectiveChapterId;
             var window = new EntityEditWindow(
                 store,
                 CurrentTabType,
@@ -613,8 +614,9 @@ public partial class SetUpPanelView : UserControl
                 OpenVolumeEditor(entityId);
                 return;
             }
-            var effectiveChapterId = (DataContext as ViewModels.SetUpPanelViewModel)
-                ?.EffectiveChapterId;
+            var effectiveChapterId = (
+                DataContext as ViewModels.SetUpPanelViewModel
+            )?.EffectiveChapterId;
             var window = new EntityEditWindow(
                 store,
                 CurrentTabType,

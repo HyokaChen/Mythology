@@ -684,7 +684,8 @@ public sealed partial class TuiApp
     private async Task DeleteWithConfirmationAsync(EntityType entityType, string id)
     {
         var name = await GetEntityDisplayNameAsync(entityType, id);
-        ConfirmDeleteDialog.Show(entityType, name ?? id, () => TuiSafeFire.SafeFire(
+        ConfirmDeleteDialog.Show(entityType, name ?? id, () =>
+            TuiSafeFire.SafeFire(
                 async () =>
                 {
                     _manualEdit = true;
@@ -694,7 +695,8 @@ public sealed partial class TuiApp
                 "delete entity",
                 _logger,
                 $"{EntityDisplayHelper.DisplayName(entityType)}删除失败"
-            ));
+            )
+        );
     }
 
     /// <summary>

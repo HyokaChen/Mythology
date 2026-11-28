@@ -424,7 +424,7 @@ public sealed class HttpFictionHarnessClientTests
             if (request.Method == HttpMethod.Post)
                 return JsonResponse("""{"invocation-id":"inv_1","status":"queued"}""");
             return JsonResponse(
-                """{"invocation-id":"inv_1","status":"completed","cloud-work-units":1,"result":{"verdict":"通过","action":"proceed","summary":"未发现需要修改的问题。","score":80,"findings":[],"decision-question":null,"decision-options":null,"snapshot":{"target-chapter-ref":"ch_3","chapter-count":5,"previous-chapter-count":2,"paragraph-count":12,"narrative-entropy":0.7,"satisfaction-score":70,"trends":null,"absent-characters":null,"material-hint":"素材参考A"},"strengths":null}}"""
+                """{"invocation-id":"inv_1","status":"completed","cloud-work-units":1,"result":{"schema-version":"4.0","identity":{"report-id":"f_0000000000000000","capability":"fiction.context.retrieve","scope":"context","as-of":"ch_3","generated-at":"2026-06-01T00:00:00+00:00","engine-version":"test-engine","ontology-version":"narrative-ontology/1.0"},"verdict":{"status":"pass","action":"proceed","label":"通过","confidence":0.7},"summary":"未发现需要修改的问题。","score":{"value":80,"label":"chapter-context-readiness","status":"provisional"},"findings":[],"strengths":[],"decision":null,"snapshot":{"target-chapter-ref":"ch_3","chapter-count":5,"previous-chapter-count":2,"paragraph-count":12,"narrative-entropy":0.7,"satisfaction-score":70,"trends":null,"absent-characters":null},"ontology":{"version":"narrative-ontology/1.0","objects":[],"states":[],"relations":[],"actions":[],"decisions":[],"computations":[],"rules":[]},"extensions":{}}}"""
             );
         });
 
@@ -446,7 +446,7 @@ public sealed class HttpFictionHarnessClientTests
         Assert.Equal(12, snapshot.ParagraphCount);
         Assert.Equal(0.7, snapshot.NarrativeEntropy);
         Assert.Equal(70, snapshot.SatisfactionScore);
-        Assert.Equal("素材参考A", snapshot.MaterialHint);
+        Assert.Null(snapshot.AbsentCharacters);
     }
 
     [Fact]

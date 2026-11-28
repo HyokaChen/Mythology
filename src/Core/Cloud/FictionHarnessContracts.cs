@@ -505,35 +505,121 @@ public sealed record AgentContextSnapshot
     public double? SatisfactionScore { get; init; }
     public IReadOnlyList<string>? Trends { get; init; }
     public IReadOnlyList<string>? AbsentCharacters { get; init; }
-    public string? MaterialHint { get; init; }
 }
 
 /// <summary>
-/// 云端诊断报告 — 面向作者与模型的唯一公开形状。
-/// 内部规则码、权重、阈值、分析器名只保留在服务端。
+/// 云端诊断报告 v4 — 规范化核心 + 强类型能力扩展。
+/// 核心字段所有能力共用；能力块只存在于 <see cref="Extensions"/>。
 /// </summary>
 public sealed record DiagnosisReport(
-    string Verdict,
-    string Action,
+    string SchemaVersion,
+    DiagnosisIdentity Identity,
+    DiagnosisVerdict Verdict,
     string Summary,
-    double? Score,
+    DiagnosisScore? Score,
     IReadOnlyList<DiagnosisFinding> Findings,
-    string? DecisionQuestion,
-    IReadOnlyList<string>? DecisionOptions,
+    IReadOnlyList<string> Strengths,
+    DiagnosisDecision? Decision,
     AgentContextSnapshot? Snapshot,
-    IReadOnlyList<string>? Strengths,
-    ReviewArtifact? Artifact = null,
-    string? ScoreLabel = null,
-    string? ScoreStatus = null,
-    double? Confidence = null,
-    ReviewCoverage? Coverage = null,
-    ReviewOverview? Overview = null,
-    ReviewScorecard? Scorecard = null,
-    ReviewGate? Gates = null,
-    IReadOnlyList<ReviewNextAction>? NextActions = null,
-    IReadOnlyList<ReviewProposal>? Proposals = null,
-    ReviewDigest? Digest = null,
-    IReadOnlyList<OutlinePatch>? OutlinePatches = null
+    DiagnosisOntology Ontology,
+    DiagnosisExtensions Extensions
+)
+{
+    /// <summary>硬切 v4：校验核心并补齐可空集合；旧版本报告直接拒绝。</summary>
+    public DiagnosisReport? Normalize()
+    {
+        if (
+            string.IsNullOrWhiteSpace(SchemaVersion)
+            || !SchemaVersion.StartsWith("4.", StringComparison.Ordinal)
+            || Identity is null
+            || Verdict is null
+            || string.IsNullOrWhiteSpace(Verdict.Label)
+            || string.IsNullOrWhiteSpace(Verdict.Action)
+            || string.IsNullOrWhiteSpace(Summary)
+        )
+            return null;
+
+        var ontology = Ontology ?? DiagnosisOntology.Empty;
+        var normalizedOntology = ontology with
+        {
+            Objects = ontology.Objects ?? Array.Empty<DiagnosisObject>(),
+            States = ontology.States ?? Array.Empty<DiagnosisState>(),
+            Relations = ontology.Relations ?? Array.Empty<DiagnosisRelation>(),
+            Actions = ontology.Actions ?? Array.Empty<DiagnosisAction>(),
+            Decisions = ontology.Decisions ?? Array.Empty<DiagnosisDecisionTrace>(),
+            Computations = ontology.Computations ?? Array.Empty<DiagnosisComputation>(),
+            Rules = ontology.Rules ?? Array.Empty<DiagnosisRuleTrace>(),
+        };
+
+        var extensions = Extensions ?? new DiagnosisExtensions();
+        extensions = extensions with
+        {
+            NextActions = extensions.NextActions ?? Array.Empty<ReviewNextAction>(),
+            Proposals = extensions.Proposals ?? Array.Empty<ReviewProposal>(),
+            OutlinePatches = extensions.OutlinePatches ?? Array.Empty<OutlinePatch>(),
+            Materials = extensions.Materials is { } materials
+                ? materials with
+                {
+                    Hits = materials.Hits ?? Array.Empty<ReviewMaterialHit>(),
+                }
+                : null,
+            Calibration = extensions.Calibration is { } calibration
+                ? calibration with
+                {
+                    Dimensions = calibration.Dimensions ?? Array.Empty<ReviewCalibrationRange>(),
+                }
+                : null,
+        };
+
+        return this with
+        {
+            Findings = Findings ?? Array.Empty<DiagnosisFinding>(),
+            Strengths = Strengths ?? Array.Empty<string>(),
+            Ontology = normalizedOntology,
+            Extensions = extensions,
+        };
+    }
+}
+
+public sealed record DiagnosisIdentity(
+    string ReportId,
+    string Capability,
+    string Scope,
+    string AsOf,
+    DateTimeOffset GeneratedAt,
+    string EngineVersion,
+    string OntologyVersion
+);
+
+public sealed record DiagnosisVerdict(
+    string Status,
+    string Action,
+    string Label,
+    double Confidence
+);
+
+public sealed record DiagnosisScore(
+    double? Value,
+    string Label,
+    string Status,
+    string Scale = "0-100"
+);
+
+public sealed record DiagnosisDecision(
+    string Question,
+    IReadOnlyList<string> Options,
+    string? Recommendation = null,
+    string? Rationale = null
+);
+
+/// <summary>finding/关系/计算的来源链；只暴露可回溯标识。</summary>
+public sealed record DiagnosisProvenance(
+    string Source,
+    string? RuleId = null,
+    string? RuleVersion = null,
+    string? FormulaId = null,
+    string? FormulaVersion = null,
+    IReadOnlyList<string>? Evidence = null
 );
 
 /// <summary>报告中的单条问题；<see cref="Id"/> 为不透明追踪号。</summary>
@@ -548,13 +634,14 @@ public sealed record DiagnosisFinding(
     string Problem,
     string? Evidence,
     string? Suggestion,
-    string? Dimension = null,
-    double? Confidence = null,
-    int? Priority = null,
-    string? FixScope = null,
-    bool AutoFixable = false,
-    bool RequiresAuthor = false,
-    string? ExpectedImpact = null,
+    string? Dimension,
+    double? Confidence,
+    int? Priority,
+    string? FixScope,
+    bool AutoFixable,
+    bool RequiresAuthor,
+    string? ExpectedImpact,
+    DiagnosisProvenance Provenance,
     ReviewEvidence? EvidenceDetail = null
 )
 {
@@ -562,6 +649,131 @@ public sealed record DiagnosisFinding(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? Trigger { get; init; }
 }
+
+/// <summary>本体读模型 — 对象/状态/关系/行动/决策/计算/规则追踪都可回溯。</summary>
+public sealed record DiagnosisOntology(
+    string Version,
+    IReadOnlyList<DiagnosisObject> Objects,
+    IReadOnlyList<DiagnosisState> States,
+    IReadOnlyList<DiagnosisRelation> Relations,
+    IReadOnlyList<DiagnosisAction> Actions,
+    IReadOnlyList<DiagnosisDecisionTrace> Decisions,
+    IReadOnlyList<DiagnosisComputation> Computations,
+    IReadOnlyList<DiagnosisRuleTrace> Rules
+)
+{
+    public const string NarrativeVersion = "narrative-ontology/1.0";
+
+    public static DiagnosisOntology Empty { get; } =
+        new(NarrativeVersion, [], [], [], [], [], [], []);
+}
+
+public sealed record DiagnosisObject(string Ref, string Type, string Label, int StateCount);
+
+public sealed record DiagnosisState(
+    string Subject,
+    string Aspect,
+    DiagnosisValue Value,
+    string ValidFrom,
+    string? ValidTo,
+    DiagnosisProvenance Provenance
+);
+
+public sealed record DiagnosisRelation(
+    string Subject,
+    string Predicate,
+    string Target,
+    string Mode,
+    string ValidFrom,
+    string? ValidTo,
+    DiagnosisDerivation? Derivation,
+    DiagnosisProvenance Provenance
+);
+
+public sealed record DiagnosisDerivation(
+    string FormulaId,
+    string FormulaVersion,
+    IReadOnlyList<string> Inputs,
+    IReadOnlyList<string> Evidence
+);
+
+public sealed record DiagnosisAction(
+    string Id,
+    string Actor,
+    string? Target,
+    string Kind,
+    string Domain,
+    string ValidFrom,
+    string? ValidTo,
+    DiagnosisProvenance Provenance
+);
+
+public sealed record DiagnosisDecisionTrace(
+    string Id,
+    string Actor,
+    string Domain,
+    string Type,
+    IReadOnlyList<DiagnosisDecisionOption> Options,
+    string? Chosen,
+    string Rationale,
+    IReadOnlyList<string> Rules,
+    IReadOnlyList<string> Evidence,
+    string? Expected,
+    string? Actual,
+    double Confidence,
+    string ValidFrom,
+    DiagnosisProvenance Provenance
+);
+
+public sealed record DiagnosisDecisionOption(
+    string Id,
+    string Label,
+    string? Cost = null,
+    string? Consequence = null
+);
+
+public sealed record DiagnosisComputation(
+    string Subject,
+    string Property,
+    DiagnosisValue Value,
+    double Confidence,
+    IReadOnlyList<string> Evidence,
+    string Formula,
+    string FormulaVersion,
+    string ValidFrom,
+    DiagnosisProvenance Provenance
+);
+
+public sealed record DiagnosisValue(
+    string Kind,
+    double? Number = null,
+    string? Text = null,
+    bool? Boolean = null,
+    string? Unit = null
+);
+
+public sealed record DiagnosisRuleTrace(
+    string RuleId,
+    string Version,
+    string Stratum,
+    int Produced,
+    bool Fired
+);
+
+/// <summary>能力专属展示扩展；核心报告不依赖这些块，客户端按能力读取。</summary>
+public sealed record DiagnosisExtensions(
+    ReviewArtifact? Artifact = null,
+    ReviewCoverage? Coverage = null,
+    ReviewOverview? Overview = null,
+    ReviewScorecard? Scorecard = null,
+    ReviewGate? Gates = null,
+    IReadOnlyList<ReviewNextAction>? NextActions = null,
+    IReadOnlyList<ReviewProposal>? Proposals = null,
+    ReviewDigest? Digest = null,
+    IReadOnlyList<OutlinePatch>? OutlinePatches = null,
+    ReviewMaterials? Materials = null,
+    ReviewCalibration? Calibration = null
+);
 
 /// <summary>
 /// 云端连接状态 — 客户端 UI/Agent 可据此调整行为，云端失败不影响本地创作。

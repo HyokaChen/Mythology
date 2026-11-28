@@ -123,7 +123,15 @@ public static class SignalRules
             "全章",
             problem,
             null,
-            suggestion
+            suggestion,
+            Dimension: null,
+            Confidence: null,
+            Priority: null,
+            FixScope: null,
+            AutoFixable: false,
+            RequiresAuthor: false,
+            ExpectedImpact: null,
+            Provenance: new DiagnosisProvenance("local")
         )
         {
             Trigger = trigger,

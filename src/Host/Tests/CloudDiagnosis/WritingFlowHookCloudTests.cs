@@ -24,15 +24,31 @@ public sealed class WritingFlowHookCloudTests
 {
     private const string NovelId = "novel_test";
 
-    private static readonly string DecisionJson =
-        """{"verdict":"需要作者决定","action":"ask-author","summary":"本章质量未达到自动推进要求。","score":38,"findings":[],"decision-question":"要按建议继续，还是先修改本章？","decision-options":["按建议继续","先修改本章"],"snapshot":null,"strengths":null}""";
+    private static readonly string DecisionJson = CloudDiagnosisTestReports.Report(
+        action: "ask-author",
+        label: "需要作者决定",
+        summary: "本章质量未达到自动推进要求。",
+        score: 38,
+        decision: new Core.Cloud.DiagnosisDecision(
+            "要按建议继续，还是先修改本章？",
+            ["按建议继续", "先修改本章"]
+        )
+    );
 
-    private static readonly string PassJson =
-        """{"verdict":"通过","action":"proceed","summary":"本章可按计划推进。","score":88,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string PassJson = CloudDiagnosisTestReports.Report(
+        action: "proceed",
+        label: "通过",
+        summary: "本章可按计划推进。",
+        score: 88
+    );
 
     /// <summary>层 1 采样门槛：样本不可测（无评分、无人工裁决）。</summary>
-    private static readonly string InsufficientJson =
-        """{"verdict":"内容不足","action":"revise","summary":"本章实质内容不足，暂不评分。","score":null,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string InsufficientJson = CloudDiagnosisTestReports.Report(
+        action: "revise",
+        label: "内容不足",
+        summary: "本章实质内容不足，暂不评分。",
+        score: null
+    );
 
     private static Agent NewAgent()
     {
@@ -843,8 +859,29 @@ public sealed class WritingFlowHookCloudTests
     }
 
     /// <summary>story.check 带 review 三段（continuity conflict + 规则 finding + 计划符合度）。</summary>
-    private static readonly string ReviewCheckJson =
-        """{"verdict":"需要修改","action":"revise","summary":"主角在第 1 章被杀，但设定状态仍为 active。","score":50,"findings":[{"id":"f_4444444444444444","category":"一致性","severity":"medium","severity-label":"中等","action":"suggest","action-label":"建议修改","location":"第 1 章 · 全章","problem":"主角在第 1 章被杀，但设定状态仍为 active。","evidence":"第 1 章正文","suggestion":"修订第 1 章死亡描写或同步设定状态。"}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string ReviewCheckJson = CloudDiagnosisTestReports.Report(
+        action: "revise",
+        label: "需要修改",
+        summary: "主角在第 1 章被杀，但设定状态仍为 active。",
+        score: 50,
+        findings:
+        [
+            CloudDiagnosisTestReports.Finding(
+                "f_4444444444444444",
+                "一致性",
+                "medium",
+                "中等",
+                "suggest",
+                "建议修改",
+                "第 1 章 · 全章",
+                "主角在第 1 章被杀，但设定状态仍为 active。",
+                evidence: "第 1 章正文",
+                suggestion: "修订第 1 章死亡描写或同步设定状态。",
+                dimension: "continuity",
+                formulaId: "D-CONTINUITY-01"
+            ),
+        ]
+    );
 
     /// <summary>
     /// review 段消费端到端（2026-10-18）：story.check 顶层 continuity-audit / rule-findings /
@@ -914,8 +951,28 @@ public sealed class WritingFlowHookCloudTests
     // ══════════════════════════════════════════════════════════
 
     /// <summary>含公开问题的报告 → 本地规则评估与战术账本走 action 分支。</summary>
-    private static readonly string EvolutionActionJson =
-        """{"verdict":"需要修改","action":"revise","summary":"节奏拖沓。","score":70,"findings":[{"id":"f_5555555555555555","category":"节奏","severity":"medium","severity-label":"中等","action":"suggest","action-label":"建议修改","location":"全章","problem":"节奏拖沓。","evidence":null,"suggestion":"建议引入对抗或加速事件。"}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string EvolutionActionJson = CloudDiagnosisTestReports.Report(
+        action: "revise",
+        label: "需要修改",
+        summary: "节奏拖沓。",
+        score: 70,
+        findings:
+        [
+            CloudDiagnosisTestReports.Finding(
+                "f_5555555555555555",
+                "节奏",
+                "medium",
+                "中等",
+                "suggest",
+                "建议修改",
+                "全章",
+                "节奏拖沓。",
+                suggestion: "建议引入对抗或加速事件。",
+                dimension: "pacing",
+                formulaId: "D-PACING-01"
+            ),
+        ]
+    );
 
     /// <summary>
     /// 双速自进化专用桩：基础档 context.retrieve 走 GetContextAsync（快照路径，

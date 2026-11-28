@@ -16,8 +16,8 @@ public static class OntologyHarnessEvaluator
     {
         var scenes = await store.GetScenesByChapter(chapter.Id, ct);
         var projection = await MaterialProjectionCache.GetAsync(store, novel.Id, ct);
-        var rules = projection.WorldRules
-            .Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
+        var rules = projection
+            .WorldRules.Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
             .ToList();
         return OntologyHarnessPolicy.Evaluate(
             novel,

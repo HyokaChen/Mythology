@@ -144,10 +144,8 @@ public interface INovelStore
     /// 素材投影变更戳：覆盖 appearances/evolution/scenes/rules/实体等影响 MaterialBoundaryDetector
     /// 的文件；默认实现退化为 journal stamp，供非文件存储使用。
     /// </summary>
-    Task<long> GetMaterialProjectionStamp(
-        string novelId,
-        CancellationToken ct = default
-    ) => GetOntologyJournalStamp(novelId, ct);
+    Task<long> GetMaterialProjectionStamp(string novelId, CancellationToken ct = default) =>
+        GetOntologyJournalStamp(novelId, ct);
 
     /// <summary>从字节偏移读取动作日志（跨会话摘要用；默认实现忽略偏移读全部）。</summary>
     Task<List<OntologyAction>> GetOntologyActionsAfterOffset(

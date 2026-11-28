@@ -142,14 +142,7 @@ public sealed class HumanizerAuditService(
                 root.GetRawText(),
                 ClientJsonDefaults.Cloud
             );
-            if (
-                report is null
-                || string.IsNullOrWhiteSpace(report.Verdict)
-                || string.IsNullOrWhiteSpace(report.Action)
-                || string.IsNullOrWhiteSpace(report.Summary)
-            )
-                return null;
-            return report with { Findings = report.Findings ?? [] };
+            return report?.Normalize();
         }
         catch (JsonException)
         {

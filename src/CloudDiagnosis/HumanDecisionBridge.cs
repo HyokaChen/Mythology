@@ -148,7 +148,7 @@ public sealed class HumanDecisionBridge
             {
                 var lowerBound =
                     ComputeProfile(recent) == DecisionProfileKind.Trusting ? 0.35 : 0.4;
-                var score = (outcome.Score ?? 0) / 100.0;
+                var score = (outcome.Score?.Value ?? 0) / 100.0;
                 if (score >= lowerBound && score < 0.55)
                     return "前几次场景规划一直稳定，本章也接近可继续的范围，先按建议继续。";
             }
@@ -166,7 +166,7 @@ public sealed class HumanDecisionBridge
     {
         if (
             string.IsNullOrEmpty(novelId)
-            || outcome.Action != "ask-author"
+            || outcome.Verdict.Action != "ask-author"
             || !_authorizedNovels.Contains(novelId)
         )
             return null;
@@ -323,7 +323,7 @@ public sealed class HumanDecisionBridge
                 : DecisionAnswerKind.OwnDirection;
         var authorizedNow =
             answerKind == DecisionAnswerKind.FollowSuggestion
-            && outcome.Action == "ask-author"
+            && outcome.Verdict.Action == "ask-author"
             && !string.IsNullOrEmpty(novelId)
             && _authorizedNovels.Add(novelId);
         var answerText = string.Join("、", answers);
@@ -337,7 +337,7 @@ public sealed class HumanDecisionBridge
             novelId ?? "",
             question.Question,
             answerText,
-            outcome.Score ?? 0,
+            outcome.Score?.Value ?? 0,
             answerKind: answerKind
         );
 
@@ -356,10 +356,10 @@ public sealed class HumanDecisionBridge
     /// <summary>组装 QuestionDef：问题与选项直接使用服务端报告，缺省时回退保守模板。</summary>
     private static QuestionDef BuildQuestion(DiagnosisReport outcome)
     {
-        var questionText = string.IsNullOrWhiteSpace(outcome.DecisionQuestion)
-            ? "云端诊断建议就当前场景规划征求你的方向"
-            : outcome.DecisionQuestion;
-        string[] options = outcome.DecisionOptions is { Count: > 0 } provided
+        var questionText = outcome.Decision is { Question: { Length: > 0 } question }
+            ? question
+            : "云端诊断建议就当前场景规划征求你的方向";
+        string[] options = outcome.Decision?.Options is { Count: > 0 } provided
             ? [.. provided]
             : [ContinueOption, OwnDirectionOption];
 

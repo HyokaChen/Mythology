@@ -56,10 +56,7 @@ public sealed class EvaluateExcitementCurveTool(
     private static ExcitementCurveDetails MapCloudResult(JsonElement element)
     {
         var dim = GetDimension(element, "excitement");
-        return new ExcitementCurveDetails
-        {
-            ExcitementScore = GetDimensionScore(dim),
-        };
+        return new ExcitementCurveDetails { ExcitementScore = GetDimensionScore(dim) };
     }
 
     private static string BuildReportText(ExcitementCurveDetails d)

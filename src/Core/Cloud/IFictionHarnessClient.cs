@@ -30,16 +30,33 @@ public interface IFictionHarnessClient
     )
     {
         var snapshot = await GetContextAsync(request, idempotencyKey, cancellationToken);
+        var target = string.IsNullOrWhiteSpace(snapshot.TargetChapterRef)
+            ? "ch_0"
+            : snapshot.TargetChapterRef;
         return new DiagnosisReport(
-            "通过",
-            "proceed",
+            "4.0",
+            new DiagnosisIdentity(
+                string.Concat("f_", Guid.NewGuid().ToString("N")[..16]),
+                "fiction.context.retrieve",
+                "context",
+                target,
+                DateTimeOffset.UtcNow,
+                "client",
+                DiagnosisOntology.NarrativeVersion
+            ),
+            new DiagnosisVerdict("pass", "proceed", "通过", 0.7),
             "未发现需要修改的问题。",
-            snapshot.SatisfactionScore,
-            [],
-            null,
+            new DiagnosisScore(
+                snapshot.SatisfactionScore,
+                "chapter-context-readiness",
+                "provisional"
+            ),
+            Array.Empty<DiagnosisFinding>(),
+            Array.Empty<string>(),
             null,
             snapshot,
-            null
+            DiagnosisOntology.Empty,
+            new DiagnosisExtensions()
         );
     }
 

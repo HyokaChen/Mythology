@@ -24,8 +24,23 @@ public sealed class DiagnosisSchedulerTests
     private static readonly string PassJson =
         """{"capability":"fiction.scene.plan","status":"pass","features":{"overall-score":0.88}}""";
 
-    private static readonly string ContextJson =
-        """{"verdict":"通过","action":"proceed","summary":"未发现需要修改的问题。","score":88,"findings":[],"decision-question":null,"decision-options":null,"snapshot":{"target-chapter-ref":"ch_x","chapter-count":12,"previous-chapter-count":3,"paragraph-count":40,"narrative-entropy":1.4,"satisfaction-score":80,"trends":null,"absent-characters":null,"material-hint":null},"strengths":null}""";
+    private static readonly string ContextJson = CloudDiagnosisTestReports.Report(
+        action: "proceed",
+        label: "通过",
+        summary: "未发现需要修改的问题。",
+        score: 88,
+        snapshot: new AgentContextSnapshot
+        {
+            TargetChapterRef = "ch_x",
+            ChapterCount = 12,
+            PreviousChapterCount = 3,
+            ParagraphCount = 40,
+            NarrativeEntropy = 1.4,
+            SatisfactionScore = 80,
+        },
+        capability: "fiction.context.retrieve",
+        scope: "context"
+    );
 
     private static Novel NewNovel() =>
         new()
@@ -967,14 +982,37 @@ public sealed class DiagnosisSchedulerTests
                 "全章",
                 "主角行为不可理喻。",
                 null,
+                null,
+                "content.agency",
+                0.9,
+                1,
+                "chapter",
+                true,
+                false,
+                "high",
+                new DiagnosisProvenance(
+                    "analyzer",
+                    FormulaId: "D-CHAR-AGENCY",
+                    FormulaVersion: "v1",
+                    Evidence: ["content.agency"]
+                ),
                 null
             );
             return Task.FromResult(
                 new DiagnosisReport(
-                    "需要修改",
-                    "revise",
+                    "4.0",
+                    new DiagnosisIdentity(
+                        "f_1111111111111111",
+                        "fiction.context.retrieve",
+                        "context",
+                        "ch_8",
+                        new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
+                        "test-engine",
+                        DiagnosisOntology.NarrativeVersion
+                    ),
+                    new DiagnosisVerdict("revise", "revise", "需要修改", 0.8),
                     "主角行为不可理喻。",
-                    score * 100,
+                    new DiagnosisScore(score * 100, "context-readiness", "provisional"),
                     [
                         finding,
                         finding with
@@ -982,12 +1020,20 @@ public sealed class DiagnosisSchedulerTests
                             Id = "f_2222222222222222",
                             Category = "节奏",
                             Problem = "节奏混乱。",
+                            Dimension = "pacing",
+                            Provenance = new DiagnosisProvenance(
+                                "analyzer",
+                                FormulaId: "D-PACING-01",
+                                FormulaVersion: "v1",
+                                Evidence: ["pacing"]
+                            ),
                         },
                     ],
+                    [],
                     null,
                     null,
-                    null,
-                    null
+                    DiagnosisOntology.Empty,
+                    new DiagnosisExtensions()
                 )
             );
         }
@@ -998,11 +1044,169 @@ public sealed class DiagnosisSchedulerTests
         ) => Task.CompletedTask;
     }
 
-    private static readonly string LowScoreContextJson =
-        """{"verdict":"需要修改","action":"revise","summary":"主角行为不可理喻。","score":30,"findings":[{"id":"f_1111111111111111","category":"角色","severity":"high","severity-label":"严重","action":"fix-now","action-label":"直接修改","location":"全章","problem":"主角行为不可理喻。","evidence":null,"suggestion":null},{"id":"f_2222222222222222","category":"节奏","severity":"high","severity-label":"严重","action":"fix-now","action-label":"直接修改","location":"全章","problem":"节奏混乱。","evidence":null,"suggestion":null}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string LowScoreContextJson = """
+        {
+          "schema-version": "4.0",
+          "identity": {
+            "report-id": "f_1111111111111111",
+            "capability": "fiction.context.retrieve",
+            "scope": "context",
+            "as-of": "ch_8",
+            "generated-at": "2026-06-01T00:00:00+00:00",
+            "engine-version": "test-engine",
+            "ontology-version": "narrative-ontology/1.0"
+          },
+          "verdict": {
+            "status": "revise",
+            "action": "revise",
+            "label": "需要修改",
+            "confidence": 0.8
+          },
+          "summary": "主角行为不可理喻。",
+          "score": {
+            "value": 30,
+            "label": "context-readiness",
+            "status": "provisional",
+            "scale": "0-100"
+          },
+          "findings": [
+            {
+              "id": "f_1111111111111111",
+              "category": "角色",
+              "severity": "high",
+              "severity-label": "严重",
+              "action": "fix-now",
+              "action-label": "直接修改",
+              "location": "全章",
+              "problem": "主角行为不可理喻。",
+              "evidence": null,
+              "suggestion": null,
+              "dimension": "content.agency",
+              "confidence": 0.9,
+              "priority": 1,
+              "fix-scope": "chapter",
+              "auto-fixable": true,
+              "requires-author": false,
+              "expected-impact": "high",
+              "provenance": {
+                "source": "analyzer",
+                "formula-id": "D-CHAR-AGENCY",
+                "formula-version": "v1",
+                "evidence": ["content.agency"]
+              },
+              "evidence-detail": null
+            },
+            {
+              "id": "f_2222222222222222",
+              "category": "节奏",
+              "severity": "high",
+              "severity-label": "严重",
+              "action": "fix-now",
+              "action-label": "直接修改",
+              "location": "全章",
+              "problem": "节奏混乱。",
+              "evidence": null,
+              "suggestion": null,
+              "dimension": "pacing",
+              "confidence": 0.8,
+              "priority": 1,
+              "fix-scope": "chapter",
+              "auto-fixable": false,
+              "requires-author": false,
+              "expected-impact": "high",
+              "provenance": {
+                "source": "analyzer",
+                "formula-id": "D-PACING-01",
+                "formula-version": "v1",
+                "evidence": ["pacing"]
+              },
+              "evidence-detail": null
+            }
+          ],
+          "strengths": [],
+          "decision": null,
+          "snapshot": null,
+          "ontology": {
+            "version": "narrative-ontology/1.0",
+            "objects": [],
+            "relations": [],
+            "actions": [],
+            "decisions": [],
+            "computations": [],
+            "rules": []
+          },
+          "extensions": {}
+        }
+        """;
 
-    private static readonly string DeepStubJson =
-        """{"verdict":"需要修改","action":"revise","summary":"中段节奏偏慢。","score":72,"findings":[{"id":"f_3333333333333333","category":"节奏","severity":"medium","severity-label":"中等","action":"suggest","action-label":"建议修改","location":"全章","problem":"中段节奏偏慢。","evidence":null,"suggestion":null}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+    private static readonly string DeepStubJson = """
+        {
+          "schema-version": "4.0",
+          "identity": {
+            "report-id": "f_3333333333333333",
+            "capability": "fiction.story.check",
+            "scope": "story",
+            "as-of": "ch_8",
+            "generated-at": "2026-06-01T00:00:00+00:00",
+            "engine-version": "test-engine",
+            "ontology-version": "narrative-ontology/1.0"
+          },
+          "verdict": {
+            "status": "revise",
+            "action": "revise",
+            "label": "需要修改",
+            "confidence": 0.7
+          },
+          "summary": "中段节奏偏慢。",
+          "score": {
+            "value": 72,
+            "label": "story-quality",
+            "status": "provisional",
+            "scale": "0-100"
+          },
+          "findings": [
+            {
+              "id": "f_3333333333333333",
+              "category": "节奏",
+              "severity": "medium",
+              "severity-label": "中等",
+              "action": "suggest",
+              "action-label": "建议修改",
+              "location": "全章",
+              "problem": "中段节奏偏慢。",
+              "evidence": null,
+              "suggestion": null,
+              "dimension": "pacing",
+              "confidence": 0.7,
+              "priority": 2,
+              "fix-scope": "chapter",
+              "auto-fixable": false,
+              "requires-author": false,
+              "expected-impact": "medium",
+              "provenance": {
+                "source": "analyzer",
+                "formula-id": "D-PACING-01",
+                "formula-version": "v1",
+                "evidence": ["pacing"]
+              },
+              "evidence-detail": null
+            }
+          ],
+          "strengths": [],
+          "decision": null,
+          "snapshot": null,
+          "ontology": {
+            "version": "narrative-ontology/1.0",
+            "objects": [],
+            "relations": [],
+            "actions": [],
+            "decisions": [],
+            "computations": [],
+            "rules": []
+          },
+          "extensions": {}
+        }
+        """;
 
     /// <summary>
     /// 深度档 story.check 成功但 network.characterPageRank 缺失（单章数据可为 null，
@@ -1295,7 +1499,7 @@ public sealed class DiagnosisSchedulerTests
 
         Assert.NotNull(round);
         Assert.NotNull(round.ContextRetrieve);
-        Assert.Equal(60, round.ContextRetrieve.Score);
+        Assert.Equal(60, round.ContextRetrieve.Score?.Value ?? 0);
     }
 
     /// <summary>携带 signals + dimensionScores 的快照 stub（§6.1 契约）。</summary>
@@ -1416,19 +1620,43 @@ public sealed class DiagnosisSchedulerTests
                 "全章",
                 "节奏混乱。",
                 null,
+                null,
+                "pacing",
+                0.8,
+                1,
+                "chapter",
+                true,
+                false,
+                "high",
+                new DiagnosisProvenance(
+                    "analyzer",
+                    FormulaId: "D-PACING-01",
+                    FormulaVersion: "v1",
+                    Evidence: ["pacing"]
+                ),
                 null
             );
             return Task.FromResult(
                 new DiagnosisReport(
-                    "需要修改",
-                    "revise",
+                    "4.0",
+                    new DiagnosisIdentity(
+                        "f_aaaaaaaaaaaaaaaa",
+                        "fiction.context.retrieve",
+                        "context",
+                        "ch_8",
+                        new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
+                        "test-engine",
+                        DiagnosisOntology.NarrativeVersion
+                    ),
+                    new DiagnosisVerdict("revise", "revise", "需要修改", 0.8),
                     "节奏混乱。",
-                    30,
+                    new DiagnosisScore(30, "context-readiness", "provisional"),
                     [finding],
+                    [],
                     null,
                     null,
-                    null,
-                    null
+                    DiagnosisOntology.Empty,
+                    new DiagnosisExtensions()
                 )
             );
         }
@@ -1519,7 +1747,12 @@ public sealed class LateNovelForceDeepTests
                     Capability = request.Capability,
                     Result = JsonSerializer.Deserialize<JsonElement>(
                         request.Capability == "fiction.story.check"
-                            ? """{"verdict":"需要修改","action":"revise","summary":"中段节奏偏慢。","score":72,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}"""
+                            ? CloudDiagnosisTestReports.Report(
+                                action: "revise",
+                                label: "需要修改",
+                                summary: "中段节奏偏慢。",
+                                score: 72
+                            )
                             : """{"features":{"overall-score":0.88}}"""
                     ),
                 }

@@ -139,8 +139,7 @@ public sealed class EntityTimelineView
         foreach (
             var manual in committed
                 .Where(c =>
-                    string.IsNullOrEmpty(c.ChapterId)
-                    && string.IsNullOrEmpty(c.EffectiveChapterId)
+                    string.IsNullOrEmpty(c.ChapterId) && string.IsNullOrEmpty(c.EffectiveChapterId)
                 )
                 .GroupBy(c => c.Aspect)
                 .Select(g => g.OrderByDescending(c => c.CommittedAt ?? c.CreatedAt).First())

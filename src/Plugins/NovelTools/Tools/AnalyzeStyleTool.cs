@@ -54,10 +54,7 @@ public sealed class AnalyzeStyleTool(INovelStore store, IFictionHarnessClient? c
     private static StyleAnalysisDetails MapCloudResult(JsonElement element)
     {
         var dim = GetDimension(element, "style");
-        return new StyleAnalysisDetails
-        {
-            AvgSentenceLength = 0,
-        };
+        return new StyleAnalysisDetails { AvgSentenceLength = 0 };
     }
 
     private static string BuildReportText(StyleAnalysisDetails d)

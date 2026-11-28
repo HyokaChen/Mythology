@@ -50,10 +50,9 @@ public sealed class TacticLedgerTests : IDisposable
         string genre = Genre,
         string prescription = "建议引入对抗或两难",
         string boundary = "来源：基础档 context.retrieve signals"
-    ) =>
-        $$"""
-            {"kind":"learn","ts":10,"tactic":"{{tacticId}}","trigger":"{{trigger}}","genre":"{{genre}}","prescription":"{{prescription}}","boundary":"{{boundary}}"}
-            """;
+    ) => $$"""
+        {"kind":"learn","ts":10,"tactic":"{{tacticId}}","trigger":"{{trigger}}","genre":"{{genre}}","prescription":"{{prescription}}","boundary":"{{boundary}}"}
+        """;
 
     private static string Inject(
         string tacticId,
@@ -61,10 +60,9 @@ public sealed class TacticLedgerTests : IDisposable
         long ts,
         int chapter,
         string novel = Novel
-    ) =>
-        $$"""
-            {"kind":"inject","ts":{{ts}},"novel":"{{novel}}","chapter":{{chapter}},"tactic":"{{tacticId}}","trigger":"{{trigger}}"}
-            """;
+    ) => $$"""
+        {"kind":"inject","ts":{{ts}},"novel":"{{novel}}","chapter":{{chapter}},"tactic":"{{tacticId}}","trigger":"{{trigger}}"}
+        """;
 
     private static string Verdict(
         string tacticId,
@@ -72,10 +70,9 @@ public sealed class TacticLedgerTests : IDisposable
         int chapter,
         string outcome,
         string novel = Novel
-    ) =>
-        $$"""
-            {"kind":"verdict","ts":{{ts}},"novel":"{{novel}}","chapter":{{chapter}},"tactic":"{{tacticId}}","outcome":"{{outcome}}"}
-            """;
+    ) => $$"""
+        {"kind":"verdict","ts":{{ts}},"novel":"{{novel}}","chapter":{{chapter}},"tactic":"{{tacticId}}","outcome":"{{outcome}}"}
+        """;
 
     [Fact]
     public void Fold_ComputesWinRateAndUses_AndStaysActive()

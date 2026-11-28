@@ -381,7 +381,7 @@ public sealed class DiagnosisScheduler(
         var upgradeBecauseOfLowScore = false;
         if (
             contextRetrieve is not null
-            && (contextRetrieve.Score ?? 0) < options.UpgradeScoreThreshold
+            && (contextRetrieve.Score?.Value ?? 0) < options.UpgradeScoreThreshold
             && contextRetrieve.Findings.Count(f => f.Severity is "high" or "medium") >= 2
             && !_deepDeniedSticky
             && !_deepCheckedChapters.Contains(input.ChapterId)
@@ -436,7 +436,7 @@ public sealed class DiagnosisScheduler(
             decision.DeepCheck
             || decision.LateNovelForceDeep
             || upgradeBecauseOfLowScore
-            || scenePlan?.Action == "revise";
+            || scenePlan?.Verdict.Action == "revise";
         if (
             shouldDeepCheck
             && !_deepDeniedSticky
@@ -531,7 +531,7 @@ public sealed class DiagnosisScheduler(
                 );
         }
 
-        var score = contextRetrieve?.Score ?? scenePlan?.Score ?? 0;
+        var score = contextRetrieve?.Score?.Value ?? scenePlan?.Score?.Value ?? 0;
         return new CloudRound(
             scenePlan,
             contextRetrieve,
@@ -828,14 +828,7 @@ public sealed class DiagnosisScheduler(
                 element.GetRawText(),
                 ClientJsonDefaults.Cloud
             );
-            if (
-                report is null
-                || string.IsNullOrWhiteSpace(report.Verdict)
-                || string.IsNullOrWhiteSpace(report.Action)
-                || string.IsNullOrWhiteSpace(report.Summary)
-            )
-                return null;
-            return report with { Findings = report.Findings ?? [] };
+            return report?.Normalize();
         }
         catch (JsonException)
         {

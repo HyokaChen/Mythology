@@ -61,8 +61,8 @@ public sealed class CheckWorldRulesTool(INovelStore store, Agent? agent = null)
                 return Error("没有可检查的章节");
 
             var projection = await MaterialProjectionCache.GetAsync(store, novelId, ct);
-            var rules = projection.WorldRules
-                .Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
+            var rules = projection
+                .WorldRules.Where(r => r.EntryKind == WorldRuleEntryKind.Rule)
                 .ToList();
             if (rules.Count == 0)
             {

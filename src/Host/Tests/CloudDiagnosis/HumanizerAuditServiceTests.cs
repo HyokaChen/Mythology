@@ -12,13 +12,29 @@ public sealed class HumanizerAuditServiceTests
     private const string NovelId = "novel_humanizer";
     private const string ChapterId = "ch_1";
 
-    private const string ReportJson = """
-        {"verdict":"需要修改","action":"revise","summary":"发现文字问题。","score":70,
-         "findings":[{"id":"f_0123456789abcdef","category":"文字","severity":"high","severity-label":"严重",
-           "action":"fix-now","action-label":"直接修改","location":"第 1 章 · 第 2 段",
-           "problem":"否定式对举。","evidence":"不是技术，而是认知。","suggestion":"直接陈述。"}],
-         "decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}
-        """;
+    private static readonly string ReportJson = CloudDiagnosisTestReports.Report(
+        action: "revise",
+        label: "需要修改",
+        summary: "发现文字问题。",
+        score: 70,
+        findings:
+        [
+            CloudDiagnosisTestReports.Finding(
+                "f_0123456789abcdef",
+                "文字",
+                "high",
+                "严重",
+                "fix-now",
+                "直接修改",
+                "第 1 章 · 第 2 段",
+                "否定式对举。",
+                evidence: "不是技术，而是认知。",
+                suggestion: "直接陈述。",
+                dimension: "text",
+                formulaId: "D-TEXT-01"
+            ),
+        ]
+    );
 
     private static DiagnosisInput Input(string content) =>
         new()

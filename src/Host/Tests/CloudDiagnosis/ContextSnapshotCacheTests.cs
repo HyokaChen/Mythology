@@ -622,7 +622,12 @@ public sealed class SnapshotL2_4IntegrationTests
                 {
                     Capability = request.Capability,
                     Result = JsonSerializer.Deserialize<JsonElement>(
-                        """{"verdict":"通过","action":"proceed","summary":"本章可按计划推进。","score":85,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}"""
+                        CloudDiagnosisTestReports.Report(
+                            action: "proceed",
+                            label: "通过",
+                            summary: "本章可按计划推进。",
+                            score: 85
+                        )
                     ),
                 }
             );
@@ -664,7 +669,12 @@ public sealed class SnapshotL2_4IntegrationTests
                 {
                     Capability = request.Capability,
                     Result = JsonSerializer.Deserialize<JsonElement>(
-                        """{"verdict":"通过","action":"proceed","summary":"本章可按计划推进。","score":85,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}"""
+                        CloudDiagnosisTestReports.Report(
+                            action: "proceed",
+                            label: "通过",
+                            summary: "本章可按计划推进。",
+                            score: 85
+                        )
                     ),
                 }
             );

@@ -512,7 +512,6 @@ public sealed class EnhancementEngineCloudTests
                                         ["severity"] = Severity.High,
                                         ["description"] = "云端发现精确身高",
                                         ["paragraph-index"] = 0,
-                                        
                                     },
                                 },
                             },

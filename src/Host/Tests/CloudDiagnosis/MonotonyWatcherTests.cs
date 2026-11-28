@@ -446,8 +446,34 @@ public sealed class MonotonyHookIntegrationTests
         {
             var json =
                 request.Capability == "fiction.scene.plan"
-                    ? """{"verdict":"需要修改","action":"revise","summary":"冲突不足。","score":60,"findings":[{"id":"f_6666666666666666","category":"情节","severity":"medium","severity-label":"中等","action":"suggest","action-label":"建议修改","location":"全章","problem":"冲突不足。","evidence":null,"suggestion":"引入对抗或两难。"}],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}"""
-                    : """{"verdict":"通过","action":"proceed","summary":"未发现需要修改的问题。","score":60,"findings":[],"decision-question":null,"decision-options":null,"snapshot":null,"strengths":null}""";
+                    ? CloudDiagnosisTestReports.Report(
+                        action: "revise",
+                        label: "需要修改",
+                        summary: "冲突不足。",
+                        score: 60,
+                        findings:
+                        [
+                            CloudDiagnosisTestReports.Finding(
+                                "f_6666666666666666",
+                                "情节",
+                                "medium",
+                                "中等",
+                                "suggest",
+                                "建议修改",
+                                "全章",
+                                "冲突不足。",
+                                suggestion: "引入对抗或两难。",
+                                dimension: "plot",
+                                formulaId: "D-PLOT-01"
+                            ),
+                        ]
+                    )
+                    : CloudDiagnosisTestReports.Report(
+                        action: "proceed",
+                        label: "通过",
+                        summary: "未发现需要修改的问题。",
+                        score: 60
+                    );
             return Task.FromResult(
                 new HarnessResult
                 {

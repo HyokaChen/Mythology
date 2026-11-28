@@ -555,20 +555,19 @@ public sealed class BashTool : AgentTool<BashParams, BashDetails>
 
     public override string Name => "bash";
     public override string Label => "执行命令";
-    public override string Description =>
-        """
-            执行本地 shell 命令。仅在 read/write/edit 等专用工具无法满足需求时才使用。
+    public override string Description => """
+        执行本地 shell 命令。仅在 read/write/edit 等专用工具无法满足需求时才使用。
 
-            ⚠️ Windows 上实际执行 PowerShell 5.x（不是 bash！）：
-            - bash 语法不可用：ls -la / && / 单引号字符串 / grep 管道 / cd x && cmd
-            - 用 PowerShell 语法：Get-ChildItem（或 dir）列目录、; 分隔命令、双引号字符串
-            - 常见替代：列目录用 read 工具（支持目录路径）、读文件用 read、写文件用 write、编辑用 edit
+        ⚠️ Windows 上实际执行 PowerShell 5.x（不是 bash！）：
+        - bash 语法不可用：ls -la / && / 单引号字符串 / grep 管道 / cd x && cmd
+        - 用 PowerShell 语法：Get-ChildItem（或 dir）列目录、; 分隔命令、双引号字符串
+        - 常见替代：列目录用 read 工具（支持目录路径）、读文件用 read、写文件用 write、编辑用 edit
 
-            禁止用本工具复现其他工具已有能力（列目录、读文件、写文件、诊断等），
-            禁止用本工具调用 CLI 代替专用工具（如 npx mythology diagnose_writing）。
+        禁止用本工具复现其他工具已有能力（列目录、读文件、写文件、诊断等），
+        禁止用本工具调用 CLI 代替专用工具（如 npx mythology diagnose_writing）。
 
-            支持超时和输出截断。
-            """;
+        支持超时和输出截断。
+        """;
 
     public override ToolCategory Category => ToolCategory.BashTool;
     public override ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential; // 可能写任意文件：强制串行防并发写冲突

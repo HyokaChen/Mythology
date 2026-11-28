@@ -923,9 +923,7 @@ public sealed class ChapterLifecycleServiceTests : IAsyncDisposable
         };
         await _store.SaveChapter(chapter2);
 
-        using (
-            OntologyWriteContext.BeginUser("session-effective", chapter2.Id)
-        )
+        using (OntologyWriteContext.BeginUser("session-effective", chapter2.Id))
         {
             var character = await _store.GetCharacter("nov001", "char1");
             character!.Status = CharacterStatus.Deceased;

@@ -234,7 +234,7 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
         CancellationToken ct
     )
     {
-        if (report.OutlinePatches is not { Count: > 0 } patches)
+        if (report.Extensions.OutlinePatches is not { Count: > 0 } patches)
             return "";
         var changed = new List<string>();
         if (level == "volume")
@@ -287,7 +287,7 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
     {
         var builder = new StringBuilder();
         builder.AppendLine("## 大纲检查");
-        if (report.Score is { } score)
+        if (report.Score?.Value is { } score)
             builder.AppendLine($"**可写性**: {score:F1} / 100");
         builder.AppendLine(report.Summary);
         foreach (var finding in report.Findings.Take(8))

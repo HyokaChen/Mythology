@@ -170,10 +170,7 @@ public abstract class CloudAnalysisTool<TParams, TDetails>(
     /// <summary>
     /// 从公开维度结果中读取数值分数（默认 score）。
     /// </summary>
-    protected static double GetDimensionScore(
-        JsonElement dimension,
-        string property = "score"
-    )
+    protected static double GetDimensionScore(JsonElement dimension, string property = "score")
     {
         if (
             dimension.ValueKind == JsonValueKind.Object

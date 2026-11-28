@@ -56,10 +56,7 @@ public sealed class EvaluateReaderEngagementTool(
     private static ReaderEngagementDetails MapCloudResult(JsonElement element)
     {
         var dim = GetDimension(element, "engagement");
-        return new ReaderEngagementDetails
-        {
-            OverallEngagement = GetDimensionScore(dim),
-        };
+        return new ReaderEngagementDetails { OverallEngagement = GetDimensionScore(dim) };
     }
 
     private static string BuildReportText(ReaderEngagementDetails d)

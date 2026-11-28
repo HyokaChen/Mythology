@@ -1,6 +1,7 @@
 using CloudDiagnosis;
 using Core.Cloud;
 using Xunit;
+using ReportDecision = Core.Cloud.DiagnosisDecision;
 
 namespace Host.Tests.CloudDiagnosis;
 
@@ -25,7 +26,21 @@ public sealed class SignalBuilderTests
             "第 2 章 · 第 3 段",
             "主角在本章没有做出主动选择。",
             "他站在门口，看着两个人争吵。",
-            "让主角做一个会改变局面的选择。"
+            "让主角做一个会改变局面的选择。",
+            "content.agency",
+            0.8,
+            1,
+            "chapter",
+            true,
+            false,
+            "high",
+            new DiagnosisProvenance(
+                "analyzer",
+                FormulaId: "D-CHAR-AGENCY",
+                FormulaVersion: "v1",
+                Evidence: ["content.agency"]
+            ),
+            new ReviewEvidence("text-span", Detail: "他站在门口，看着两个人争吵。")
         );
 
     private static DiagnosisReport Report(
@@ -35,17 +50,36 @@ public sealed class SignalBuilderTests
         IReadOnlyList<string>? decisionOptions = null
     ) =>
         new(
-            action == "proceed" ? "通过"
-                : action == "ask-author" ? "需要作者决定"
-                : "需要修改",
-            action,
+            "4.0",
+            new DiagnosisIdentity(
+                "f_0123456789abcdef",
+                "fiction.scene.plan",
+                "planning",
+                "ch_2",
+                new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
+                "test-engine",
+                DiagnosisOntology.NarrativeVersion
+            ),
+            new DiagnosisVerdict(
+                action == "proceed" ? "pass"
+                    : action == "ask-author" ? "ask-author"
+                    : "revise",
+                action,
+                action == "proceed" ? "通过"
+                    : action == "ask-author" ? "需要作者决定"
+                    : "需要修改",
+                0.8
+            ),
             "主角连续两章没有主动决策。",
-            82,
+            new DiagnosisScore(82, "content-quality", "provisional"),
             findings ?? [Finding()],
-            decisionQuestion,
-            decisionOptions,
+            [],
+            decisionQuestion is null
+                ? null
+                : new ReportDecision(decisionQuestion, decisionOptions ?? []),
             null,
-            null
+            DiagnosisOntology.Empty,
+            new DiagnosisExtensions()
         );
 
     [Fact]
@@ -86,13 +120,15 @@ public sealed class SignalBuilderTests
     {
         var report = Report() with
         {
-            Digest = new ReviewDigest(
-                Score: 35.1,
-                ScoreLabel: "content-quality",
-                ScoreStatus: "provisional",
-                Action: "revise",
-                Weakest: [new ReviewDimension("tension", "张力", 15.6, "low")],
-                Constraints: ["只改正文；不要改大纲。"]
+            Extensions = new DiagnosisExtensions(
+                Digest: new ReviewDigest(
+                    Score: 35.1,
+                    ScoreLabel: "content-quality",
+                    ScoreStatus: "provisional",
+                    Action: "revise",
+                    Weakest: [new ReviewDimension("tension", "张力", 15.6, "low")],
+                    Constraints: ["只改正文；不要改大纲。"]
+                )
             ),
         };
 
@@ -108,22 +144,28 @@ public sealed class SignalBuilderTests
     {
         var report = Report() with
         {
-            Artifact = new ReviewArtifact("setting-entity-set"),
-            Proposals =
-            [
-                new ReviewProposal(
-                    "sp_001",
-                    "update",
-                    new ReviewArtifact("setting-entity", EntityType: "character", EntityId: "c1"),
-                    "角色已死亡，场景仍列为参与者。",
-                    [new ReviewFieldPatch("status", "set", "active", "deceased")],
-                    new ReviewEvidence("setup-graph", Detail: "character.status=deceased"),
-                    Confidence: 0.99,
-                    Risk: "high",
-                    RequiresAuthor: true,
-                    ApplyTool: "record_evolution"
-                ),
-            ],
+            Extensions = new DiagnosisExtensions(
+                Artifact: new ReviewArtifact("setting-entity-set"),
+                Proposals:
+                [
+                    new ReviewProposal(
+                        "sp_001",
+                        "update",
+                        new ReviewArtifact(
+                            "setting-entity",
+                            EntityType: "character",
+                            EntityId: "c1"
+                        ),
+                        "角色已死亡，场景仍列为参与者。",
+                        [new ReviewFieldPatch("status", "set", "active", "deceased")],
+                        new ReviewEvidence("setup-graph", Detail: "character.status=deceased"),
+                        Confidence: 0.99,
+                        Risk: "high",
+                        RequiresAuthor: true,
+                        ApplyTool: "record_evolution"
+                    ),
+                ]
+            ),
         };
 
         var text = SignalBuilder.Format(report, []);
@@ -211,15 +253,25 @@ public sealed class HumanDecisionBridgeTests
 {
     private static DiagnosisReport Decision =>
         new(
-            "需要作者决定",
-            "ask-author",
+            "4.0",
+            new DiagnosisIdentity(
+                "f_ffffffffffffffff",
+                "fiction.scene.plan",
+                "planning",
+                "ch_8",
+                new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero),
+                "test-engine",
+                DiagnosisOntology.NarrativeVersion
+            ),
+            new DiagnosisVerdict("ask-author", "ask-author", "需要作者决定", 0.6),
             "本章质量未达到自动推进要求。",
-            38,
+            new DiagnosisScore(38, "chapter-plan-readiness", "provisional"),
             [],
-            "要按建议继续，还是先修改本章？",
-            ["按建议继续", "先修改本章"],
+            [],
+            new ReportDecision("要按建议继续，还是先修改本章？", ["按建议继续", "先修改本章"]),
             null,
-            null
+            DiagnosisOntology.Empty,
+            new DiagnosisExtensions()
         );
 
     [Fact]

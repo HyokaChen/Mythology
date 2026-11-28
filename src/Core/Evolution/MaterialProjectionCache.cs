@@ -24,8 +24,14 @@ public static class MaterialProjectionCache
 {
     private sealed record Entry(long Stamp, MaterialProjection Projection);
 
-    private static readonly ConcurrentDictionary<(INovelStore Store, string NovelId), Entry> Entries = new();
-    private static readonly ConcurrentDictionary<(INovelStore Store, string NovelId), SemaphoreSlim> Gates = new();
+    private static readonly ConcurrentDictionary<
+        (INovelStore Store, string NovelId),
+        Entry
+    > Entries = new();
+    private static readonly ConcurrentDictionary<
+        (INovelStore Store, string NovelId),
+        SemaphoreSlim
+    > Gates = new();
 
     public static async Task<MaterialProjection> GetAsync(
         INovelStore store,

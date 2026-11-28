@@ -568,7 +568,7 @@ public sealed class HttpFictionHarnessContractTests
                     return Json("""{"invocation-id":"inv_1","status":"queued"}""");
                 }
                 return Json(
-                    """{"invocation-id":"inv_1","status":"completed","cloud-work-units":1,"result":{"verdict":"通过","action":"proceed","summary":"未发现需要修改的问题。","score":80,"findings":[],"decision-question":null,"decision-options":null,"snapshot":{"target-chapter-ref":"ch_1","chapter-count":1,"previous-chapter-count":0,"paragraph-count":1,"narrative-entropy":null,"satisfaction-score":null,"trends":null,"absent-characters":null,"material-hint":null},"strengths":null},"warnings":[]}"""
+                    """{"invocation-id":"inv_1","status":"completed","cloud-work-units":1,"result":{"schema-version":"4.0","identity":{"report-id":"f_0000000000000001","capability":"fiction.context.retrieve","scope":"context","as-of":"ch_1","generated-at":"2026-06-01T00:00:00+00:00","engine-version":"test-engine","ontology-version":"narrative-ontology/1.0"},"verdict":{"status":"pass","action":"proceed","label":"通过","confidence":0.7},"summary":"未发现需要修改的问题。","score":{"value":80,"label":"chapter-context-readiness","status":"provisional"},"findings":[],"strengths":[],"decision":null,"snapshot":{"target-chapter-ref":"ch_1","chapter-count":1,"previous-chapter-count":0,"paragraph-count":1,"narrative-entropy":null,"satisfaction-score":null,"trends":null,"absent-characters":null},"ontology":{"version":"narrative-ontology/1.0","objects":[],"states":[],"relations":[],"actions":[],"decisions":[],"computations":[],"rules":[]},"extensions":{}},"warnings":[]}"""
                 );
             },
             async client =>

@@ -948,9 +948,9 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                 }
             );
         }
-        AddProposals(report.Proposals);
+        AddProposals(report.Extensions.Proposals);
         CheckSummary =
-            $"大纲可写性 {report.Score?.ToString("0.#") ?? "-"} / 100 · {report.Verdict}";
+            $"大纲可写性 {report.Score?.Value?.ToString("0.#") ?? "-"} / 100 · {report.Verdict.Label}";
         OutlineMetrics = report.Summary;
         HasOutlineMetrics = !string.IsNullOrWhiteSpace(report.Summary);
         HasCheckResult = true;

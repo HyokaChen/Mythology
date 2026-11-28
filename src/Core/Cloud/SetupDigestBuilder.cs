@@ -225,10 +225,7 @@ public static class SetupDigestBuilder
             ? stateChanges
                 .Where(c =>
                     c.Lifecycle == ChangeLifecycle.Committed
-                    && (
-                        string.IsNullOrEmpty(c.ChapterId)
-                        || NormalizeRef(c.ChapterId) is not null
-                    )
+                    && (string.IsNullOrEmpty(c.ChapterId) || NormalizeRef(c.ChapterId) is not null)
                 )
                 .Select(c => new CloudEvolutionEventInput(
                     c.TargetId,

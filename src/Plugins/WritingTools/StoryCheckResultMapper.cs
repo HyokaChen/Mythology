@@ -47,7 +47,7 @@ internal static class StoryCheckResultMapper
             })
             .ToList();
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (report.Score is { } score)
+        if (report.Score?.Value is { } score)
             scores["综合"] = score;
         if (depth == DiagnosticDepth.Quick && issues.Count > 0)
             scores[DimensionKeys.Humanizer] = 0;
@@ -55,7 +55,7 @@ internal static class StoryCheckResultMapper
         return new DiagnosticReport
         {
             Depth = depth,
-            OverallScore = report.Score ?? 0,
+            OverallScore = report.Score?.Value ?? 0,
             DimensionScores = scores,
             Issues = issues,
             Strengths = report.Strengths?.ToList() ?? [],
@@ -132,7 +132,6 @@ internal static class StoryCheckResultMapper
                 }
             }
         }
-
 
         // humanizer 不计入历史 OverallScore（避免既有综合分漂移）；在算完综合分后
         // 单独挂到 DimensionScores/Issues，供 diagnose_writing(mode=deai) 与增强使用。
