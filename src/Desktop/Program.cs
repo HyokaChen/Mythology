@@ -484,7 +484,8 @@ public static class Program
                 questionStore,
                 usageReconciler,
                 tacticLedger,
-                humanizerAudit: humanizerAudit
+                humanizerAudit: humanizerAudit,
+                knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
             );
 
             if (retrievalKernel?.AgentMemory is { } memStore2)

@@ -1163,7 +1163,8 @@ public static class HostBootstrapper
                     questionStore,
                     usageReconciler,
                     tacticLedger,
-                    humanizerAudit: humanizerAudit
+                    humanizerAudit: humanizerAudit,
+                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
                 ),
                 new AgentMemoryHook(logger),
                 new AssociativeTriggerHook(
@@ -1195,7 +1196,8 @@ public static class HostBootstrapper
                     questionStore,
                     usageReconciler,
                     tacticLedger,
-                    humanizerAudit: humanizerAudit
+                    humanizerAudit: humanizerAudit,
+                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
                 ),
                 new AssociativeTriggerHook(
                     agent,
