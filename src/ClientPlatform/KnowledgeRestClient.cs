@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Core.Cloud;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClientPlatform;
 
@@ -21,6 +23,7 @@ namespace ClientPlatform;
 public sealed class KnowledgeRestClient
 {
     private readonly CloudRestTransport _transport;
+    private readonly ILogger _logger;
 
     public KnowledgeRestClient(
         string baseUrl,
@@ -31,6 +34,7 @@ public sealed class KnowledgeRestClient
     )
     {
         _transport = new CloudRestTransport(baseUrl, apiKeyProvider, http, invalidationBus, logger);
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <summary>素材分类清单（全部分类与子分类及文档数，零价）。</summary>
@@ -61,15 +65,40 @@ public sealed class KnowledgeRestClient
         GetAsync($"/v1/knowledge/documents/{documentId}", ct);
 
     /// <summary>混合检索（BM25 jieba + 向量余弦 RRF；mode=lexical 强制词法单分支）。</summary>
-    public Task<string> SearchAsync(object request, CancellationToken ct = default) =>
-        _transport.SendForStringAsync(
-            HttpMethod.Post,
-            "/v1/knowledge/search",
-            request,
-            ClientJsonDefaults.CamelCaseRequest,
-            ct,
-            completionOption: HttpCompletionOption.ResponseHeadersRead
-        );
+    public async Task<string> SearchAsync(object request, CancellationToken ct = default)
+    {
+        const string path = "/v1/knowledge/search";
+        var started = Stopwatch.GetTimestamp();
+        ClientPlatformLogs.KnowledgeSearchStarted(_logger, path);
+        try
+        {
+            var response = await _transport.SendForStringAsync(
+                HttpMethod.Post,
+                path,
+                request,
+                ClientJsonDefaults.CamelCaseRequest,
+                ct,
+                completionOption: HttpCompletionOption.ResponseHeadersRead
+            );
+            ClientPlatformLogs.KnowledgeSearchCompleted(
+                _logger,
+                path,
+                response.Length,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            return response;
+        }
+        catch (Exception ex)
+        {
+            ClientPlatformLogs.KnowledgeSearchFailed(
+                _logger,
+                path,
+                ex.GetType().Name,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            throw;
+        }
+    }
 
     /// <summary>按当前场景获取素材改写建议（卡片级；强类型请求/响应）。</summary>
     public async Task<KnowledgeHintResponse> HintAsync(
@@ -77,15 +106,46 @@ public sealed class KnowledgeRestClient
         CancellationToken ct = default
     )
     {
-        var response = await _transport.SendForJsonAsync<KnowledgeHintResponse>(
-            HttpMethod.Post,
-            "/v1/knowledge/hint",
-            request,
-            ClientJsonDefaults.CamelCaseRequest,
-            ClientJsonDefaults.Cloud,
-            ct
+        var started = Stopwatch.GetTimestamp();
+        ClientPlatformLogs.KnowledgeHintStarted(
+            _logger,
+            request.Limit,
+            request.MaxChars,
+            request.Genre,
+            !string.IsNullOrWhiteSpace(request.CurrentText),
+            request.Ontology?.Deltas.Count ?? 0
         );
-        return response ?? throw new JsonException("knowledge.hint 返回空响应。");
+        try
+        {
+            var response = await _transport.SendForJsonAsync<KnowledgeHintResponse>(
+                HttpMethod.Post,
+                "/v1/knowledge/hint",
+                request,
+                ClientJsonDefaults.CamelCaseRequest,
+                ClientJsonDefaults.Cloud,
+                ct
+            );
+            if (response is null)
+                throw new JsonException("knowledge.hint 返回空响应。");
+            ClientPlatformLogs.KnowledgeHintCompleted(
+                _logger,
+                response.Status,
+                response.Hints.Count,
+                response.PromptBlock.Length,
+                response.VectorUsed,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            return response;
+        }
+        catch (Exception ex)
+        {
+            ClientPlatformLogs.KnowledgeHintFailed(
+                _logger,
+                ex.GetType().Name,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            throw;
+        }
     }
 
     private Task<string> GetAsync(string path, CancellationToken ct) =>

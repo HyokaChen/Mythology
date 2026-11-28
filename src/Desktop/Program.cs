@@ -493,7 +493,8 @@ public static class Program
                 usageReconciler,
                 tacticLedger,
                 humanizerAudit: humanizerAudit,
-                knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
+                knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>(),
+                logger: loggerFactory.CreateLogger<WritingFlowHook>()
             );
 
             if (retrievalKernel?.AgentMemory is { } memStore2)

@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
 using System.Text.Json;
 using Core.Cloud;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClientPlatform;
 
@@ -83,7 +85,7 @@ public sealed class HttpFictionHarnessClient : IFictionHarnessClient
         _apiKeyProvider = apiKeyProvider;
         _clock = timeProvider ?? TimeProvider.System;
         _sseAttemptTimeout = sseAttemptTimeout ?? CloudTimings.SseAttemptTimeout;
-        _logger = logger; // §13.6 DI 单例注入；null（测试/未接线）时跳过吊销通知
+        _logger = logger ?? NullLogger.Instance; // §13.6 DI 单例注入；测试/未接线时使用空日志
     }
 
     public async Task<HarnessResult> ExecuteAsync(
@@ -106,6 +108,15 @@ public sealed class HttpFictionHarnessClient : IFictionHarnessClient
             );
         }
         var runId = await ResolveRunIdAsync(request, cancellationToken);
+        var started = Stopwatch.GetTimestamp();
+        ClientPlatformLogs.HarnessInvocationStarted(
+            _logger,
+            request.Capability,
+            request.Depth,
+            runId,
+            request.Chapters.Count,
+            request.Chapters.Sum(chapter => chapter.Content.Length)
+        );
         InvocationEnvelope invocation;
         try
         {
@@ -132,13 +143,22 @@ public sealed class HttpFictionHarnessClient : IFictionHarnessClient
         // 幂等命中时服务端返回旧调用真实所属的 run（agentRunId）；用它取结果，
         // 否则用新 run 去拉旧调用会因 run-id 不匹配而 404。
         var effectiveRunId = invocation.AgentRunId ?? runId;
-        return await WaitForResultAsync(
+        var result = await WaitForResultAsync(
             effectiveRunId,
             invocation.InvocationId,
             request.Capability,
             invocation.EstimatedUnits ?? 0, // 提交报价（202）：随结果一并回传给调用方对账
             cancellationToken
         );
+        ClientPlatformLogs.HarnessInvocationCompleted(
+            _logger,
+            request.Capability,
+            result.InvocationId,
+            result.CloudWorkUnits,
+            result.EstimatedUnits,
+            Stopwatch.GetElapsedTime(started).TotalMilliseconds
+        );
+        return result;
     }
 
     public async Task<AgentContextSnapshot> GetContextAsync(

@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ClientPlatform;
 using Core.Cloud;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CloudDiagnosis;
 
@@ -34,7 +36,7 @@ public sealed class HumanizerAuditService(
 {
     private readonly IFictionHarnessClient _client = client;
     private readonly CloudDiagnosisOptions _options = options;
-    private readonly ILogger? _logger = logger;
+    private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>chapterKey → 已成功审查次数（首检 + 复审）。</summary>
     private readonly Dictionary<string, int> _passCounts = new(StringComparer.Ordinal);
@@ -49,23 +51,25 @@ public sealed class HumanizerAuditService(
     public async Task<HumanizerAuditOutcome?> RunAsync(DiagnosisInput input, CancellationToken ct)
     {
         if (!_options.Enabled || !_options.HumanizerAutoPassEnabled)
-            return Skipped("disabled");
+            return Skipped(input, "disabled");
 
         var content = input.CurrentContent ?? "";
         if (content.Length < _options.HumanizerMinContentChars)
-            return Skipped("too-short");
+            return Skipped(input, "too-short");
 
         var key = $"{input.NovelId}#{input.ChapterId}";
         var hash = HashContent(content);
         if (_contentHashes.TryGetValue(key, out var previousHash) && previousHash == hash)
-            return Skipped("same-content");
+            return Skipped(input, "same-content");
 
         var maxPasses = Math.Max(1, _options.HumanizerMaxPassesPerChapter);
         var completed = _passCounts.GetValueOrDefault(key);
         if (completed >= maxPasses)
-            return Skipped("max-passes");
+            return Skipped(input, "max-passes");
 
         var passNumber = completed + 1;
+        var started = Stopwatch.GetTimestamp();
+        CloudDiagnosisLogs.HumanizerStarted(_logger, input.NovelId, input.ChapterId, passNumber);
         var request = new HarnessRequest
         {
             NovelId = input.NovelId,
@@ -108,11 +112,21 @@ public sealed class HumanizerAuditService(
 
             _passCounts[key] = passNumber;
             _contentHashes[key] = hash;
+            CloudDiagnosisLogs.HumanizerCompleted(
+                _logger,
+                input.NovelId,
+                input.ChapterId,
+                passNumber,
+                report.Findings.Count,
+                report.Verdict.Action,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
             return new HumanizerAuditOutcome(report, passNumber);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // 本地超时：不消费次数，下一轮可重试；本次按不可用降级。
+            CloudDiagnosisLogs.HumanizerFailed(_logger, input.NovelId, input.ChapterId, "timeout");
             return null;
         }
         catch (OperationCanceledException)
@@ -121,18 +135,27 @@ public sealed class HumanizerAuditService(
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(
-                ex,
-                "自动去AI味审查失败：{NovelId}/{ChapterId}",
+            CloudDiagnosisLogs.HumanizerFailed(
+                _logger,
                 input.NovelId,
-                input.ChapterId
+                input.ChapterId,
+                ex.GetType().Name
             );
             return null;
         }
     }
 
-    private static HumanizerAuditOutcome Skipped(string reason) =>
-        new(null, 0, CloudAvailable: true, Skipped: true, SkipReason: reason);
+    private HumanizerAuditOutcome Skipped(DiagnosisInput input, string reason)
+    {
+        CloudDiagnosisLogs.HumanizerSkipped(_logger, input.NovelId, input.ChapterId, reason);
+        return new HumanizerAuditOutcome(
+            null,
+            0,
+            CloudAvailable: true,
+            Skipped: true,
+            SkipReason: reason
+        );
+    }
 
     private static DiagnosisReport? ParseReport(JsonElement root)
     {

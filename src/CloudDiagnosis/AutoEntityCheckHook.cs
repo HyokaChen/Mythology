@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using Core.Agent;
 using Core.Cloud;
@@ -7,6 +8,7 @@ using Core.Shared;
 using Core.Tools;
 using LlmTornado.Code;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace CloudDiagnosis;
@@ -26,6 +28,8 @@ public sealed class AutoEntityCheckHook(
 ) : IToolHook
 {
     private const string Prefix = "[自动检查]";
+
+    private readonly ILogger _logger = logger ?? NullLogger<AutoEntityCheckHook>.Instance;
 
     private static readonly HashSet<string> SetupMutationTools = new(StringComparer.Ordinal)
     {
@@ -116,7 +120,7 @@ public sealed class AutoEntityCheckHook(
         }
         catch (Exception ex)
         {
-            logger?.LogDebug(ex, "自动检查前置解析失败：{ToolName}", context.ToolName);
+            CloudDiagnosisLogs.AutoCheckFailed(_logger, context.ToolName, ex.GetType().Name);
         }
 
         return ToolCallBeforeResult.Allow;
@@ -149,6 +153,8 @@ public sealed class AutoEntityCheckHook(
             if (novel is null || !novel.AutoDiagnose)
                 return;
 
+            CloudDiagnosisLogs.AutoCheckTriggered(_logger, context.ToolName, novelId);
+
             if (context.ToolName == "edit_entities")
             {
                 var entityTypes = ReadEditEntityTypes(args);
@@ -174,7 +180,7 @@ public sealed class AutoEntityCheckHook(
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "自动检查失败：{ToolName}", context.ToolName);
+            CloudDiagnosisLogs.AutoCheckFailed(_logger, context.ToolName, ex.GetType().Name);
         }
     }
 
@@ -211,7 +217,18 @@ public sealed class AutoEntityCheckHook(
             target = await PreferNewChapterTargetAsync(context.ToolCallId, target, novelId, ct);
 
         if (target is null)
+        {
+            CloudDiagnosisLogs.AutoCheckSkipped(_logger, context.ToolName, "target-not-resolved");
             return;
+        }
+
+        CloudDiagnosisLogs.AutoCheckTarget(
+            _logger,
+            context.ToolName,
+            target.Level,
+            target.VolumeId,
+            target.ChapterId
+        );
 
         var payload = new Dictionary<string, object?>
         {
@@ -421,17 +438,18 @@ public sealed class AutoEntityCheckHook(
         var tool = tools.TryGet(toolName);
         if (tool is null)
         {
-            logger?.LogDebug("自动检查跳过：工具 {ToolName} 未注册", toolName);
+            CloudDiagnosisLogs.AutoCheckSkipped(_logger, toolName, "tool-not-registered");
             return;
         }
 
+        var started = Stopwatch.GetTimestamp();
         try
         {
             var args = JsonSerializer.SerializeToElement(payload, JsonSchemaHelper.JsonOptions);
             var result = await tool.ExecuteAsync($"auto-{toolName}-{Guid.NewGuid():N}", args, ct);
             if (result.IsError)
             {
-                logger?.LogWarning("自动检查失败：{ToolName} 返回错误", toolName);
+                CloudDiagnosisLogs.AutoCheckFailed(_logger, toolName, "tool-returned-error");
                 return;
             }
 
@@ -440,10 +458,19 @@ public sealed class AutoEntityCheckHook(
                 result.Content.OfType<TextContent>().Select(content => content.Text)
             );
             if (string.IsNullOrWhiteSpace(text))
+            {
+                CloudDiagnosisLogs.AutoCheckSkipped(_logger, toolName, "empty-result");
                 return;
+            }
 
             agent.InjectQueue.Enqueue(
                 new LlmChatMessage(ChatMessageRoles.User, $"{Prefix} {toolName}\n{text}")
+            );
+            CloudDiagnosisLogs.AutoCheckCompleted(
+                _logger,
+                toolName,
+                text.Length,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
             );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -452,7 +479,7 @@ public sealed class AutoEntityCheckHook(
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "自动检查失败：{ToolName}", toolName);
+            CloudDiagnosisLogs.AutoCheckFailed(_logger, toolName, ex.GetType().Name);
         }
     }
 

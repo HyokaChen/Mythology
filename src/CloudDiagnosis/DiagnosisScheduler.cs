@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Text.Json;
 using ClientPlatform;
 using Core.Cloud;
 using Core.Data;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CloudDiagnosis;
 
@@ -102,6 +104,8 @@ public sealed class DiagnosisScheduler(
 {
     /// <summary>L1-2 AI 味阈值（对齐 WritingProfile.BuildSignalMessage 现行 1.0/千字语义）。</summary>
     private const double AiBuzzwordThreshold = 1.0;
+
+    private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>
     /// story.check 的 Context.PreviousChapters 窗口（5.2）：target 之前最近 N 章，升序。
@@ -211,18 +215,38 @@ public sealed class DiagnosisScheduler(
     public DiagnosisDecision Decide(DiagnosisInput input)
     {
         if (!options.Enabled)
+        {
+            CloudDiagnosisLogs.Decision(
+                _logger,
+                input.NovelId,
+                input.ChapterId,
+                false,
+                false,
+                "总开关关闭"
+            );
             return new DiagnosisDecision(false, false, "总开关关闭", "");
+        }
 
         // U-7 扩展（层 1 采样门槛）：空/实质性内容过少（标点、空白为主）时，引擎四个 quick 维度
         // 全部走「无信号 → 先验基准分」路径，几何均值恒 ≈0.61——分数与内容无关，本地直接跳过。
         var substantiveChars = CountSubstantiveChars(input.CurrentContent);
         if (substantiveChars < options.MinTargetContentChars)
+        {
+            CloudDiagnosisLogs.Decision(
+                _logger,
+                input.NovelId,
+                input.ChapterId,
+                false,
+                false,
+                "实质性内容不足"
+            );
             return new DiagnosisDecision(
                 false,
                 false,
                 "本轮跳过：当前章实质性内容不足，未执行云端检查。",
                 ""
             );
+        }
 
         var hits = new List<string>();
         var deep = false;
@@ -287,12 +311,22 @@ public sealed class DiagnosisScheduler(
             hits.RemoveAll(h => h.StartsWith("L1-", StringComparison.Ordinal));
 
         if (hits.Count == 0)
+        {
+            CloudDiagnosisLogs.Decision(
+                _logger,
+                input.NovelId,
+                input.ChapterId,
+                false,
+                false,
+                "L1/L2 未命中"
+            );
             return new DiagnosisDecision(
                 false,
                 false,
                 "本轮跳过：最近已检查过，或深度检查额度不足。",
                 ""
             );
+        }
 
         // 深度档还需预算与幂等放行
         var deepAllowed =
@@ -314,6 +348,14 @@ public sealed class DiagnosisScheduler(
         if (deep && !deepAllowed)
             summary += "（深度档不可用：预算耗尽或已检查）";
 
+        CloudDiagnosisLogs.Decision(
+            _logger,
+            input.NovelId,
+            input.ChapterId,
+            true,
+            deepAllowed,
+            summary
+        );
         return new DiagnosisDecision(true, deepAllowed, null, summary, lateNovelForceDeep);
     }
 
@@ -350,10 +392,20 @@ public sealed class DiagnosisScheduler(
         }
         else
         {
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 using var cts = Linked(ct);
                 var request = BuildRequest("fiction.context.retrieve", input, orderedChapters);
+                CloudDiagnosisLogs.CheckStarted(
+                    _logger,
+                    "fiction.context.retrieve",
+                    input.NovelId,
+                    input.ChapterId,
+                    request.Depth,
+                    request.Chapters.Count,
+                    request.Chapters.Sum(chapter => chapter.Content.Length)
+                );
                 var report = await client.GetContextReportAsync(
                     request,
                     BuildIdempotencyKey("ctx", input, request),
@@ -362,16 +414,40 @@ public sealed class DiagnosisScheduler(
                 baseSnapshot = report.Snapshot;
                 contextRetrieve = report;
                 anySuccess |= contextRetrieve is not null;
+                CloudDiagnosisLogs.CheckCompleted(
+                    _logger,
+                    "fiction.context.retrieve",
+                    input.NovelId,
+                    input.ChapterId,
+                    report.Score?.Value,
+                    report.Findings.Count,
+                    report.Verdict.Action,
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 LastDegradeCode = "timeout";
-                LogDegraded("context.retrieve 超时");
+                CloudDiagnosisLogs.CheckFailed(
+                    _logger,
+                    "fiction.context.retrieve",
+                    input.NovelId,
+                    input.ChapterId,
+                    "timeout",
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 RecordDegrade(ex);
-                LogDegraded($"context.retrieve: {ex.Message}");
+                CloudDiagnosisLogs.CheckFailed(
+                    _logger,
+                    "fiction.context.retrieve",
+                    input.NovelId,
+                    input.ChapterId,
+                    LastDegradeCode ?? "unavailable",
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
         }
 
@@ -407,10 +483,20 @@ public sealed class DiagnosisScheduler(
         }
         else
         {
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 using var cts = Linked(ct);
                 var request = BuildRequest("fiction.scene.plan", input, orderedChapters);
+                CloudDiagnosisLogs.CheckStarted(
+                    _logger,
+                    "fiction.scene.plan",
+                    input.NovelId,
+                    input.ChapterId,
+                    request.Depth,
+                    request.Chapters.Count,
+                    request.Chapters.Sum(chapter => chapter.Content.Length)
+                );
                 var result = await client.ExecuteAsync(
                     request,
                     BuildIdempotencyKey("plan", input, request),
@@ -418,16 +504,40 @@ public sealed class DiagnosisScheduler(
                 );
                 scenePlan = ParseReport(result);
                 anySuccess |= scenePlan is not null;
+                CloudDiagnosisLogs.CheckCompleted(
+                    _logger,
+                    "fiction.scene.plan",
+                    input.NovelId,
+                    input.ChapterId,
+                    scenePlan?.Score?.Value,
+                    scenePlan?.Findings.Count ?? 0,
+                    scenePlan?.Verdict.Action ?? "invalid_report",
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 LastDegradeCode = "timeout";
-                LogDegraded("scene.plan 超时");
+                CloudDiagnosisLogs.CheckFailed(
+                    _logger,
+                    "fiction.scene.plan",
+                    input.NovelId,
+                    input.ChapterId,
+                    "timeout",
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 RecordDegrade(ex);
-                LogDegraded($"scene.plan: {ex.Message}");
+                CloudDiagnosisLogs.CheckFailed(
+                    _logger,
+                    "fiction.scene.plan",
+                    input.NovelId,
+                    input.ChapterId,
+                    LastDegradeCode ?? "unavailable",
+                    Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                );
             }
         }
 
@@ -463,10 +573,20 @@ public sealed class DiagnosisScheduler(
             {
                 if (forceOverrun || _deepUsed >= options.DeepBudgetPerSession)
                     _budgetOverrun = true;
+                var started = Stopwatch.GetTimestamp();
                 try
                 {
                     using var cts = Linked(ct);
                     var request = BuildRequest("fiction.story.check", input, orderedChapters);
+                    CloudDiagnosisLogs.CheckStarted(
+                        _logger,
+                        "fiction.story.check",
+                        input.NovelId,
+                        input.ChapterId,
+                        request.Depth,
+                        request.Chapters.Count,
+                        request.Chapters.Sum(chapter => chapter.Content.Length)
+                    );
                     var result = await client.ExecuteAsync(
                         request,
                         BuildIdempotencyKey("check", input, request),
@@ -479,6 +599,16 @@ public sealed class DiagnosisScheduler(
                     novelBudgetStore?.TryConsume(input.NovelId, options.DeepBudgetPerNovel);
                     // §3.6：深度档解析成功即算云端路径成功（无 network 数据时不得丢弃深度结果）
                     anySuccess |= storyCheck is not null;
+                    CloudDiagnosisLogs.CheckCompleted(
+                        _logger,
+                        "fiction.story.check",
+                        input.NovelId,
+                        input.ChapterId,
+                        storyCheck?.Score?.Value,
+                        storyCheck?.Findings.Count ?? 0,
+                        storyCheck?.Verdict.Action ?? "invalid_report",
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                    );
                 }
                 catch (CloudApiException ex) when (CloudErrorMapper.IsEntitlementDenial(ex.Code))
                 {
@@ -490,22 +620,43 @@ public sealed class DiagnosisScheduler(
                     _deepDeniedSticky = true;
                     deepDenied = true;
                     RecordDegrade(ex);
-                    LogDegraded($"story.check 被拒（{ex.Code}），降级基础档");
+                    CloudDiagnosisLogs.CheckFailed(
+                        _logger,
+                        "fiction.story.check",
+                        input.NovelId,
+                        input.ChapterId,
+                        ex.Code,
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                    );
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     LastDegradeCode = "timeout";
-                    LogDegraded("story.check 超时");
+                    CloudDiagnosisLogs.CheckFailed(
+                        _logger,
+                        "fiction.story.check",
+                        input.NovelId,
+                        input.ChapterId,
+                        "timeout",
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                    );
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     RecordDegrade(ex);
-                    LogDegraded($"story.check: {ex.Message}");
+                    CloudDiagnosisLogs.CheckFailed(
+                        _logger,
+                        "fiction.story.check",
+                        input.NovelId,
+                        input.ChapterId,
+                        LastDegradeCode ?? "unavailable",
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds
+                    );
                 }
             }
             else if (!budgetAvailable)
             {
-                LogDegraded("深度预算耗尽");
+                CloudDiagnosisLogs.CheckDegraded(_logger, "深度预算耗尽");
             }
         }
 
@@ -858,6 +1009,5 @@ public sealed class DiagnosisScheduler(
     private void RecordDegrade(Exception ex) =>
         LastDegradeCode = ex is CloudApiException api ? api.Code : "unavailable";
 
-    private void LogDegraded(string reason) =>
-        logger?.LogWarning("[云端诊断] 本轮降级本地信号：{Reason}", reason);
+    private void LogDegraded(string reason) => CloudDiagnosisLogs.CheckDegraded(_logger, reason);
 }

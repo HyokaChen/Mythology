@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ClientPlatform;
 
@@ -23,6 +25,7 @@ namespace ClientPlatform;
 public sealed class RetrievalRestClient
 {
     private readonly CloudRestTransport _transport;
+    private readonly ILogger _logger;
 
     public RetrievalRestClient(
         string baseUrl,
@@ -33,6 +36,7 @@ public sealed class RetrievalRestClient
     )
     {
         _transport = new CloudRestTransport(baseUrl, apiKeyProvider, http, invalidationBus, logger);
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <summary>抓取网页为 Markdown/HTML/JSON。</summary>
@@ -51,13 +55,37 @@ public sealed class RetrievalRestClient
     public Task<string> DiscoverAsync(object request, CancellationToken ct = default) =>
         PostAsync("/v1/retrieval/discover", request, ct);
 
-    private Task<string> PostAsync(string path, object request, CancellationToken ct) =>
-        _transport.SendForStringAsync(
-            HttpMethod.Post,
-            path,
-            request,
-            ClientJsonDefaults.CamelCaseRequest,
-            ct,
-            completionOption: HttpCompletionOption.ResponseHeadersRead
-        );
+    private async Task<string> PostAsync(string path, object request, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        ClientPlatformLogs.RetrievalStarted(_logger, path);
+        try
+        {
+            var response = await _transport.SendForStringAsync(
+                HttpMethod.Post,
+                path,
+                request,
+                ClientJsonDefaults.CamelCaseRequest,
+                ct,
+                completionOption: HttpCompletionOption.ResponseHeadersRead
+            );
+            ClientPlatformLogs.RetrievalCompleted(
+                _logger,
+                path,
+                response.Length,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            return response;
+        }
+        catch (Exception ex)
+        {
+            ClientPlatformLogs.RetrievalFailed(
+                _logger,
+                path,
+                ex.GetType().Name,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
+            throw;
+        }
+    }
 }

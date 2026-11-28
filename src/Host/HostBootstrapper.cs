@@ -1172,7 +1172,8 @@ public static class HostBootstrapper
                     usageReconciler,
                     tacticLedger,
                     humanizerAudit: humanizerAudit,
-                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
+                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>(),
+                    logger: provider.GetService<ILogger<WritingFlowHook>>()
                 ),
                 autoEntityCheckHook,
                 new AgentMemoryHook(logger),
@@ -1206,7 +1207,8 @@ public static class HostBootstrapper
                     usageReconciler,
                     tacticLedger,
                     humanizerAudit: humanizerAudit,
-                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>()
+                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>(),
+                    logger: provider.GetService<ILogger<WritingFlowHook>>()
                 ),
                 autoEntityCheckHook,
                 new AssociativeTriggerHook(

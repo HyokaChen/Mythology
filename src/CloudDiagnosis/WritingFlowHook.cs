@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ClientPlatform;
 using Core.Agent;
 using Core.Cloud;
@@ -6,6 +7,8 @@ using Core.Evolution;
 using Core.Shared;
 using Core.Tools;
 using LlmTornado.Code;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace CloudDiagnosis;
@@ -34,7 +37,8 @@ public sealed class WritingFlowHook(
     UsageReconciler? usageReconciler = null,
     TacticLedger? ledger = null,
     KnowledgeRestClient? knowledge = null,
-    HumanizerAuditService? humanizerAudit = null
+    HumanizerAuditService? humanizerAudit = null,
+    ILogger<WritingFlowHook>? logger = null
 ) : IToolHook
 {
     /// <summary>触发写作流程信号的写入类工具名称集合</summary>
@@ -47,6 +51,8 @@ public sealed class WritingFlowHook(
     private readonly MonotonyWatcher? _monotony = monotonyWatcher;
     private readonly UserQuestionStore? _questionStore = questionStore;
     private readonly UsageReconciler? _usageReconciler = usageReconciler;
+    private readonly ILogger<WritingFlowHook> _logger = logger
+        ?? NullLogger<WritingFlowHook>.Instance;
 
     /// <summary>双速自进化账本（单账本折叠；null = 未装配，行为与接线前逐字节一致）。</summary>
     private readonly TacticLedger? _ledger = ledger;
@@ -137,6 +143,12 @@ public sealed class WritingFlowHook(
             var chapters = await _store.GetChapters(novelId, ct);
             var chapter = chapters.FirstOrDefault(c => c.Id == chapterResult.Id);
             var title = chapter?.Title ?? "";
+            CloudDiagnosisLogs.WritingFlowStarted(
+                _logger,
+                context.ToolName,
+                novelId,
+                chapter?.Id ?? chapterResult.Id
+            );
 
             // 本地轻量扫描提前（供 L1 判定 / I4 平坦记录 / 本地降级信号三处共用）
             double aiBuzzwordDensity = 0;
@@ -548,8 +560,16 @@ public sealed class WritingFlowHook(
     {
         if (_knowledge is null || _options is not { MaterialHintsEnabled: true })
         {
+            CloudDiagnosisLogs.HintSkipped(
+                _logger,
+                input.NovelId,
+                chapter.Id,
+                _knowledge is null ? "knowledge-client-missing" : "disabled"
+            );
             return null;
         }
+
+        var started = Stopwatch.GetTimestamp();
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -566,16 +586,36 @@ public sealed class WritingFlowHook(
                 chapter,
                 ct: cts.Token
             );
+            var limit = 5;
+            var maxChars = _options.MaterialHintMaxChars;
+            CloudDiagnosisLogs.HintStarted(
+                _logger,
+                input.NovelId,
+                chapter.Id,
+                limit,
+                maxChars,
+                ontology?.Deltas.Count ?? 0
+            );
             var response = await _knowledge.HintAsync(
                 new KnowledgeHintRequest(
                     SceneGoal: input.SceneGoal ?? chapter.Title,
                     CurrentText: content,
                     Genre: WritingProfile.FromNovel(input.Novel).Genre,
-                    Limit: 5,
-                    MaxChars: _options.MaterialHintMaxChars,
+                    Limit: limit,
+                    MaxChars: maxChars,
                     Ontology: ontology
                 ),
                 cts.Token
+            );
+            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            CloudDiagnosisLogs.HintCompleted(
+                _logger,
+                input.NovelId,
+                chapter.Id,
+                response.Status,
+                response.Hints.Count,
+                response.PromptBlock.Length,
+                elapsed
             );
             return string.Equals(response.Status, "ok", StringComparison.Ordinal)
                 ? response.PromptBlock
@@ -583,10 +623,24 @@ public sealed class WritingFlowHook(
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            CloudDiagnosisLogs.HintFailed(
+                _logger,
+                input.NovelId,
+                chapter.Id,
+                "timeout",
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
             return null;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            CloudDiagnosisLogs.HintFailed(
+                _logger,
+                input.NovelId,
+                chapter.Id,
+                ex.GetType().Name,
+                Stopwatch.GetElapsedTime(started).TotalMilliseconds
+            );
             return null;
         }
     }
