@@ -914,8 +914,9 @@
                 Padding="12,5"
                 FontSize="13"
                 Command="{Binding StopProcessingCommand}"
+                IsVisible="{Binding IsBusy}"
                 IsEnabled="{Binding IsBusy}"
-                ToolTip.Tip="停止当前回合（空闲时禁用；Esc/Ctrl+C 入口）"
+                ToolTip.Tip="停止当前回合（Esc/Ctrl+C 入口）"
                 motion:Motion.Fade="True"
               >
                 <StackPanel Orientation="Horizontal" Spacing="6">

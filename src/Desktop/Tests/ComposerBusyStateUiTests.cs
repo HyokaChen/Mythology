@@ -21,8 +21,8 @@ namespace Desktop.Tests;
 
 /// <summary>
 /// 发送/停止按钮的真实 UI 回归（无头 Avalonia）：
-/// 停止按钮常驻可见、空闲禁用；Enter 受理后，为等待引擎准备（上下文注入 / 压缩预检）的阶段
-/// 停止必须可用、发送暂时退场，避免 ReactiveCommand 执行期的 :disabled 灰态闪帧。
+/// 空闲只显示发送；Enter 受理后，为等待引擎准备（上下文注入 / 压缩预检）的阶段
+/// 停止必须可见、发送暂时退场，避免 ReactiveCommand 执行期的 :disabled 灰态闪帧。
 ///
 /// 复现方式：门控 INovelStore.GetNovel，让引擎的 InjectNovelContextAsync 挂起；
 /// 此窗口内真实视图的 StopButton 必须可见、SendButton 不可见。
@@ -107,9 +107,9 @@ public sealed class ComposerBusyStateUiTests : IDisposable
             window.Show();
             try
             {
-                // 停止按钮常驻可见：空闲时禁用，避免用户不知道停止入口在哪。
-                Assert.True(stop!.IsVisible);
-                Assert.False(stop.IsEnabled);
+                // 空闲只显示发送：停止按钮不是 steering 入口的常驻控件。
+                Assert.False(stop!.IsVisible);
+                Assert.True(send!.IsVisible);
 
                 _vm.InputText = "继续写";
                 _vm.SendMessageCommand.Execute().Subscribe();
@@ -127,7 +127,10 @@ public sealed class ComposerBusyStateUiTests : IDisposable
                 Assert.True(stop.IsEnabled);
 
                 _gate.Release();
-                PumpUntil(() => send!.IsVisible && !stop!.IsEnabled, "提交结束并恢复发送按钮");
+                PumpUntil(
+                    () => send!.IsVisible && !stop!.IsVisible,
+                    "提交结束并恢复发送按钮、隐藏停止按钮"
+                );
                 Assert.False(_vm.IsBusy);
             }
             finally
