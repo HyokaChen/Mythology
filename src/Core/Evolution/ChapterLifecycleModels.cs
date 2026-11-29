@@ -74,7 +74,11 @@ public sealed record UnpublishResult(
     int RevertedEntries,
     IReadOnlyList<string> Warnings,
     string? Error
-);
+)
+{
+    /// <summary>撤回成功后失效的 harness effect 键（当前进程内立即生效）。</summary>
+    public IReadOnlyList<string> InvalidatedKeys { get; init; } = [];
+}
 
 /// <summary>正文检测到的未登记死亡。</summary>
 public sealed record DetectedDeathCandidate(

@@ -55,11 +55,26 @@ public class Novel : Entity
     /// <summary>自动增强模式：none / semi / full。</summary>
     public string AutoEnhance { get; set; } = "semi";
 
+    /// <summary>创作阶段；Unspecified = 旧项目兼容行为，新项目默认 Spark。</summary>
+    public NovelStage CreationStage { get; set; } = NovelStage.Unspecified;
+
     /// <summary>小说完结状态：ongoing（连载中）/ completed（已完结）。设定检查（CHANGE_10）据此启用伏笔回收等进度感知检查。</summary>
     public string CompletionStatus { get; set; } = "ongoing";
 
     /// <summary>总纲（大纲一层）：全书走向/主题/核心冲突/结局方向（作者内部规划，含剧透）。</summary>
     public string Outline { get; set; } = "";
+
+    /// <summary>一句话故事 / 立意：主角、欲望、阻力、代价、正负价值。作者意图，自动增强不得改写。</summary>
+    public string Premise { get; set; } = "";
+
+    /// <summary>核心高能画面/情绪瞬间（3–5 条）；自动增强只能候选，不得删除。</summary>
+    public List<string> CoreSparks { get; set; } = [];
+
+    /// <summary>题材承诺：频道/品类/目标读者/卖点/金手指/代入感/爽点类型（结构化文本）。</summary>
+    public string GenrePromise { get; set; } = "";
+
+    /// <summary>必须保留的关系/台词/意象；自动改写保护清单。</summary>
+    public List<string> MustKeep { get; set; } = [];
 
     // 导航属性
     /// <summary>章节列表。</summary>
@@ -135,6 +150,9 @@ public class Chapter : Entity
 
     /// <summary>细纲：写作备注（节奏/伏笔提示）。</summary>
     public string Notes { get; set; } = "";
+
+    /// <summary>本章追读任务 / 章末落点 / 断章类型（作者意图；Opening3 由前三章派生）。</summary>
+    public string Retention { get; set; } = "";
 }
 
 /// <summary>
@@ -216,6 +234,9 @@ public class Character : Entity
 
     /// <summary>备注。</summary>
     public string Notes { get; set; } = "";
+
+    /// <summary>人物弧线：want / need / wound / change / arc stage（作者意图，自动增强不得改写）。</summary>
+    public string Arc { get; set; } = "";
 
     /// <summary>角色状态（由 AI 根据时间线事件自动维护）。</summary>
     public CharacterStatus Status { get; set; } = CharacterStatus.Active;
@@ -1020,6 +1041,12 @@ public class ChatMessage
     /// 仅最后一条 assistant 消息携带，旧数据缺失时为 null（降级为启发式估算）。
     /// </summary>
     public int? Tokens { get; set; }
+
+    /// <summary>
+    /// 注入 effect 元数据（仅内部注入消息）。从 JSONL 恢复时由 FileSessionStore 填充，
+    /// 映射为 LlmChatMessage 时写入 HarnessEffectRegistry；普通消息为 null。
+    /// </summary>
+    public Core.Agent.HarnessEffect? Effect { get; set; }
 
     /// <summary>浅拷贝，供读取路径剥离已失效的 token 锚点而不污染解析缓存。</summary>
     internal ChatMessage Clone() => (ChatMessage)MemberwiseClone();

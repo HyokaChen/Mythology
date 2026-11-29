@@ -39,7 +39,8 @@ public static class DeathCandidateDetector
     public static List<DetectedDeathCandidate> Detect(
         Novel novel,
         Chapter chapter,
-        IReadOnlyList<EntityStateChange> chapterChanges
+        IReadOnlyList<EntityStateChange> chapterChanges,
+        IReadOnlySet<string>? deceasedAsOf = null
     )
     {
         var result = new List<DetectedDeathCandidate>();
@@ -63,7 +64,11 @@ public static class DeathCandidateDetector
 
         foreach (var character in novel.Characters)
         {
-            if (character.Status == CharacterStatus.Deceased)
+            if (
+                deceasedAsOf is not null
+                    ? deceasedAsOf.Contains(character.Id)
+                    : character.Status == CharacterStatus.Deceased
+            )
                 continue;
             if (recorded.Contains(character.Id))
                 continue;

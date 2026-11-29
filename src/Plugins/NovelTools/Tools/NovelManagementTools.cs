@@ -158,6 +158,22 @@ public sealed class WriteChapterTool(
         // 这里不做正则检测、固定数量或密度收敛。
         var candidateContent = args.Content ?? "";
         EditHunk[]? hunks = null;
+        var novel = await store.GetNovel(args.NovelId, ct);
+        if (
+            novel is
+            {
+                CreationStage: NovelStage.Spark
+                    or NovelStage.Premise
+                    or NovelStage.Setup
+                    or NovelStage.Outline,
+            }
+        )
+        {
+            return VolumeError(
+                $"当前创作阶段为 {novel.CreationStage.ToDisplayName()}，不能直接写正文。"
+                    + "先用 manage_novel action=gate stage=draft 预览门禁，作者确认后 update stage=draft acknowledge-gate=true。"
+            );
+        }
         var existingChapters = await store.GetChapters(args.NovelId, ct);
         ThrowIfCancelled(ct);
         Chapter? existing;
@@ -193,6 +209,8 @@ public sealed class WriteChapterTool(
             // 显式传 volume-id = 移动章节；不传则保留原有分卷归属。
             if (volumeId is not null)
                 existing.VolumeId = volumeId;
+            if (args.Retention is not null)
+                existing.Retention = args.Retention;
             // 复用已有章节：保留 ID、CreatedAt、Status，只更新内容和元数据。
             // 保存前交给 AI 分隔符 harness 通读全章；它拥有最终决定权。
             var reviewed = await ProseHarnessRunner.ReviewAsync(
@@ -274,6 +292,7 @@ public sealed class WriteChapterTool(
             Content = reviewedNew.Content,
             Status = ChapterStatus.Draft,
             VolumeId = volumeId,
+            Retention = args.Retention ?? "",
         };
         await store.SaveChapter(chapter, ct);
         ThrowIfCancelled(ct);
@@ -345,6 +364,9 @@ public sealed record WriteChapterParams
         "章节正文内容。必须去除 AI 味道：不用「此外/至关重要/充满活力的/标志着/象征着」等词"
     )]
     public string Content { get; init; } = "";
+
+    [Description("本章追读任务 / 章末落点 / 断章类型；作者意图，自动检查不得改写")]
+    public string? Retention { get; init; }
 }
 
 public sealed record ChapterDetails : IDiffDetails, IChapterWriteResult
@@ -410,6 +432,24 @@ public sealed class GetOutlineTool(INovelStore store) : AgentTool<GetOutlinePara
                     : novel.Outline.ReplaceLineEndings("\n  ")
             );
             lines.Add("");
+            if (
+                !string.IsNullOrWhiteSpace(novel.Premise)
+                || novel.CoreSparks.Count > 0
+                || !string.IsNullOrWhiteSpace(novel.GenrePromise)
+                || novel.MustKeep.Count > 0
+            )
+            {
+                lines.Add("🎯 意图账本（作者拥有，自动增强只能给候选）");
+                if (!string.IsNullOrWhiteSpace(novel.Premise))
+                    lines.Add("  一句话/立意: " + novel.Premise.ReplaceLineEndings("\n  "));
+                if (novel.CoreSparks.Count > 0)
+                    lines.Add("  核心高能: " + string.Join("；", novel.CoreSparks.Take(5)));
+                if (!string.IsNullOrWhiteSpace(novel.GenrePromise))
+                    lines.Add("  题材承诺: " + novel.GenrePromise.ReplaceLineEndings("\n  "));
+                if (novel.MustKeep.Count > 0)
+                    lines.Add("  必须保留: " + string.Join("；", novel.MustKeep.Take(5)));
+                lines.Add("");
+            }
         }
 
         lines.Add("📚 分卷与章节（二层卷纲 / 三层章节细纲）");
@@ -1091,31 +1131,22 @@ public sealed record ChapterStatusDetails
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
-// ── save_snapshot ──
+// ── save_snapshot / branch diff ──
 
 /// <summary>
-/// 保存快照工具：保存当前所有数据快照（便于回滚）
+/// 分支/替代方案快照：保存、列出、只读比较；不提供自动回滚/应用。
+/// 快照落在小说目录 snapshots/{id}.json，比较只读当前/历史投影。
 /// </summary>
 public sealed class SaveSnapshotTool(INovelStore store)
     : AgentTool<SaveSnapshotParams, SnapshotDetails>
 {
-    /// <summary>工具唯一标识符</summary>
     public override string Name => "save_snapshot";
-
-    /// <summary>工具显示名称</summary>
-    public override string Label => "保存快照";
-    public override string Description => "保存当前所有数据快照（便于回滚），返回快照摘要";
-    public override ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential; // 写入类：强制串行防并发写冲突
+    public override string Label => "保存/比较分支快照";
+    public override string Description =>
+        "保存当前小说快照、列出快照或比较两个快照（含意图/大纲/实体元数据）；只读比较，不自动应用或回滚。";
+    public override ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential;
     public override ToolCategory Category => ToolCategory.ChapterManagement;
 
-    /// <summary>
-    /// 执行保存快照操作
-    /// </summary>
-    /// <param name="toolCallId">工具调用ID</param>
-    /// <param name="args">快照参数</param>
-    /// <param name="ct">取消令牌</param>
-    /// <param name="onUpdate">进度更新回调</param>
-    /// <returns>快照详情</returns>
     public override async Task<AgentToolResult<SnapshotDetails>> ExecuteAsync(
         string toolCallId,
         SaveSnapshotParams args,
@@ -1124,69 +1155,324 @@ public sealed class SaveSnapshotTool(INovelStore store)
     )
     {
         ThrowIfCancelled(ct);
-        var novel = await store.GetNovelSummary(args.NovelId, ct);
-        ThrowIfCancelled(ct);
-        if (novel is null)
-            return new AgentToolResult<SnapshotDetails>
-            {
-                Content = [new TextContent($"小说 {args.NovelId} 不存在")],
-                IsError = true,
-            };
-
-        var chaptersTask = store.GetChapters(args.NovelId, ct);
-        var charactersTask = store.GetCharacters(args.NovelId, ct);
-        var plotlinesTask = store.GetPlotlines(args.NovelId, ct);
-        var factionsTask = store.GetFactions(args.NovelId, ct);
-        var locationsTask = store.GetLocations(args.NovelId, ct);
-        var itemsTask = store.GetItems(args.NovelId, ct);
-        await Task.WhenAll(
-            chaptersTask,
-            charactersTask,
-            plotlinesTask,
-            factionsTask,
-            locationsTask,
-            itemsTask
-        );
-        ThrowIfCancelled(ct);
-
-        var chapters = chaptersTask.Result;
-        var characters = charactersTask.Result;
-        var plotlines = plotlinesTask.Result;
-        var factions = factionsTask.Result;
-        var locations = locationsTask.Result;
-        var items = itemsTask.Result;
-
-        var snapshotId = Guid.NewGuid().ToString("N")[..12];
-        var totalWords = chapters.Sum(c => c.Content.Length);
-
-        var summary =
-            $"快照 #{snapshotId} 已保存: {chapters.Count}章/{characters.Count}角色/{plotlines.Count}情节线/{factions.Count}组织/{locations.Count}地点/{items.Count}道具, 共{totalWords}字";
-        return new AgentToolResult<SnapshotDetails>
+        if (string.IsNullOrWhiteSpace(args.NovelId))
+            return Error("快照操作需要 novel-id（当前工具不猜项目）");
+        return args.Action.Trim().ToLowerInvariant() switch
         {
-            Content = [new TextContent(summary)],
-            Details = new SnapshotDetails
-            {
-                SnapshotId = snapshotId,
-                ChapterCount = chapters.Count,
-                CharacterCount = characters.Count,
-                TotalWords = totalWords,
-            },
+            "" or "save" => await SaveAsync(args, ct),
+            "list" => await ListAsync(args, ct),
+            "diff" or "compare" or "preview" => await DiffAsync(args, ct),
+            "prune" => await PruneAsync(args, ct),
+            _ => Error($"未知快照操作: {args.Action}。支持: save/list/diff/prune"),
         };
     }
+
+    private async Task<AgentToolResult<SnapshotDetails>> SaveAsync(
+        SaveSnapshotParams args,
+        CancellationToken ct
+    )
+    {
+        var current = await LoadCurrentAsync(args.NovelId, ct);
+        if (current is null)
+            return Error($"小说 {args.NovelId} 不存在");
+        var snapshotId = Guid.NewGuid().ToString("N")[..12];
+        var snapshot = current with
+        {
+            Id = snapshotId,
+            Label = string.IsNullOrWhiteSpace(args.Label) ? "手动快照" : args.Label.Trim(),
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        await store.SaveNovelSnapshotAsync(snapshot, ct);
+        var totalWords = snapshot.Novel.Chapters.Sum(chapter => chapter.Content.Length);
+        var text =
+            $"分支快照 #{snapshot.Id} 已保存（{snapshot.Label}）：{snapshot.Novel.Chapters.Count} 章，"
+            + $"{totalWords} 字。只读快照，不自动回滚；后续用 action=diff 比较。";
+        return Ok(
+            text,
+            new SnapshotDetails
+            {
+                Action = "save",
+                SnapshotId = snapshot.Id,
+                ChapterCount = snapshot.Novel.Chapters.Count,
+                CharacterCount = snapshot.Novel.Characters.Count,
+                TotalWords = totalWords,
+                SnapshotCount = (await store.GetNovelSnapshotsAsync(args.NovelId, ct)).Count,
+            }
+        );
+    }
+
+    private async Task<AgentToolResult<SnapshotDetails>> ListAsync(
+        SaveSnapshotParams args,
+        CancellationToken ct
+    )
+    {
+        var snapshots = await store.GetNovelSnapshotsAsync(args.NovelId, ct);
+        if (snapshots.Count == 0)
+            return Ok(
+                "暂无分支快照。用 action=save label=… 创建。",
+                new SnapshotDetails { Action = "list" }
+            );
+        var lines = snapshots.Select(snapshot =>
+            $"- #{snapshot.Id} | {snapshot.Label} | {snapshot.CreatedAt:yyyy-MM-dd HH:mm} | "
+            + $"{snapshot.ChapterCount}章/{snapshot.TotalWords}字"
+        );
+        return Ok(
+            "分支快照：\n" + string.Join("\n", lines),
+            new SnapshotDetails { Action = "list", SnapshotCount = snapshots.Count }
+        );
+    }
+
+    private async Task<AgentToolResult<SnapshotDetails>> DiffAsync(
+        SaveSnapshotParams args,
+        CancellationToken ct
+    )
+    {
+        var current = await LoadCurrentAsync(args.NovelId, ct);
+        if (current is null)
+            return Error($"小说 {args.NovelId} 不存在");
+
+        NovelSnapshot left;
+        if (!string.IsNullOrWhiteSpace(args.SnapshotId))
+        {
+            left = await store.GetNovelSnapshotAsync(args.NovelId, args.SnapshotId, ct)
+                ?? throw new InvalidOperationException($"快照 {args.SnapshotId} 不存在");
+        }
+        else
+        {
+            left = current;
+        }
+
+        NovelSnapshot right;
+        if (!string.IsNullOrWhiteSpace(args.CompareSnapshotId))
+        {
+            right = await store.GetNovelSnapshotAsync(args.NovelId, args.CompareSnapshotId, ct)
+                ?? throw new InvalidOperationException($"快照 {args.CompareSnapshotId} 不存在");
+        }
+        else
+        {
+            right = current;
+        }
+
+        var diff = BuildDiff(left, right);
+        return Ok(
+            diff,
+            new SnapshotDetails
+            {
+                Action = "diff",
+                SnapshotId = left.Id == "current" ? "" : left.Id,
+                SnapshotCount = (await store.GetNovelSnapshotsAsync(args.NovelId, ct)).Count,
+                Diff = diff,
+            }
+        );
+    }
+
+    /// <summary>
+    /// 显式清理历史快照：保留最新 N 个，以及被 RevisionTask 引用的基线；不自动执行。
+    /// </summary>
+    private async Task<AgentToolResult<SnapshotDetails>> PruneAsync(
+        SaveSnapshotParams args,
+        CancellationToken ct
+    )
+    {
+        var keep = Math.Clamp(args.Keep <= 0 ? 20 : args.Keep, 1, 200);
+        var snapshots = await store.GetNovelSnapshotsAsync(args.NovelId, ct);
+        var tasks = await store.GetRevisionTasksAsync(args.NovelId, ct);
+        var protectedIds = tasks
+            .Select(task => task.BaselineSnapshotId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)
+            .ToHashSet(StringComparer.Ordinal);
+        if (await store.GetNovelArchiveManifestAsync(args.NovelId, ct) is { } archive)
+            protectedIds.Add(archive.SnapshotId);
+        var keepIds = snapshots
+            .OrderByDescending(snapshot => snapshot.CreatedAt)
+            .Take(keep)
+            .Select(snapshot => snapshot.Id)
+            .Concat(protectedIds)
+            .ToHashSet(StringComparer.Ordinal);
+        var deleted = new List<string>();
+        foreach (var snapshot in snapshots)
+        {
+            if (keepIds.Contains(snapshot.Id))
+                continue;
+            await store.DeleteNovelSnapshotAsync(args.NovelId, snapshot.Id, ct);
+            deleted.Add(snapshot.Id);
+        }
+        return Ok(
+            deleted.Count == 0
+                ? $"快照清理完成：无需删除（保留 {keepIds.Count} 个）。"
+                : $"快照清理完成：删除 {deleted.Count} 个，保留 {keepIds.Count} 个"
+                    + $"（最新 {keep} + 修订基线）。",
+            new SnapshotDetails
+            {
+                Action = "prune",
+                ChapterCount = 0,
+                SnapshotCount = snapshots.Count - deleted.Count,
+                Deleted = deleted.Count,
+            }
+        );
+    }
+
+    private async Task<NovelSnapshot?> LoadCurrentAsync(string novelId, CancellationToken ct)
+    {
+        var novel = await store.GetNovel(novelId, ct);
+        if (novel is null)
+            return null;
+        var volumes = await store.GetVolumes(novelId, ct);
+        return new NovelSnapshot("current", novelId, "当前", DateTimeOffset.UtcNow, novel, volumes);
+    }
+
+    private static string BuildDiff(NovelSnapshot left, NovelSnapshot right)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"分支比较：{left.Id}（{left.Label}） → {right.Id}（{right.Label}）");
+        AddTextDiff(sb, "一句话/立意", left.Novel.Premise, right.Novel.Premise);
+        AddListDiff(sb, "核心高能", left.Novel.CoreSparks, right.Novel.CoreSparks);
+        AddTextDiff(sb, "题材承诺", left.Novel.GenrePromise, right.Novel.GenrePromise);
+        AddListDiff(sb, "必须保留", left.Novel.MustKeep, right.Novel.MustKeep);
+        AddTextDiff(sb, "总纲", left.Novel.Outline, right.Novel.Outline);
+
+        var volumeIds = left
+            .Volumes.Select(volume => volume.Id)
+            .Concat(right.Volumes.Select(volume => volume.Id))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal);
+        foreach (var id in volumeIds)
+        {
+            var before = left.Volumes.FirstOrDefault(volume => volume.Id == id);
+            var after = right.Volumes.FirstOrDefault(volume => volume.Id == id);
+            if (before is null || after is null)
+            {
+                sb.AppendLine($"卷 {id}: {(before is null ? "新增" : "删除")}");
+                continue;
+            }
+            AddTextDiff(sb, $"卷 {id} 名称", before.Name, after.Name);
+            AddTextDiff(sb, $"卷 {id} 目标", before.Goal, after.Goal);
+            AddTextDiff(sb, $"卷 {id} 梗概", before.Summary, after.Summary);
+        }
+
+        var chapterIds = left
+            .Novel.Chapters.Select(chapter => chapter.Id)
+            .Concat(right.Novel.Chapters.Select(chapter => chapter.Id))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(id => id, StringComparer.Ordinal);
+        foreach (var id in chapterIds)
+        {
+            var before = left.Novel.Chapters.FirstOrDefault(chapter => chapter.Id == id);
+            var after = right.Novel.Chapters.FirstOrDefault(chapter => chapter.Id == id);
+            if (before is null || after is null)
+            {
+                sb.AppendLine($"章 {id}: {(before is null ? "新增" : "删除")}");
+                continue;
+            }
+            AddTextDiff(sb, $"章 {id} 标题", before.Title, after.Title);
+            AddTextDiff(sb, $"章 {id} 细纲", before.Summary, after.Summary);
+            AddTextDiff(sb, $"章 {id} 追读落点", before.Retention, after.Retention);
+            if (before.Order != after.Order)
+                sb.AppendLine($"章 {id} 序号: {before.Order} → {after.Order}");
+            if (!string.Equals(before.Content, after.Content, StringComparison.Ordinal))
+                sb.AppendLine(
+                    $"章 {id} 正文: {before.Content.Length} → {after.Content.Length} 字（内容不同，未展开）"
+                );
+        }
+
+        foreach (
+            var id in left
+                .Novel.Characters.Select(c => c.Id)
+                .Concat(right.Novel.Characters.Select(c => c.Id))
+                .Distinct(StringComparer.Ordinal)
+        )
+        {
+            var before = left.Novel.Characters.FirstOrDefault(character => character.Id == id);
+            var after = right.Novel.Characters.FirstOrDefault(character => character.Id == id);
+            if (before is null || after is null)
+            {
+                sb.AppendLine($"角色 {id}: {(before is null ? "新增" : "删除")}");
+                continue;
+            }
+            AddTextDiff(sb, $"角色 {id} 弧线", before.Arc, after.Arc);
+            AddTextDiff(sb, $"角色 {id} 动机", before.Motivation, after.Motivation);
+        }
+
+        return sb.Length == 0
+            ? "无差异（只比较意图/大纲/实体元数据，不应用任何修改）。"
+            : sb.ToString().TrimEnd();
+    }
+
+    private static void AddTextDiff(
+        System.Text.StringBuilder sb,
+        string section,
+        string? before,
+        string? after
+    )
+    {
+        if (string.Equals(before ?? "", after ?? "", StringComparison.Ordinal))
+            return;
+        sb.AppendLine($"[{section}]");
+        sb.AppendLine($"  旧: {Preview(before)}");
+        sb.AppendLine($"  新: {Preview(after)}");
+    }
+
+    private static void AddListDiff(
+        System.Text.StringBuilder sb,
+        string section,
+        IReadOnlyList<string> before,
+        IReadOnlyList<string> after
+    )
+    {
+        if (before.SequenceEqual(after, StringComparer.Ordinal))
+            return;
+        sb.AppendLine($"[{section}]");
+        sb.AppendLine($"  旧: {Preview(string.Join(" / ", before))}");
+        sb.AppendLine($"  新: {Preview(string.Join(" / ", after))}");
+    }
+
+    private static string Preview(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "(空)";
+        var singleLine = value.ReplaceLineEndings(" ");
+        return singleLine.Length <= 160 ? singleLine : singleLine[..160] + "…";
+    }
+
+    private static AgentToolResult<SnapshotDetails> Ok(string text, SnapshotDetails details) =>
+        new() { Content = [new TextContent(text)], Details = details };
+
+    private static AgentToolResult<SnapshotDetails> Error(string message) =>
+        new() { Content = [new TextContent(message)], IsError = true };
 }
 
 public sealed record SaveSnapshotParams
 {
-    [Description("小说项目ID，留空则自动使用当前项目")]
+    [Description("操作: save（保存）/ list（列出）/ diff（只读比较）/ prune（显式清理）")]
+    public string Action { get; init; } = "save";
+
+    [Description("小说项目ID（必填）")]
     public string NovelId { get; init; } = "";
+
+    [Description("快照标签（save 时可选）")]
+    public string? Label { get; init; }
+
+    [Description("基线快照 ID（diff 时可选；留空表示当前状态）")]
+    public string? SnapshotId { get; init; }
+
+    [Description("对照快照 ID（diff 时可选；留空表示当前状态）")]
+    public string? CompareSnapshotId { get; init; }
+
+    [Description("prune 保留最新快照数（默认 20，1–200；修订基线始终保留）")]
+    public int Keep { get; init; } = 20;
 }
 
 public sealed record SnapshotDetails
 {
+    public string Action { get; init; } = "save";
     public string SnapshotId { get; init; } = "";
     public int ChapterCount { get; init; }
     public int CharacterCount { get; init; }
     public int TotalWords { get; init; }
+    public int SnapshotCount { get; init; }
+    public int Deleted { get; init; }
+    public string? Diff { get; init; }
 }
 
 // ── reorder_chapters ──

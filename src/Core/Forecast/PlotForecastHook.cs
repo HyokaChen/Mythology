@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using Core.Agent;
 using Core.Data;
 using Core.Tools;
 using Core.Vector;
@@ -96,8 +97,31 @@ public sealed class PlotForecastHook(
         {
             return;
         }
+        if (HasPersistedEffect($"forecast:{novelId}", $"forecast:{hash}"))
+        {
+            _lastSentByNovel[novelId] = hash;
+            return;
+        }
         _lastSentByNovel[novelId] = hash;
 
-        agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, text));
+        var effect = new HarnessEffect(
+            $"forecast:{novelId}:{hash}",
+            HarnessEffectSource.Forecast,
+            novelId,
+            HarnessEffectScope.Book,
+            HarnessEffectPlane.Diagnosis,
+            $"forecast:{hash}",
+            DateTimeOffset.UtcNow,
+            InvalidationKeys: [$"novel:{novelId}"],
+            GroupKey: $"forecast:{novelId}"
+        );
+        agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, text), effect);
     }
+
+    private bool HasPersistedEffect(string groupKey, string sourceVersion) =>
+        agent.Messages.Any(message =>
+            HarnessEffectRegistry.TryGet(message, out var effect)
+            && string.Equals(effect.GroupKey, groupKey, StringComparison.Ordinal)
+            && string.Equals(effect.SourceVersion, sourceVersion, StringComparison.Ordinal)
+        );
 }

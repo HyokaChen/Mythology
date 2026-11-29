@@ -96,6 +96,43 @@ public sealed class DiagnosisSchedulerTests
         };
 
     /// <summary>按 capability 计数的多路 stub。</summary>
+    [Fact]
+    public void ApplyCadence_RestoresIdempotencyAndRewriteState()
+    {
+        var scheduler = new DiagnosisScheduler(
+            new SilentEmptyHarness(),
+            new CloudDiagnosisOptions()
+        );
+        var state = new HarnessCadenceState(
+            ["ch_a"],
+            ["ch_b"],
+            new Dictionary<string, int>(StringComparer.Ordinal) { ["ch_a"] = 2 },
+            12,
+            [],
+            null,
+            new Dictionary<string, int>(StringComparer.Ordinal),
+            null,
+            0,
+            false,
+            false
+        );
+
+        scheduler.ApplyCadence(state);
+        var captured = scheduler.CaptureCadence();
+
+        Assert.Equal(["ch_a"], captured.BaseCheckedChapters);
+        Assert.Equal(["ch_b"], captured.DeepCheckedChapters);
+        Assert.Equal(2, captured.RewriteCounts["ch_a"]);
+        Assert.Equal(12, captured.LastCheckedMaxOrder);
+
+        scheduler.ApplyCadence(HarnessCadenceState.Empty);
+        var cleared = scheduler.CaptureCadence();
+        Assert.Empty(cleared.BaseCheckedChapters);
+        Assert.Empty(cleared.DeepCheckedChapters);
+        Assert.Empty(cleared.RewriteCounts);
+        Assert.Equal(0, cleared.LastCheckedMaxOrder);
+    }
+
     private sealed class RoutingHarness(
         Func<string, HarnessResult> onFree, // context.retrieve / scene.plan
         Func<HarnessResult>? onDeep = null, // story.check

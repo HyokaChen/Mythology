@@ -1,3 +1,4 @@
+using Core.Agent;
 using Core.Data;
 using Core.Evolution;
 using Xunit;
@@ -383,9 +384,23 @@ public sealed class ChapterLifecycleServiceTests : IAsyncDisposable
         Assert.All(records, r => Assert.Equal("loc1", r.LocationId));
         Assert.All(records, r => Assert.Contains("pl1", r.PlotlineIds));
 
-        // 撤回：全部恢复
+        // 撤回：全部恢复；旧 harness effect 必须失效
+        var staleEffect = new HarnessEffect(
+            "stale-after-unpublish",
+            HarnessEffectSource.Ontology,
+            "nov001",
+            HarnessEffectScope.Chapter,
+            HarnessEffectPlane.Diagnosis,
+            "v1",
+            DateTimeOffset.UtcNow,
+            InvalidationKeys: ["novel:nov001"]
+        );
+        Assert.False(HarnessEffectRegistry.IsInvalidated(staleEffect));
         var unpublish = await _service.UnpublishAsync("nov001", chapter.Id);
         Assert.True(unpublish.Success, unpublish.Error);
+        Assert.Contains("novel:nov001", unpublish.InvalidatedKeys);
+        Assert.Contains($"chapter:{chapter.Id}", unpublish.InvalidatedKeys);
+        Assert.True(HarnessEffectRegistry.IsInvalidated(staleEffect));
 
         Assert.Equal(
             CharacterStatus.Active,

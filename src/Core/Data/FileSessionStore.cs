@@ -600,6 +600,9 @@ public sealed class FileSessionStore
                     Order = order,
                     ToolCalls = toolCallsJson,
                     ContextTokens = m.Tokens,
+                    Effect = HarnessEffectRegistry.TryGet(m, out var effect)
+                        ? effect.ToEntry()
+                        : null,
                 };
                 previousEntryId = entryId;
                 lastEntryId = entryId;
@@ -2678,29 +2681,32 @@ public sealed class FileSessionStore
         var msgRole = MessageRoleMapping.ToMessageRole(dto.Role);
         var timestamp = DateTime.TryParse(dto.Timestamp, out var dt) ? dt : DateTime.UtcNow;
 
+        var message = new ChatMessage
+        {
+            Id = dto.Order,
+            SessionId = sessionId,
+            Role = msgRole,
+            Content = dto.Content,
+            ReasoningContent = dto.ReasoningContent,
+            ToolName = dto.ToolName,
+            ToolCallId = dto.ToolCallId,
+            ToolCallsJson = dto.ToolCalls,
+            IsError = dto.IsError == true,
+            Tokens = dto.ContextTokens,
+            Order = dto.Order,
+            EntryId = dto.Id,
+            ParentEntryId = dto.ParentId,
+            CreatedAt = timestamp,
+            Effect = HarnessEffect.FromEntry(dto.Effect),
+        };
+
         return new ParsedEntry
         {
             EntryId = dto.Id,
             ParentEntryId = dto.ParentId,
             Type = JsonlEntryType.Message,
             Order = dto.Order,
-            Message = new ChatMessage
-            {
-                Id = dto.Order,
-                SessionId = sessionId,
-                Role = msgRole,
-                Content = dto.Content,
-                ReasoningContent = dto.ReasoningContent,
-                ToolName = dto.ToolName,
-                ToolCallId = dto.ToolCallId,
-                ToolCallsJson = dto.ToolCalls,
-                IsError = dto.IsError == true,
-                Tokens = dto.ContextTokens,
-                Order = dto.Order,
-                EntryId = dto.Id,
-                ParentEntryId = dto.ParentId,
-                CreatedAt = timestamp,
-            },
+            Message = message,
             DisplayText = TruncateForDisplay(dto.Role, dto.Content),
             Role = dto.Role,
             Timestamp = timestamp,

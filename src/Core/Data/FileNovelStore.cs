@@ -112,6 +112,312 @@ public sealed class FileNovelStore : INovelStore
     /// <summary>某本书的磁盘目录（跨全部已登记目录查找）；未找到返回 null。</summary>
     public string? FindNovelDirectory(string novelId) => FindNovelDirById(novelId);
 
+    /// <inheritdoc />
+    public async Task<List<HarnessInvalidation>> GetHarnessInvalidationsAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return [];
+        var path = Path.Combine(dir, "harness", "invalidations.json");
+        if (!File.Exists(path))
+            return [];
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<List<HarnessInvalidation>>(text) ?? [];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 派生失效数据；损坏时下次撤回重建，不阻断主流程。
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SaveHarnessInvalidationsAsync(
+        string novelId,
+        IReadOnlyList<HarnessInvalidation> invalidations,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var harnessDir = Path.Combine(dir, "harness");
+        Directory.CreateDirectory(harnessDir);
+        var json = JsonSerializer.Serialize(invalidations);
+        await AtomicFile.WriteAllTextAsync(
+            Path.Combine(harnessDir, "invalidations.json"),
+            json,
+            ct
+        );
+    }
+
+    /// <inheritdoc />
+    public async Task SaveNovelSnapshotAsync(NovelSnapshot snapshot, CancellationToken ct = default)
+    {
+        var dir = FindNovelDirById(snapshot.NovelId);
+        if (dir is null)
+            return;
+        var snapshotsDir = Path.Combine(dir, "snapshots");
+        Directory.CreateDirectory(snapshotsDir);
+        var path = Path.Combine(snapshotsDir, $"{snapshot.Id}.json");
+        await AtomicFile.WriteAllTextAsync(path, JsonSerializer.Serialize(snapshot), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<NovelSnapshot?> GetNovelSnapshotAsync(
+        string novelId,
+        string snapshotId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null || string.IsNullOrWhiteSpace(snapshotId))
+            return null;
+        var safeId = Path.GetFileName(snapshotId);
+        var path = Path.Combine(dir, "snapshots", $"{safeId}.json");
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<NovelSnapshot>(text);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task DeleteNovelSnapshotAsync(
+        string novelId,
+        string snapshotId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null || string.IsNullOrWhiteSpace(snapshotId))
+            return Task.CompletedTask;
+        var safeId = Path.GetFileName(snapshotId);
+        var path = Path.Combine(dir, "snapshots", $"{safeId}.json");
+        if (File.Exists(path))
+            File.Delete(path);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public async Task<List<NovelSnapshotInfo>> GetNovelSnapshotsAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return [];
+        var snapshotsDir = Path.Combine(dir, "snapshots");
+        if (!Directory.Exists(snapshotsDir))
+            return [];
+        var result = new List<NovelSnapshotInfo>();
+        foreach (var path in Directory.GetFiles(snapshotsDir, "*.json"))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var text = await File.ReadAllTextAsync(path, ct);
+                if (JsonSerializer.Deserialize<NovelSnapshot>(text) is not { } snapshot)
+                    continue;
+                result.Add(
+                    new NovelSnapshotInfo(
+                        snapshot.Id,
+                        snapshot.NovelId,
+                        snapshot.Label,
+                        snapshot.CreatedAt,
+                        snapshot.Novel.Chapters.Count,
+                        snapshot.Novel.Chapters.Sum(chapter => chapter.Content.Length)
+                    )
+                );
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 损坏快照跳过；不影响当前创作数据。
+            }
+        }
+        return result.OrderByDescending(snapshot => snapshot.CreatedAt).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<HarnessCadenceState?> GetHarnessCadenceAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return null;
+        var path = Path.Combine(dir, "harness", "cadence.json");
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<HarnessCadenceState>(text);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SaveHarnessCadenceAsync(
+        string novelId,
+        HarnessCadenceState state,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var harnessDir = Path.Combine(dir, "harness");
+        Directory.CreateDirectory(harnessDir);
+        await AtomicFile.WriteAllTextAsync(
+            Path.Combine(harnessDir, "cadence.json"),
+            JsonSerializer.Serialize(state),
+            ct
+        );
+    }
+
+    /// <inheritdoc />
+    public async Task<List<ChapterReaderFeedback>> GetReaderFeedbackAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return [];
+        var path = Path.Combine(dir, "feedback", "reader.json");
+        if (!File.Exists(path))
+            return [];
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<List<ChapterReaderFeedback>>(text) ?? [];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SaveReaderFeedbackAsync(
+        string novelId,
+        IReadOnlyList<ChapterReaderFeedback> feedback,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var feedbackDir = Path.Combine(dir, "feedback");
+        Directory.CreateDirectory(feedbackDir);
+        await AtomicFile.WriteAllTextAsync(
+            Path.Combine(feedbackDir, "reader.json"),
+            JsonSerializer.Serialize(feedback),
+            ct
+        );
+    }
+
+    /// <inheritdoc />
+    public async Task<List<RevisionTask>> GetRevisionTasksAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return [];
+        var path = Path.Combine(dir, "revision", "tasks.json");
+        if (!File.Exists(path))
+            return [];
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<List<RevisionTask>>(text) ?? [];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SaveRevisionTasksAsync(
+        string novelId,
+        IReadOnlyList<RevisionTask> tasks,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var revisionDir = Path.Combine(dir, "revision");
+        Directory.CreateDirectory(revisionDir);
+        await AtomicFile.WriteAllTextAsync(
+            Path.Combine(revisionDir, "tasks.json"),
+            JsonSerializer.Serialize(tasks),
+            ct
+        );
+    }
+
+    /// <inheritdoc />
+    public async Task<NovelArchiveManifest?> GetNovelArchiveManifestAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return null;
+        var path = Path.Combine(dir, "archive", "manifest.json");
+        if (!File.Exists(path))
+            return null;
+        try
+        {
+            var text = await File.ReadAllTextAsync(path, ct);
+            return JsonSerializer.Deserialize<NovelArchiveManifest>(text);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SaveNovelArchiveManifestAsync(
+        string novelId,
+        NovelArchiveManifest manifest,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var archiveDir = Path.Combine(dir, "archive");
+        Directory.CreateDirectory(archiveDir);
+        await AtomicFile.WriteAllTextAsync(
+            Path.Combine(archiveDir, "manifest.json"),
+            JsonSerializer.Serialize(manifest),
+            ct
+        );
+    }
+
     /// <summary>清单变化 → 丢弃 novelId→目录 索引，下次读取按新清单重建。</summary>
     private void InvalidateNovelDirIndex() => _novelDirIndex = null;
 
@@ -238,11 +544,16 @@ public sealed class FileNovelStore : INovelStore
             EnhancementProfile = GetString(dict, "enhancement-profile") ?? "commercial",
             AutoDiagnose = GetBool(dict, "auto-diagnose", true),
             AutoEnhance = GetString(dict, "auto-enhance") ?? "semi",
+            CreationStage = YamlHelper.YamlToEnum(dict, "creation-stage", NovelStage.Unspecified),
             CreatedAt = GetDateTime(dict, "created-at"),
             UpdatedAt = GetDateTime(dict, "updated-at"),
             CompletionStatus = GetString(dict, "completion-status") ?? "ongoing",
             GenreParent = GetString(dict, "genre-parent") ?? "",
             Outline = GetString(dict, "outline") ?? "",
+            Premise = GetString(dict, "premise") ?? "",
+            CoreSparks = GetStringList(dict, "core-sparks"),
+            GenrePromise = GetString(dict, "genre-promise") ?? "",
+            MustKeep = GetStringList(dict, "must-keep"),
             Chapters = await chaptersTask,
             Characters = await charactersTask,
             Plotlines = await plotlinesTask,
@@ -293,8 +604,13 @@ public sealed class FileNovelStore : INovelStore
             EnhancementProfile = GetString(dict, "enhancement-profile") ?? "commercial",
             AutoDiagnose = GetBool(dict, "auto-diagnose", true),
             AutoEnhance = GetString(dict, "auto-enhance") ?? "semi",
+            CreationStage = YamlHelper.YamlToEnum(dict, "creation-stage", NovelStage.Unspecified),
             CompletionStatus = GetString(dict, "completion-status") ?? "ongoing",
             Outline = GetString(dict, "outline") ?? "",
+            Premise = GetString(dict, "premise") ?? "",
+            CoreSparks = GetStringList(dict, "core-sparks"),
+            GenrePromise = GetString(dict, "genre-promise") ?? "",
+            MustKeep = GetStringList(dict, "must-keep"),
             CreatedAt = GetDateTime(dict, "created-at"),
             UpdatedAt = GetDateTime(dict, "updated-at"),
         };
@@ -338,8 +654,17 @@ public sealed class FileNovelStore : INovelStore
                 EnhancementProfile = GetString(dict, "enhancement-profile") ?? "commercial",
                 AutoDiagnose = GetBool(dict, "auto-diagnose", true),
                 AutoEnhance = GetString(dict, "auto-enhance") ?? "semi",
+                CreationStage = YamlHelper.YamlToEnum(
+                    dict,
+                    "creation-stage",
+                    NovelStage.Unspecified
+                ),
                 CompletionStatus = GetString(dict, "completion-status") ?? "ongoing",
                 Outline = GetString(dict, "outline") ?? "",
+                Premise = GetString(dict, "premise") ?? "",
+                CoreSparks = GetStringList(dict, "core-sparks"),
+                GenrePromise = GetString(dict, "genre-promise") ?? "",
+                MustKeep = GetStringList(dict, "must-keep"),
                 CreatedAt = GetDateTime(dict, "created-at"),
                 UpdatedAt = GetDateTime(dict, "updated-at"),
             };
@@ -403,11 +728,16 @@ public sealed class FileNovelStore : INovelStore
             ["target-words"] = novel.TargetWords.ToString(CultureInfo.InvariantCulture),
             ["description"] = novel.Description,
             ["outline"] = novel.Outline,
+            ["premise"] = novel.Premise,
+            ["core-sparks"] = novel.CoreSparks,
+            ["genre-promise"] = novel.GenrePromise,
+            ["must-keep"] = novel.MustKeep,
             ["writing-style"] = novel.WritingStyle,
             ["target-audience"] = novel.TargetAudience,
             ["enhancement-profile"] = novel.EnhancementProfile,
             ["auto-diagnose"] = novel.AutoDiagnose,
             ["auto-enhance"] = novel.AutoEnhance,
+            ["creation-stage"] = YamlHelper.EnumToYaml(novel.CreationStage),
             ["completion-status"] = novel.CompletionStatus,
             ["created-at"] = (isNew ? DateTime.UtcNow : novel.CreatedAt).ToString(
                 "O",
@@ -574,6 +904,7 @@ public sealed class FileNovelStore : INovelStore
                     PlotlineIds = ParseIdList(meta.GetValueOrDefault("plotline-ids")),
                     CharacterIds = ParseIdList(meta.GetValueOrDefault("character-ids")),
                     Notes = meta.GetValueOrDefault("notes") ?? "",
+                    Retention = meta.GetValueOrDefault("retention") ?? "",
                     CreatedAt = ParseDateTime(meta.GetValueOrDefault("created-at")),
                     UpdatedAt = ParseDateTime(meta.GetValueOrDefault("updated-at")),
                 }
@@ -686,6 +1017,7 @@ public sealed class FileNovelStore : INovelStore
                     PlotlineIds = ParseIdList(meta.GetValueOrDefault("plotline-ids")),
                     CharacterIds = ParseIdList(meta.GetValueOrDefault("character-ids")),
                     Notes = meta.GetValueOrDefault("notes") ?? "",
+                    Retention = meta.GetValueOrDefault("retention") ?? "",
                     CreatedAt = ParseDateTime(meta.GetValueOrDefault("created-at")),
                     UpdatedAt = ParseDateTime(meta.GetValueOrDefault("updated-at")),
                     CharCount = body.Length,
@@ -802,6 +1134,7 @@ public sealed class FileNovelStore : INovelStore
             ["plotline-ids"] = string.Join(",", chapter.PlotlineIds),
             ["character-ids"] = string.Join(",", chapter.CharacterIds),
             ["notes"] = chapter.Notes,
+            ["retention"] = chapter.Retention,
             ["created-at"] = (isNew ? DateTime.UtcNow : chapter.CreatedAt).ToString(
                 "O",
                 CultureInfo.InvariantCulture
@@ -967,6 +1300,7 @@ public sealed class FileNovelStore : INovelStore
             ["plotline-ids"] = string.Join(",", chapter.PlotlineIds),
             ["character-ids"] = string.Join(",", chapter.CharacterIds),
             ["notes"] = chapter.Notes,
+            ["retention"] = chapter.Retention,
             ["created-at"] = chapter.CreatedAt.ToString("O", CultureInfo.InvariantCulture),
             ["updated-at"] = chapter.UpdatedAt.ToString("O", CultureInfo.InvariantCulture),
         };
@@ -1118,6 +1452,7 @@ public sealed class FileNovelStore : INovelStore
             Aliases = GetStringList(dict, "aliases"),
             Primary = GetBool(dict, "primary", false),
             Notes = GetString(dict, "notes") ?? "",
+            Arc = GetString(dict, "arc") ?? "",
             Status = YamlHelper.YamlToEnum(dict, "status", CharacterStatus.Active),
             FactionId = GetString(dict, "faction-id"),
             CurrentLocationId = GetString(dict, "current-location-id"),
@@ -1152,6 +1487,7 @@ public sealed class FileNovelStore : INovelStore
             Aliases = GetStringList(dict, "aliases"),
             Primary = GetBool(dict, "primary", false),
             Notes = GetString(dict, "notes") ?? "",
+            Arc = GetString(dict, "arc") ?? "",
             Status = YamlHelper.YamlToEnum(dict, "status", CharacterStatus.Active),
             FactionId = GetString(dict, "faction-id"),
             CurrentLocationId = GetString(dict, "current-location-id"),
@@ -1182,6 +1518,7 @@ public sealed class FileNovelStore : INovelStore
             Aliases = GetStringList(dict, "aliases"),
             Primary = GetBool(dict, "primary", false),
             Notes = GetString(dict, "notes") ?? "",
+            Arc = GetString(dict, "arc") ?? "",
             Status = YamlHelper.YamlToEnum(dict, "status", CharacterStatus.Active),
             FactionId = GetString(dict, "faction-id"),
             CurrentLocationId = GetString(dict, "current-location-id"),
@@ -1212,6 +1549,7 @@ public sealed class FileNovelStore : INovelStore
             ["aliases"] = character.Aliases,
             ["primary"] = character.Primary,
             ["notes"] = character.Notes,
+            ["arc"] = character.Arc,
             ["status"] = YamlHelper.EnumToYaml(character.Status),
             ["faction-id"] = character.FactionId,
             ["current-location-id"] = character.CurrentLocationId,
@@ -4073,6 +4411,7 @@ public sealed class FileNovelStore : INovelStore
             PlotlineIds = ParseIdList(meta.GetValueOrDefault("plotline-ids")),
             CharacterIds = ParseIdList(meta.GetValueOrDefault("character-ids")),
             Notes = meta.GetValueOrDefault("notes") ?? "",
+            Retention = meta.GetValueOrDefault("retention") ?? "",
             CreatedAt = ParseDateTime(meta.GetValueOrDefault("created-at")),
             UpdatedAt = ParseDateTime(meta.GetValueOrDefault("updated-at")),
         };
@@ -4638,6 +4977,7 @@ public sealed class FileNovelStore : INovelStore
                     PlotlineIds = ParseIdList(meta.GetValueOrDefault("plotline-ids")),
                     CharacterIds = ParseIdList(meta.GetValueOrDefault("character-ids")),
                     Notes = meta.GetValueOrDefault("notes") ?? "",
+                    Retention = meta.GetValueOrDefault("retention") ?? "",
                     CreatedAt = ParseDateTime(meta.GetValueOrDefault("created-at")),
                     UpdatedAt = ParseDateTime(meta.GetValueOrDefault("updated-at")),
                 };

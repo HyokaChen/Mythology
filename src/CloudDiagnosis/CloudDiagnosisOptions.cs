@@ -140,6 +140,15 @@ public sealed class CloudDiagnosisOptions
     /// <summary>去 AI 味检测最小正文长度；过短不调用云端（默认 50 字）。</summary>
     public int HumanizerMinContentChars { get; init; } = 50;
 
+    /// <summary>
+    /// 自动设定/大纲检查的防抖窗口（秒）。同一本小说同一类检查在此窗口内只跑一次；
+    /// 0 = 关闭防抖（测试/显式调试）。
+    /// </summary>
+    public int AutoCheckDebounceSeconds { get; init; } = 3;
+
+    /// <summary>自动设定/大纲检查的每会话上限（0 = 不限制）。</summary>
+    public int AutoCheckMaxPerSession { get; init; } = 24;
+
     /// <summary>双速自进化：会话内战术注入块上限（默认 20）。</summary>
     public int MaxInjectPerSession { get; init; } = 20;
 
@@ -278,6 +287,14 @@ public sealed class CloudDiagnosisOptions
             HumanizerMinContentChars = ParseInt(
                 config[ConfigurationKeys.CloudDiagnosisHumanizerMinContentChars],
                 50
+            ),
+            AutoCheckDebounceSeconds = Math.Max(
+                0,
+                ParseInt(config[ConfigurationKeys.CloudDiagnosisAutoCheckDebounceSeconds], 3)
+            ),
+            AutoCheckMaxPerSession = Math.Max(
+                0,
+                ParseInt(config[ConfigurationKeys.CloudDiagnosisAutoCheckMaxPerSession], 24)
             ),
             MaxInjectPerSession = ParseInt(
                 config[ConfigurationKeys.CloudDiagnosisEvolutionMaxInjectPerSession],

@@ -25,6 +25,7 @@ public static class SessionInternalMessages
         "[写作战术",
         "[风格观察]",
         "[人工裁决]",
+        "[本地自检]",
         "[系统通知]",
         "[系统提醒]",
         "[系统]",

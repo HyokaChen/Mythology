@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Core.Agent;
 using Core.Cloud;
 using Core.Data;
 using Core.Tools;
@@ -181,11 +182,37 @@ public sealed class AssociativeTriggerHook(
         var chapters = await store.GetChapters(novelId, ct);
         var titles = chapters.ToDictionary(c => c.Id, c => (c.Order, c.Title));
 
+        var scopeKey = chapter?.Id ?? QueryKey(arguments);
+        var groupKey = $"assoc:{novelId}:{scopeKey}";
+        var sourceVersion =
+            $"assoc:{scopeKey}:{string.Join("|", fresh.Select(hit => hit.Concept))}";
+        if (
+            agent.Messages.Any(message =>
+                HarnessEffectRegistry.TryGet(message, out var existing)
+                && string.Equals(existing.GroupKey, groupKey, StringComparison.Ordinal)
+                && string.Equals(existing.SourceVersion, sourceVersion, StringComparison.Ordinal)
+            )
+        )
+            return;
+        var effect = new HarnessEffect(
+            $"assoc:{novelId}:{scopeKey}:{sourceVersion}",
+            HarnessEffectSource.Associative,
+            novelId,
+            chapter is null ? HarnessEffectScope.Session : HarnessEffectScope.Chapter,
+            HarnessEffectPlane.Diagnosis,
+            sourceVersion,
+            DateTimeOffset.UtcNow,
+            InvalidationKeys: chapter is null
+                ? [$"novel:{novelId}"]
+                : [$"novel:{novelId}", $"chapter:{chapter.Id}"],
+            GroupKey: groupKey
+        );
         agent.InjectQueue.Enqueue(
             new LlmChatMessage(
                 ChatMessageRoles.User,
                 BuildMessage(chapter, fresh, isPreWrite, titles)
-            )
+            ),
+            effect
         );
     }
 

@@ -95,6 +95,9 @@ public sealed class WritingFlowHook(
     /// <summary>小说存储（实例方法体内直接可用主构造参数，辅助方法需字段）。</summary>
     private readonly INovelStore _store = store;
 
+    /// <summary>已加载 cadence 的小说；切换小说时重置会话缓存并从 store 回源。</summary>
+    private string? _cadenceNovelId;
+
     /// <summary>
     /// 工具调用前钩子（直接允许执行）。
     /// </summary>
@@ -122,6 +125,8 @@ public sealed class WritingFlowHook(
         if (string.IsNullOrEmpty(novelId))
             return;
 
+        await EnsureCadenceLoadedAsync(novelId, ct);
+
         // §16.5 方案 C（2026-08-28 产品决策）：会话边界 = 宿主进程生命周期。
         // 小说切换不结算（多本小说间切换是同一创作会话的常态，不应重置配额/刷额度）；
         // 结算由宿主退出（Host/Program、Desktop Shutdown）与跨会话自愈（GetOrCreate 回源）承担。
@@ -143,6 +148,16 @@ public sealed class WritingFlowHook(
             var chapters = await _store.GetChapters(novelId, ct);
             var chapter = chapters.FirstOrDefault(c => c.Id == chapterResult.Id);
             var title = chapter?.Title ?? "";
+
+            // 阶段 cadence：预写作/大纲阶段不做正文评分；Draft 默认静默，
+            // 只保留本体硬约束（死亡/组织覆灭/道具遗失/地点毁灭等）阻断。
+            var stage = StageCadence.For(novel.CreationStage);
+            if (!stage.AllowProseDiagnosis)
+            {
+                if (chapter is not null)
+                    await TryRunOntologyHarnessAsync(novel, chapter, ct);
+                return;
+            }
             CloudDiagnosisLogs.WritingFlowStarted(
                 _logger,
                 context.ToolName,
@@ -195,7 +210,8 @@ public sealed class WritingFlowHook(
                     SnapshotStale = _snapshotCache?.IsStale(
                         novelId,
                         chapters.Max(c => c.Order),
-                        chapters.Count
+                        chapters.Count,
+                        ChapterSetFingerprint.Compute(chapters)
                     )
                         ?? false,
                     // P3 §16.4：SceneGoal 自动填充
@@ -203,28 +219,17 @@ public sealed class WritingFlowHook(
                 };
 
                 // 本体 harness：硬偏差（Constraint 规则/死亡角色）优先本地修正，本轮不花云端积分。
-                if (_options is { OntologyHarnessEnabled: true })
-                {
-                    var harness = await OntologyHarnessEvaluator.EvaluateAsync(
-                        _store,
-                        novel,
-                        chapter,
-                        _options,
-                        ct
-                    );
-                    if (harness.BlocksCloud && harness.Render.Length > 0)
-                    {
-                        agent.InjectQueue.Enqueue(
-                            new LlmChatMessage(ChatMessageRoles.User, harness.Render)
-                        );
-                        return;
-                    }
-                }
+                if (await TryRunOntologyHarnessAsync(novel, chapter, ct))
+                    return;
 
-                if (_humanizerAudit is not null && _options.HumanizerAutoPassEnabled)
+                if (
+                    stage.AllowHumanizer
+                    && _humanizerAudit is not null
+                    && _options.HumanizerAutoPassEnabled
+                )
                 {
                     var auditOutcome = await _humanizerAudit.RunAsync(diagnosisInput, ct);
-                    InjectHumanizerOutcome(auditOutcome);
+                    InjectHumanizerOutcome(auditOutcome, novelId, chapter.Id);
                 }
             }
 
@@ -242,7 +247,8 @@ public sealed class WritingFlowHook(
                 // 必须在 input 构造之后、scheduler 调用之前，注入才能赶在同一轮 LLM 调用前。
                 var hintKey = $"{novelId}#{chapter.Order}";
                 if (
-                    _options is { MaterialHintsEnabled: true }
+                    stage.AllowMaterialHints
+                    && _options is { MaterialHintsEnabled: true }
                     && _knowledge is not null
                     && _hintCheckedChapters.Add(hintKey)
                 )
@@ -250,11 +256,11 @@ public sealed class WritingFlowHook(
                     var prompt = await TryFetchMaterialHintsAsync(input, chapter, ct);
                     if (!string.IsNullOrWhiteSpace(prompt) && _hintInjectedChapter != hintKey)
                     {
-                        agent.InjectQueue.Enqueue(
-                            new LlmChatMessage(
-                                ChatMessageRoles.User,
-                                $"{SignalBuilder.Prefix} 素材参考（可改写，可忽略）\n{prompt}"
-                            )
+                        EnqueueScoped(
+                            $"{SignalBuilder.Prefix} 素材参考（可改写，可忽略）\n{prompt}",
+                            HarnessEffectSource.Hint,
+                            novelId,
+                            chapter.Id
                         );
                         _hintInjectedChapter = hintKey;
                     }
@@ -264,11 +270,11 @@ public sealed class WritingFlowHook(
                 if (!decision.ShouldRun)
                 {
                     // §3.1：两层未命中 → 注入一行跳过说明，让 LLM 在信息充分下自主决策
-                    agent.InjectQueue.Enqueue(
-                        new LlmChatMessage(
-                            ChatMessageRoles.User,
-                            $"{SignalBuilder.Prefix} {decision.SkipReason}"
-                        )
+                    EnqueueScoped(
+                        $"{SignalBuilder.Prefix} {decision.SkipReason}",
+                        HarnessEffectSource.Diagnosis,
+                        novelId,
+                        chapter.Id
                     );
                     // 跳过轮 = 自然停顿点，可触发灵感（§7.2）
                     await TryInspireAsync(novelId, novel, chapters, ct: ct);
@@ -302,11 +308,11 @@ public sealed class WritingFlowHook(
 
                 if (budgetExhausted)
                 {
-                    agent.InjectQueue.Enqueue(
-                        new LlmChatMessage(
-                            ChatMessageRoles.User,
-                            $"{SignalBuilder.Prefix} 深度检查次数已用完；本轮仅使用基础检查。"
-                        )
+                    EnqueueScoped(
+                        $"{SignalBuilder.Prefix} 深度检查次数已用完；本轮仅使用基础检查。",
+                        HarnessEffectSource.Diagnosis,
+                        novelId,
+                        chapter.Id
                     );
                 }
 
@@ -315,11 +321,11 @@ public sealed class WritingFlowHook(
                 {
                     _usageLimitWarned = true;
                     _usageLowWarned = true; // 额度耗尽本轮不再重复余额预警
-                    agent.InjectQueue.Enqueue(
-                        new LlmChatMessage(
-                            ChatMessageRoles.User,
-                            $"{SignalBuilder.Prefix} 云端积分已耗尽；所有云端检查暂停，本地写作不受影响，充值或新账期后恢复。"
-                        )
+                    EnqueueScoped(
+                        $"{SignalBuilder.Prefix} 云端积分已耗尽；所有云端检查暂停，本地写作不受影响，充值或新账期后恢复。",
+                        HarnessEffectSource.Diagnosis,
+                        novelId,
+                        chapter.Id
                     );
                 }
 
@@ -331,13 +337,13 @@ public sealed class WritingFlowHook(
                 )
                 {
                     _usageLowWarned = true;
-                    agent.InjectQueue.Enqueue(
-                        new LlmChatMessage(
-                            ChatMessageRoles.User,
-                            $"{SignalBuilder.Prefix} 云端额度不足：本月剩余 {usageNow.RemainingUnits}/"
-                                + $"{usageNow.IncludedUnits} 点（已用 {usageNow.UsedUnits}）；"
-                                + "额度耗尽后云端检查会暂停。"
-                        )
+                    EnqueueScoped(
+                        $"{SignalBuilder.Prefix} 云端额度不足：本月剩余 {usageNow.RemainingUnits}/"
+                            + $"{usageNow.IncludedUnits} 点（已用 {usageNow.UsedUnits}）；"
+                            + "额度耗尽后云端检查会暂停。",
+                        HarnessEffectSource.Diagnosis,
+                        novelId,
+                        chapter.Id
                     );
                 }
 
@@ -362,8 +368,10 @@ public sealed class WritingFlowHook(
                     // 置于主诊断注入之后：DECISION 等待中被取消（OCE 上抛）时跳过进化写入。
                     await TryApplyEvolutionAsync(
                         novelId,
+                        input.ChapterId,
                         input.ChapterOrder,
                         profile.Genre,
+                        input.Chapters,
                         round,
                         localFindings,
                         ct
@@ -397,7 +405,7 @@ public sealed class WritingFlowHook(
             if (!string.IsNullOrEmpty(signal))
             {
                 // ★ P0d: Hook 信号改走 InjectQueue（系统生成，非用户意图，静默注入不渲染为 👤 气泡）
-                agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, signal));
+                EnqueueScoped(signal, HarnessEffectSource.Diagnosis, novelId, chapter?.Id);
             }
 
             // 本地降级轮也是自然停顿点（无 ACTION 时）
@@ -412,18 +420,157 @@ public sealed class WritingFlowHook(
         {
             // 信号注入失败不应阻塞工具调用流程
         }
+        finally
+        {
+            await PersistCadenceAsync(novelId);
+        }
+    }
+
+    /// <summary>切换小说时重置会话缓存，并从小说目录加载跨重启 cadence。</summary>
+    private async Task EnsureCadenceLoadedAsync(string novelId, CancellationToken ct)
+    {
+        if (string.Equals(_cadenceNovelId, novelId, StringComparison.Ordinal))
+            return;
+
+        _cadenceNovelId = novelId;
+        _hintCheckedChapters.Clear();
+        _hintInjectedChapter = null;
+        _autonomousDecisionRounds.Clear();
+        _lastInjectChapterKey = null;
+        _sessionInjects = 0;
+        _usageLowWarned = false;
+        _usageLimitWarned = false;
+        try
+        {
+            var state = await _store.GetHarnessCadenceAsync(novelId, ct);
+            _scheduler?.ApplyCadence(state ?? HarnessCadenceState.Empty);
+            if (state is null)
+                return;
+            _hintCheckedChapters.UnionWith(state.HintCheckedChapters);
+            _hintInjectedChapter = state.HintInjectedChapter;
+            foreach (var (key, rounds) in state.AutonomousDecisionRounds)
+                _autonomousDecisionRounds[key] = Math.Max(0, rounds);
+            _lastInjectChapterKey = state.LastInjectChapterKey;
+            _sessionInjects = Math.Max(0, state.SessionInjects);
+            _usageLowWarned = state.UsageLowWarned;
+            _usageLimitWarned = state.UsageLimitWarned;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // cadence 是派生控制状态；读取失败不阻断写作。
+        }
+    }
+
+    private async Task PersistCadenceAsync(string novelId)
+    {
+        if (!string.Equals(_cadenceNovelId, novelId, StringComparison.Ordinal))
+            return;
+        try
+        {
+            var scheduler = _scheduler?.CaptureCadence();
+            var state = new HarnessCadenceState(
+                scheduler?.BaseCheckedChapters ?? [],
+                scheduler?.DeepCheckedChapters ?? [],
+                scheduler?.RewriteCounts ?? new Dictionary<string, int>(StringComparer.Ordinal),
+                scheduler?.LastCheckedMaxOrder ?? 0,
+                _hintCheckedChapters.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+                _hintInjectedChapter,
+                new Dictionary<string, int>(_autonomousDecisionRounds, StringComparer.Ordinal),
+                _lastInjectChapterKey,
+                _sessionInjects,
+                _usageLowWarned,
+                _usageLimitWarned
+            );
+            await _store.SaveHarnessCadenceAsync(novelId, state, CancellationToken.None);
+        }
+        catch
+        {
+            // 控制状态落盘失败不影响本轮写作；下次从旧状态继续。
+        }
+    }
+
+    /// <summary>
+    /// 运行本体硬约束 gate；命中并注入后返回 true。Draft/预写作阶段也保留这条阻断。
+    /// </summary>
+    private async Task<bool> TryRunOntologyHarnessAsync(
+        Novel novel,
+        Chapter chapter,
+        CancellationToken ct
+    )
+    {
+        if (_options is not { Enabled: true, OntologyHarnessEnabled: true })
+            return false;
+
+        var harness = await OntologyHarnessEvaluator.EvaluateAsync(
+            _store,
+            novel,
+            chapter,
+            _options,
+            ct
+        );
+        if (!harness.BlocksCloud || harness.Render.Length == 0)
+            return false;
+
+        EnqueueScoped(
+            harness.Render,
+            HarnessEffectSource.Ontology,
+            novel.Id,
+            chapter.Id,
+            HarnessEffectPlane.Canon
+        );
+        return true;
+    }
+
+    /// <summary>
+    /// 写作流程消息统一带 effect provenance：章节撤回/变更集回滚可按
+    /// <c>novel:{id}</c>/<c>chapter:{id}</c> 失效，避免旧建议粘滞。
+    /// </summary>
+    private void EnqueueScoped(
+        string text,
+        HarnessEffectSource source,
+        string novelId,
+        string? chapterId,
+        HarnessEffectPlane plane = HarnessEffectPlane.Diagnosis
+    )
+    {
+        var keys = new List<string>(2) { $"novel:{novelId}" };
+        if (!string.IsNullOrEmpty(chapterId))
+            keys.Add($"chapter:{chapterId}");
+
+        var effect = new HarnessEffect(
+            $"flow:{source}:{novelId}:{chapterId ?? "book"}:{Guid.NewGuid():N}",
+            source,
+            novelId,
+            string.IsNullOrEmpty(chapterId) ? HarnessEffectScope.Book : HarnessEffectScope.Chapter,
+            plane,
+            string.IsNullOrEmpty(chapterId) ? $"novel:{novelId}" : $"chapter:{chapterId}",
+            DateTimeOffset.UtcNow,
+            InvalidationKeys: keys
+        );
+        agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, text), effect);
     }
 
     /// <summary>
     /// 注入自动去 AI 味信号：有 issue → action；无 issue → pass；云端失败 → 本地自检提醒。
     /// Skipped（过短/同内容/已达次数/开关关闭）静默，不误报「未完成」。
     /// </summary>
-    private void InjectHumanizerOutcome(HumanizerAuditOutcome? outcome)
+    private void InjectHumanizerOutcome(
+        HumanizerAuditOutcome? outcome,
+        string novelId,
+        string chapterId
+    )
     {
         if (outcome is null)
         {
-            agent.InjectQueue.Enqueue(
-                new LlmChatMessage(ChatMessageRoles.User, SignalBuilder.HumanizerUnavailableMessage)
+            EnqueueScoped(
+                SignalBuilder.HumanizerUnavailableMessage,
+                HarnessEffectSource.Humanizer,
+                novelId,
+                chapterId
             );
             return;
         }
@@ -432,8 +579,11 @@ public sealed class WritingFlowHook(
             return;
 
         if (outcome.Report is { } report)
-            agent.InjectQueue.Enqueue(
-                new LlmChatMessage(ChatMessageRoles.User, SignalBuilder.Format(report, []))
+            EnqueueScoped(
+                SignalBuilder.Format(report, []),
+                HarnessEffectSource.Humanizer,
+                novelId,
+                chapterId
             );
     }
 
@@ -502,25 +652,33 @@ public sealed class WritingFlowHook(
         if (matchingPlotline is not null)
             return $"回收伏笔：{matchingPlotline.Name}";
 
-        // 优先级2：LLM 上一轮输出提取（最近 Assistant 消息，排除 tool 结果）
-        var assistantGoal = agent
-            .Messages.LastOrDefault(m =>
-                m.Role == ChatMessageRoles.Assistant && !string.IsNullOrWhiteSpace(m.Content)
+        return ResolveSceneGoalFromMessages(agent.Messages);
+    }
+
+    /// <summary>
+    /// 从消息历史提取 SceneGoal：Assistant 排除系统提醒，User 排除内部注入。
+    /// 内部 [自动检查]/[云端诊断]/[本体 harness] 不是作者意图。
+    /// </summary>
+    internal static string? ResolveSceneGoalFromMessages(IReadOnlyList<LlmChatMessage> messages)
+    {
+        var assistantGoal = messages
+            .LastOrDefault(m =>
+                m.Role == ChatMessageRoles.Assistant
+                && !string.IsNullOrWhiteSpace(m.Content)
+                && !SessionInternalMessages.IsSystemAssistantMessage(m.Content)
             )
             ?.Content;
         if (ExtractSceneGoal(assistantGoal) is { } fromAssistant)
             return fromAssistant;
 
-        // 优先级3：用户输入指令提取（最近 User 消息）
-        var userGoal = agent
-            .Messages.LastOrDefault(m =>
-                m.Role == ChatMessageRoles.User && !string.IsNullOrWhiteSpace(m.Content)
+        var userGoal = messages
+            .LastOrDefault(m =>
+                m.Role == ChatMessageRoles.User
+                && !string.IsNullOrWhiteSpace(m.Content)
+                && !SessionInternalMessages.IsInjectedUserMessage(m.Content)
             )
             ?.Content;
-        if (ExtractSceneGoal(userGoal) is { } fromUser)
-            return fromUser;
-
-        return null;
+        return ExtractSceneGoal(userGoal);
     }
 
     /// <summary>
@@ -665,7 +823,12 @@ public sealed class WritingFlowHook(
             ct.ThrowIfCancellationRequested();
             if (bridge.TryAutoContinue(decisionOutcome, input.NovelId) is { } autoVerdict)
             {
-                agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, autoVerdict));
+                EnqueueScoped(
+                    autoVerdict,
+                    HarnessEffectSource.Decision,
+                    input.NovelId,
+                    input.ChapterId
+                );
                 return true; // 不是人工介入，不 NotifyIntervention
             }
 
@@ -675,7 +838,12 @@ public sealed class WritingFlowHook(
                 { } repeated
             )
             {
-                agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, repeated));
+                EnqueueScoped(
+                    repeated,
+                    HarnessEffectSource.Decision,
+                    input.NovelId,
+                    input.ChapterId
+                );
                 _monotony?.NotifyIntervention();
                 return true;
             }
@@ -692,11 +860,11 @@ public sealed class WritingFlowHook(
             if (skipReason is not null)
             {
                 // 频率上限由调度器 TryConsumeDecisionSlot() 在 Decide 前控制
-                agent.InjectQueue.Enqueue(
-                    new LlmChatMessage(
-                        ChatMessageRoles.User,
-                        $"{SignalBuilder.Prefix} 场景规划建议继续自动迭代（{skipReason}）"
-                    )
+                EnqueueScoped(
+                    $"{SignalBuilder.Prefix} 场景规划建议继续自动迭代（{skipReason}）",
+                    HarnessEffectSource.Diagnosis,
+                    input.NovelId,
+                    input.ChapterId
                 );
                 _monotony?.NotifyIntervention();
                 return true; // 视为已处理（避免叠加灵感）
@@ -714,16 +882,16 @@ public sealed class WritingFlowHook(
                 var attempt = _autonomousDecisionRounds.GetValueOrDefault(key) + 1;
                 _autonomousDecisionRounds[key] = attempt;
                 var maxRounds = Math.Clamp(_options.AutonomousRepairMaxRounds, 1, 10);
-                agent.InjectQueue.Enqueue(
-                    new LlmChatMessage(
-                        ChatMessageRoles.User,
-                        SignalBuilder.FormatAutonomousDecision(
-                            decisionOutcome,
-                            localFindings,
-                            attempt,
-                            maxRounds
-                        )
-                    )
+                EnqueueScoped(
+                    SignalBuilder.FormatAutonomousDecision(
+                        decisionOutcome,
+                        localFindings,
+                        attempt,
+                        maxRounds
+                    ),
+                    HarnessEffectSource.Decision,
+                    input.NovelId,
+                    input.ChapterId
                 );
                 return true;
             }
@@ -731,11 +899,11 @@ public sealed class WritingFlowHook(
             // P3 §16.2 频率红线：每会话最多 DecisionMaxPerSession 次 DECISION
             if (_scheduler is not null && !_scheduler.TryConsumeDecisionSlot())
             {
-                agent.InjectQueue.Enqueue(
-                    new LlmChatMessage(
-                        ChatMessageRoles.User,
-                        $"{SignalBuilder.Prefix} 本轮需要作者决定的问题已达会话上限，按建议继续自动迭代"
-                    )
+                EnqueueScoped(
+                    $"{SignalBuilder.Prefix} 本轮需要作者决定的问题已达会话上限，按建议继续自动迭代",
+                    HarnessEffectSource.Diagnosis,
+                    input.NovelId,
+                    input.ChapterId
                 );
                 _monotony?.NotifyIntervention();
                 return true;
@@ -748,7 +916,12 @@ public sealed class WritingFlowHook(
                 input.ChapterOrder
             );
             if (!string.IsNullOrEmpty(verdict))
-                agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, verdict));
+                EnqueueScoped(
+                    verdict,
+                    HarnessEffectSource.Decision,
+                    input.NovelId,
+                    input.ChapterId
+                );
             _monotony?.NotifyIntervention();
             return true;
         }
@@ -760,11 +933,11 @@ public sealed class WritingFlowHook(
         // 不触发修复/人工裁决；注入一行跳过说明，避免落入 PASS 文案（“综合=0 可按计划推进”）。
         if (round.ScenePlan is { Verdict.Label: "内容不足" })
         {
-            agent.InjectQueue.Enqueue(
-                new LlmChatMessage(
-                    ChatMessageRoles.User,
-                    $"{SignalBuilder.Prefix} 本轮跳过（当前章实质性内容不足，未产出评分；继续写作后下一轮自动恢复诊断）"
-                )
+            EnqueueScoped(
+                $"{SignalBuilder.Prefix} 本轮跳过（当前章实质性内容不足，未产出评分；继续写作后下一轮自动恢复诊断）",
+                HarnessEffectSource.Diagnosis,
+                input.NovelId,
+                input.ChapterId
             );
             return false; // 无 ACTION/DECISION → 不阻断灵感互斥语义
         }
@@ -809,7 +982,7 @@ public sealed class WritingFlowHook(
             _hintInjectedChapter = hintKey;
         }
 
-        agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, text));
+        EnqueueScoped(text, HarnessEffectSource.Diagnosis, input.NovelId, input.ChapterId);
         return hasAction;
     }
 
@@ -840,8 +1013,10 @@ public sealed class WritingFlowHook(
     /// </summary>
     private async Task TryApplyEvolutionAsync(
         string novelId,
+        string chapterId,
         int chapterOrder,
         string genre,
+        IReadOnlyList<Chapter> chapters,
         CloudRound round,
         IReadOnlyList<DiagnosisFinding> localFindings,
         CancellationToken ct
@@ -882,10 +1057,17 @@ public sealed class WritingFlowHook(
             }
 
             // ── 2. 结算：本小说此前注入、且早于本章的待结算项一次结清 ──
-            // 无论结果如何都出队——晚到章节不再回溯归因，避免错误归因（断更缺口 abstain）。
+            // 用 chapter ID 的当前 order 判断“早于本章”；重排后不会把结算落到错误章。
+            // 找不到 chapter ID（删除/旧账本无 ID）时 abstain，不回溯归因。
+            var orderById = chapters
+                .Where(c => c.Order > 0)
+                .ToDictionary(c => c.Id, c => c.Order, StringComparer.Ordinal);
             foreach (
                 var pending in ledger
-                    .PendingInjections.Where(p => p.NovelId == novelId && p.Chapter < chapterOrder)
+                    .PendingInjections.Where(p =>
+                        p.NovelId == novelId
+                        && IsEarlierInjection(p, orderById, chapterId, chapterOrder)
+                    )
                     .ToList()
             )
             {
@@ -918,7 +1100,8 @@ public sealed class WritingFlowHook(
             }
 
             // ── 4. 注入：历史验证战术块（每章至多一次、会话封顶、字符预算） ──
-            if (_lastInjectChapterKey == $"{novelId}#{chapterOrder}")
+            var chapterKey = $"{novelId}#{chapterId}";
+            if (_lastInjectChapterKey == chapterKey)
                 return;
             if (_sessionInjects >= (_options?.MaxInjectPerSession ?? 20))
                 return;
@@ -934,10 +1117,10 @@ public sealed class WritingFlowHook(
                 return;
 
             var (block, included) = BuildTacticBlock(picks);
-            agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, block));
+            EnqueueScoped(block, HarnessEffectSource.Diagnosis, novelId, chapterId);
             foreach (var pick in included)
-                await ledger.InjectAsync(novelId, chapterOrder, pick, ct);
-            _lastInjectChapterKey = $"{novelId}#{chapterOrder}";
+                await ledger.InjectAsync(novelId, chapterId, chapterOrder, pick, ct);
+            _lastInjectChapterKey = chapterKey;
             _sessionInjects++;
         }
         catch (OperationCanceledException)
@@ -949,6 +1132,26 @@ public sealed class WritingFlowHook(
         {
             // 双速自进化失败静默：不得阻塞诊断主流程（对齐本文件既有降级红线）
         }
+    }
+
+    /// <summary>
+    /// 待结算注入是否早于当前章：优先用 chapter ID 的当前 order；
+    /// 旧账本无 chapter ID 时才退回注入时的章序。
+    /// </summary>
+    internal static bool IsEarlierInjection(
+        PendingInjection pending,
+        IReadOnlyDictionary<string, int> orderById,
+        string currentChapterId,
+        int currentOrder
+    )
+    {
+        if (!string.IsNullOrEmpty(pending.ChapterId))
+        {
+            return orderById.TryGetValue(pending.ChapterId, out var order)
+                && order < currentOrder
+                && !string.Equals(pending.ChapterId, currentChapterId, StringComparison.Ordinal);
+        }
+        return pending.Chapter < currentOrder;
     }
 
     /// <summary>
@@ -1059,16 +1262,11 @@ public sealed class WritingFlowHook(
                     Math.Max(1, _options?.MonotonyFlatWindow ?? 5)
                 );
 
-        agent.InjectQueue.Enqueue(
-            new LlmChatMessage(
-                ChatMessageRoles.User,
-                _monotony.BuildInspirationMessage(
-                    autoAdvances,
-                    flatCount,
-                    absentSupporting,
-                    dormant
-                )
-            )
+        EnqueueScoped(
+            _monotony.BuildInspirationMessage(autoAdvances, flatCount, absentSupporting, dormant),
+            HarnessEffectSource.Diagnosis,
+            novelId,
+            chapterId: null
         );
 
         int? orderOfPlanned(Plotline p) =>

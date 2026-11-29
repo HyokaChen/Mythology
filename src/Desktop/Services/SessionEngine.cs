@@ -375,6 +375,9 @@ public sealed class SessionEngine(
         if (m.Role == MessageRole.Assistant && !string.IsNullOrEmpty(m.ToolCallsJson))
             RestoreToolCallsFromJson(m.ToolCallsJson, msg);
 
+        if (m.Effect is { } effect)
+            HarnessEffectRegistry.Set(msg, effect);
+
         return msg;
     }
 
@@ -470,6 +473,7 @@ public sealed class SessionEngine(
         agent.CurrentNovelId = novelId;
         _sessionPersistenceFaulted = false;
         LoadSessionTodosOrEmpty(_sessionId);
+        await HarnessEffectRegistry.LoadFromStoreAsync(novelStore, novelId);
 
         // LLM 仅加载 compact 后的上下文消息
         await RestoreContextFromDbAsync(_sessionId);

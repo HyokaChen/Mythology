@@ -211,7 +211,7 @@ public sealed class TacticLedgerTests : IDisposable
             ct
         );
         var tactic = ledger.Find(tacticId)!;
-        await ledger.InjectAsync(Novel, 12, tactic, ct);
+        await ledger.InjectAsync(Novel, "ch12", 12, tactic, ct);
         await ledger.DiagnoseAsync(Novel, 12, Genre, "action", ["S-1(节奏)"], ["节奏"], ct);
         await ledger.VerdictAsync(Novel, 13, tactic, pass: false, ct);
 
@@ -230,6 +230,7 @@ public sealed class TacticLedgerTests : IDisposable
         using (var inject = JsonDocument.Parse(lines[1]))
         {
             Assert.Equal("inject", inject.RootElement.GetProperty("kind").GetString());
+            Assert.Equal("ch12", inject.RootElement.GetProperty("chapter-id").GetString());
             Assert.Equal(12, inject.RootElement.GetProperty("chapter").GetInt32());
             Assert.True(inject.RootElement.GetProperty("ts").GetInt64() > 0);
         }

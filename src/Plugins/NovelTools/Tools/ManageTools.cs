@@ -186,6 +186,7 @@ public sealed class ManageCharacterTool(INovelStore store, RetrievalKernel? kern
             Motivation = args.Motivation ?? "",
             Habits = args.Habits ?? "",
             Weakness = args.Weakness ?? "",
+            Arc = args.Arc ?? "",
             FactionId = factionId,
         };
         await EntityFieldWriter.SaveAsync(store, character, new MembershipBefore(), ct);
@@ -273,6 +274,7 @@ public sealed class ManageCharacterTool(INovelStore store, RetrievalKernel? kern
             ("动机", character.Motivation, args.Motivation),
             ("习惯", character.Habits, args.Habits),
             ("弱点", character.Weakness, args.Weakness),
+            ("人物弧线", character.Arc, args.Arc),
             ("组织", character.FactionId, newFactionId)
         );
 
@@ -294,6 +296,8 @@ public sealed class ManageCharacterTool(INovelStore store, RetrievalKernel? kern
             character.Habits = args.Habits;
         if (args.Weakness is not null)
             character.Weakness = args.Weakness;
+        if (args.Arc is not null)
+            character.Arc = args.Arc;
         character.FactionId = newFactionId;
 
         await EntityFieldWriter.SaveAsync(store, character, before, ct);
@@ -350,7 +354,7 @@ public sealed class ManageCharacterTool(INovelStore store, RetrievalKernel? kern
             _ => character.Role.ToString(),
         };
         var text =
-            $"角色: {character.Name}\n性别: {(string.IsNullOrEmpty(character.Gender) ? "未设定" : character.Gender)}\n年龄: {(string.IsNullOrEmpty(character.Age) ? "未设定" : character.Age)}\n定位: {roleLabel}\n性格: {character.Personality}\n外貌: {character.Appearance}\n背景: {character.Background}\n动机: {character.Motivation}";
+            $"角色: {character.Name}\n性别: {(string.IsNullOrEmpty(character.Gender) ? "未设定" : character.Gender)}\n年龄: {(string.IsNullOrEmpty(character.Age) ? "未设定" : character.Age)}\n定位: {roleLabel}\n性格: {character.Personality}\n外貌: {character.Appearance}\n背景: {character.Background}\n动机: {character.Motivation}\n人物弧线: {character.Arc}";
         return Ok(text, character.Id, character.Name);
     }
 
@@ -456,6 +460,9 @@ public sealed record ManageCharacterParams
 
     [Description("弱点/缺陷，如「固执、过于自信」")]
     public string? Weakness { get; init; }
+
+    [Description("人物弧线：want / need / wound / change / arc stage。作者意图，不得自动改写")]
+    public string? Arc { get; init; }
 
     [Description("所属组织/门派ID")]
     public string? FactionId { get; init; }

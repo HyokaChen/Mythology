@@ -56,6 +56,98 @@ public class ManageToolsTests
         var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
 
         Assert.False(result.IsError);
+        var created = await store.GetAllNovels();
+        var novel = Assert.Single(created, n => n.Title == "新小说");
+        Assert.Equal(NovelStage.Spark, novel.CreationStage);
+    }
+
+    [Fact]
+    public async Task ManageNovelTool_Update_ChangesCreationStage()
+    {
+        var store = CreateStoreWithNovel();
+        var tool = new ManageNovelTool(store);
+        var args = JsonDocument
+            .Parse(
+                """{"action":"update","novel-id":"n1","stage":"draft","acknowledge-gate":true}"""
+            )
+            .RootElement;
+
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.False(result.IsError);
+        Assert.Equal(NovelStage.Draft, (await store.GetNovel("n1"))!.CreationStage);
+    }
+
+    [Fact]
+    public async Task ManageNovelTool_Update_RejectsUnknownStage()
+    {
+        var store = CreateStoreWithNovel();
+        var tool = new ManageNovelTool(store);
+        var args = JsonDocument
+            .Parse("""{"action":"update","novel-id":"n1","stage":"unknown"}""")
+            .RootElement;
+
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.True(result.IsError);
+        Assert.Equal(NovelStage.Unspecified, (await store.GetNovel("n1"))!.CreationStage);
+    }
+
+    [Fact]
+    public async Task ManageNovelTool_Gate_ReportsMissingPremiseWithoutWriting()
+    {
+        var store = CreateStoreWithNovel();
+        var tool = new ManageNovelTool(store);
+        var args = JsonDocument
+            .Parse("""{"action":"gate","novel-id":"n1","stage":"premise"}""")
+            .RootElement;
+
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.False(result.IsError);
+        var text = Assert.Single(result.Content.OfType<TextContent>()).Text;
+        Assert.Contains("premise.missing", text);
+        Assert.Equal(NovelStage.Unspecified, (await store.GetNovel("n1"))!.CreationStage);
+    }
+
+    [Fact]
+    public async Task ManageNovelTool_Update_PersistsIntentAndUsesItForGate()
+    {
+        var store = CreateStoreWithNovel();
+        var tool = new ManageNovelTool(store);
+        var args = JsonDocument
+            .Parse(
+                """{"action":"update","novel-id":"n1","stage":"premise","premise":"少年为救妹妹闯入仙门","genre-promise":"男频升级流","core-sparks":["雨夜拔剑","宗门反杀"],"must-keep":["妹妹的眼睛"]}"""
+            )
+            .RootElement;
+
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.False(result.IsError);
+        var novel = (await store.GetNovel("n1"))!;
+        Assert.Equal(NovelStage.Premise, novel.CreationStage);
+        Assert.Equal("少年为救妹妹闯入仙门", novel.Premise);
+        Assert.Equal(["雨夜拔剑", "宗门反杀"], novel.CoreSparks);
+        Assert.Equal("男频升级流", novel.GenrePromise);
+        Assert.Equal(["妹妹的眼睛"], novel.MustKeep);
+        var text = Assert.Single(result.Content.OfType<TextContent>()).Text;
+        Assert.DoesNotContain("premise.missing", text);
+    }
+
+    [Fact]
+    public async Task ManageNovelTool_Update_StageGateRequiresAcknowledgement()
+    {
+        var store = CreateStoreWithNovel();
+        var tool = new ManageNovelTool(store);
+        var args = JsonDocument
+            .Parse("""{"action":"update","novel-id":"n1","stage":"draft"}""")
+            .RootElement;
+
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.True(result.IsError);
+        Assert.Contains("阶段未切换", Assert.Single(result.Content.OfType<TextContent>()).Text);
+        Assert.Equal(NovelStage.Unspecified, (await store.GetNovel("n1"))!.CreationStage);
     }
 
     [Fact]
@@ -157,6 +249,25 @@ public class ManageToolsTests
             Assert.Fail($"Tool returned error: {errorText}");
         }
         Assert.False(result.IsError);
+    }
+
+    [Fact]
+    public async Task ManageCharacterTool_Create_PersistsArc()
+    {
+        var store = new FakeNovelStore();
+        await store.SaveNovel(new Novel { Id = "n1", Title = "T" });
+        var tool = new ManageCharacterTool(store);
+
+        var args = JsonDocument
+            .Parse(
+                """{"action":"create","novel-id":"n1","name":"林默","role":"protagonist","arc":"want: 救妹 / need: 接受代价"}"""
+            )
+            .RootElement;
+        var result = await tool.ExecuteAsync("call1", args, CancellationToken.None);
+
+        Assert.False(result.IsError);
+        var character = Assert.Single(await store.GetCharacters("n1"));
+        Assert.Equal("want: 救妹 / need: 接受代价", character.Arc);
     }
 
     [Fact]

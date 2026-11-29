@@ -97,6 +97,7 @@ public static class OntologyHarnessPolicy
             .Take(5)
             .ToList();
 
+        var chapterOrder = BuildChapterOrder(novel, chapter);
         var signals = new List<HarnessSignal>();
 
         // 规则偏差
@@ -152,7 +153,15 @@ public static class OntologyHarnessPolicy
             {
                 continue;
             }
-            if (character.Status == CharacterStatus.Deceased)
+            var status = ResolveStatus(
+                view,
+                EntityType.Character,
+                id,
+                chapterOrder,
+                chapter.Order,
+                character.Status
+            );
+            if (status == CharacterStatus.Deceased)
             {
                 signals.Add(
                     new HarnessSignal(
@@ -173,7 +182,7 @@ public static class OntologyHarnessPolicy
                     )
                 );
             }
-            else if (character.Status == CharacterStatus.Missing)
+            else if (status == CharacterStatus.Missing)
             {
                 signals.Add(
                     new HarnessSignal(
@@ -192,7 +201,7 @@ public static class OntologyHarnessPolicy
         }
 
         // 悬空引用
-        var exists = BuildExistence(novel);
+        var exists = BuildExistence(novel, view, chapterOrder, chapter.Order);
         foreach (var (type, id) in SceneReferences(scenes, chapter))
         {
             if (string.IsNullOrWhiteSpace(id) || exists.Contains((type, id)))
@@ -216,7 +225,10 @@ public static class OntologyHarnessPolicy
 
         // 状态一致性：组织覆灭/道具遗失/地点毁灭/情节线解决后的悬空使用
         var dissolvedFactions = novel
-            .Factions.Where(f => f.Status == FactionStatus.Dissolved)
+            .Factions.Where(f =>
+                ResolveStatus(view, EntityType.Faction, f.Id, chapterOrder, chapter.Order, f.Status)
+                == FactionStatus.Dissolved
+            )
             .Select(f => f.Id)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var character in novel.Characters)
@@ -249,7 +261,11 @@ public static class OntologyHarnessPolicy
         }
 
         var unavailableItems = novel
-            .Items.Where(i => i.Status is ItemStatus.Lost or ItemStatus.Destroyed)
+            .Items.Where(i =>
+                ResolveStatus(view, EntityType.Item, i.Id, chapterOrder, chapter.Order, i.Status)
+                    is ItemStatus.Lost
+                        or ItemStatus.Destroyed
+            )
             .ToDictionary(i => i.Id, i => i, StringComparer.Ordinal);
         foreach (var scene in scenes)
         {
@@ -257,12 +273,20 @@ public static class OntologyHarnessPolicy
             {
                 if (unavailableItems.TryGetValue(itemId, out var item))
                 {
+                    var itemStatus = ResolveStatus(
+                        view,
+                        EntityType.Item,
+                        itemId,
+                        chapterOrder,
+                        chapter.Order,
+                        item.Status
+                    );
                     signals.Add(
                         new HarnessSignal(
                             Id: $"drift.lost-item-used:{scene.Id}:{itemId}",
                             Kind: HarnessSignalKind.Drift,
                             Severity: HarnessSeverity.Warning,
-                            Title: $"场景使用了已{item.Status}的道具「{item.Name}」",
+                            Title: $"场景使用了已{itemStatus}的道具「{item.Name}」",
                             Detail: $"场景「{scene.Title}」的 item-ids 含该道具",
                             Prescription: "改为回忆/提及，或先登记道具恢复",
                             SuggestedTool: "record_evolution",
@@ -275,7 +299,18 @@ public static class OntologyHarnessPolicy
         }
 
         var ruinedLocations = novel
-            .Locations.Where(l => l.Status is LocationStatus.Destroyed or LocationStatus.Sealed)
+            .Locations.Where(l =>
+                ResolveStatus(
+                    view,
+                    EntityType.Location,
+                    l.Id,
+                    chapterOrder,
+                    chapter.Order,
+                    l.Status
+                )
+                    is LocationStatus.Destroyed
+                        or LocationStatus.Sealed
+            )
             .ToDictionary(l => l.Id, l => l, StringComparer.Ordinal);
         foreach (var scene in scenes)
         {
@@ -284,12 +319,20 @@ public static class OntologyHarnessPolicy
                 && ruinedLocations.TryGetValue(scene.LocationId, out var location)
             )
             {
+                var locationStatus = ResolveStatus(
+                    view,
+                    EntityType.Location,
+                    location.Id,
+                    chapterOrder,
+                    chapter.Order,
+                    location.Status
+                );
                 signals.Add(
                     new HarnessSignal(
                         Id: $"drift.destroyed-location:{scene.Id}:{location.Id}",
                         Kind: HarnessSignalKind.Drift,
                         Severity: HarnessSeverity.Critical,
-                        Title: $"场景发生在已{location.Status}的地点「{location.Name}」",
+                        Title: $"场景发生在已{locationStatus}的地点「{location.Name}」",
                         Detail: $"场景「{scene.Title}」的 location-id 指向该地点",
                         Prescription: "改到可用地点，或先登记地点恢复/替代",
                         SuggestedTool: "manage_scene",
@@ -300,16 +343,26 @@ public static class OntologyHarnessPolicy
             }
         }
 
-        var closedPlotlines = novel
-            .Plotlines.Where(p => p.Status is PlotlineStatus.Resolved or PlotlineStatus.Abandoned)
-            .ToDictionary(p => p.Id, p => p, StringComparer.Ordinal);
         var chapterPlotlineRefs = chapter
             .PlotlineIds.Concat(scenes.SelectMany(s => s.PlotlineIds))
             .Distinct(StringComparer.Ordinal);
         foreach (var plotlineId in chapterPlotlineRefs)
         {
+            var plotline = novel.Plotlines.FirstOrDefault(p =>
+                string.Equals(p.Id, plotlineId, StringComparison.Ordinal)
+            );
+            if (plotline is null)
+                continue;
+            var plotlineStatus = ResolveStatus(
+                view,
+                EntityType.Plotline,
+                plotline.Id,
+                chapterOrder,
+                chapter.Order,
+                plotline.Status
+            );
             if (
-                closedPlotlines.TryGetValue(plotlineId, out var plotline)
+                (plotlineStatus is PlotlineStatus.Resolved or PlotlineStatus.Abandoned)
                 && !string.Equals(
                     plotline.ResolvedAtChapterId,
                     chapter.Id,
@@ -322,7 +375,7 @@ public static class OntologyHarnessPolicy
                         Id: $"drift.resolved-plotline:{plotline.Id}",
                         Kind: HarnessSignalKind.Drift,
                         Severity: HarnessSeverity.Warning,
-                        Title: $"本章推进了已{plotline.Status}的情节线「{plotline.Name}」",
+                        Title: $"本章推进了已{plotlineStatus}的情节线「{plotline.Name}」",
                         Detail: "章节/场景仍引用该情节线",
                         Prescription: "确认是否需要重新激活，或从本章引用中移除",
                         SuggestedTool: "record_evolution",
@@ -334,11 +387,13 @@ public static class OntologyHarnessPolicy
         }
 
         // 未登记死亡（正文检测的特例）
+        var deceasedAsOf = BuildDeceasedAsOf(novel, view, chapterOrder, chapter.Order);
         foreach (
             var death in DeathCandidateDetector.Detect(
                 novel,
                 chapter,
-                view.GetChapterStateChanges(chapter.Id)
+                view.GetChapterCommittedStateChanges(chapter.Id),
+                deceasedAsOf
             )
         )
         {
@@ -390,11 +445,19 @@ public static class OntologyHarnessPolicy
         // 卡顿：情节线停转
         foreach (var plotline in novel.Plotlines)
         {
-            if (!string.IsNullOrWhiteSpace(plotline.ResolvedAtChapterId))
+            var plotlineStatus = ResolveStatus(
+                view,
+                EntityType.Plotline,
+                plotline.Id,
+                chapterOrder,
+                chapter.Order,
+                plotline.Status
+            );
+            if (plotlineStatus is PlotlineStatus.Resolved or PlotlineStatus.Abandoned)
             {
                 continue;
             }
-            var lastOrder = LastPlotlineOrder(novel, plotline.Id);
+            var lastOrder = LastPlotlineOrder(novel, plotline.Id, chapter.Order);
             if (lastOrder is null || chapter.Order - lastOrder.Value < options.StallWindow)
             {
                 continue;
@@ -436,7 +499,10 @@ public static class OntologyHarnessPolicy
         }
 
         // 卡顿：本章无状态记录
-        if (chapter.Content.Length > 800 && view.GetChapterStateChanges(chapter.Id).Count == 0)
+        if (
+            chapter.Content.Length > 800
+            && view.GetChapterCommittedStateChanges(chapter.Id).Count == 0
+        )
         {
             signals.Add(
                 new HarnessSignal(
@@ -461,8 +527,12 @@ public static class OntologyHarnessPolicy
             .ThenBy(s => s.Id, StringComparer.Ordinal)
             .Take(Math.Max(1, options.MaxSignals))
             .ToList();
+        // 只有 canon 平面的 Drift 硬矛盾可以阻断云端；plan/intent/quality 不参与硬阻断。
         var blocksCloud =
-            options.GateCloud && selected.Any(s => s.Severity == HarnessSeverity.Critical);
+            options.GateCloud
+            && selected.Any(s =>
+                s.Severity == HarnessSeverity.Critical && s.Kind == HarnessSignalKind.Drift
+            );
         return new OntologyHarnessResult(
             selected,
             material,
@@ -523,21 +593,111 @@ public static class OntologyHarnessPolicy
     private static string TitleOf(WorldRule rule) =>
         !string.IsNullOrWhiteSpace(rule.Description) ? rule.Description : rule.Type;
 
-    private static HashSet<(EntityType Type, string Id)> BuildExistence(Novel novel)
+    private static HashSet<(EntityType Type, string Id)> BuildExistence(
+        Novel novel,
+        EntityTimelineView view,
+        IReadOnlyDictionary<string, int> chapterOrder,
+        int currentOrder
+    )
     {
+        // 出场记录按实体聚合一次，避免每个引用都重新扫全量记录。
+        var appearanceOrders = new Dictionary<(EntityType, string), List<int>>();
+        foreach (var record in view.AllAppearances)
+        {
+            if (!chapterOrder.TryGetValue(record.ChapterId, out var order))
+                continue;
+            var key = (record.EntityType, record.EntityId);
+            if (!appearanceOrders.TryGetValue(key, out var orders))
+            {
+                orders = [];
+                appearanceOrders[key] = orders;
+            }
+            orders.Add(order);
+        }
+
+        bool Exists(EntityType type, string id)
+        {
+            // 没有出场记录 = 无法证明“未来才出现”，保守按存在处理（避免旧书误报）。
+            if (!appearanceOrders.TryGetValue((type, id), out var orders) || orders.Count == 0)
+                return true;
+            return orders.Any(order => order <= currentOrder);
+        }
+
         var result = new HashSet<(EntityType, string)>();
         foreach (var c in novel.Characters)
-            result.Add((EntityType.Character, c.Id));
+            if (Exists(EntityType.Character, c.Id))
+                result.Add((EntityType.Character, c.Id));
         foreach (var f in novel.Factions)
-            result.Add((EntityType.Faction, f.Id));
+            if (Exists(EntityType.Faction, f.Id))
+                result.Add((EntityType.Faction, f.Id));
         foreach (var l in novel.Locations)
-            result.Add((EntityType.Location, l.Id));
+            if (Exists(EntityType.Location, l.Id))
+                result.Add((EntityType.Location, l.Id));
         foreach (var i in novel.Items)
-            result.Add((EntityType.Item, i.Id));
+            if (Exists(EntityType.Item, i.Id))
+                result.Add((EntityType.Item, i.Id));
         foreach (var p in novel.Plotlines)
-            result.Add((EntityType.Plotline, p.Id));
+            if (Exists(EntityType.Plotline, p.Id))
+                result.Add((EntityType.Plotline, p.Id));
         foreach (var s in novel.Scenes)
-            result.Add((EntityType.Scene, s.Id));
+            if (Exists(EntityType.Scene, s.Id))
+                result.Add((EntityType.Scene, s.Id));
+        return result;
+    }
+
+    private static IReadOnlyDictionary<string, int> BuildChapterOrder(Novel novel, Chapter chapter)
+    {
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in novel.Chapters)
+            map[item.Id] = item.Order;
+        map[chapter.Id] = chapter.Order;
+        return map;
+    }
+
+    /// <summary>
+    /// as-of 状态：有 ≤ 当前章的 Committed 变化则按变化；未来有变化而当前章没有记录时返回 null
+    /// （不拿未来快照回溯），完全没有变化记录时才回退当前快照。
+    /// </summary>
+    private static T? ResolveStatus<T>(
+        EntityTimelineView view,
+        EntityType type,
+        string id,
+        IReadOnlyDictionary<string, int> chapterOrder,
+        int currentOrder,
+        T current
+    )
+        where T : struct, Enum
+    {
+        var raw = view.GetStatusAsOf(type, id, chapterOrder, currentOrder, current.ToString());
+        if (raw is null)
+            return null;
+        return StateEffectValidator.TryParseStatus(type, raw, out var parsed) && parsed is T value
+            ? value
+            : null;
+    }
+
+    private static HashSet<string> BuildDeceasedAsOf(
+        Novel novel,
+        EntityTimelineView view,
+        IReadOnlyDictionary<string, int> chapterOrder,
+        int currentOrder
+    )
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var character in novel.Characters)
+        {
+            if (
+                ResolveStatus(
+                    view,
+                    EntityType.Character,
+                    character.Id,
+                    chapterOrder,
+                    currentOrder,
+                    character.Status
+                ) == CharacterStatus.Deceased
+            )
+                result.Add(character.Id);
+        }
         return result;
     }
 
@@ -563,12 +723,15 @@ public static class OntologyHarnessPolicy
             yield return (EntityType.Plotline, id);
     }
 
-    private static int? LastPlotlineOrder(Novel novel, string plotlineId)
+    private static int? LastPlotlineOrder(Novel novel, string plotlineId, int currentOrder)
     {
         int? last = null;
         foreach (var chapter in novel.Chapters)
         {
-            if (chapter.PlotlineIds.Contains(plotlineId, StringComparer.Ordinal))
+            if (
+                chapter.Order <= currentOrder
+                && chapter.PlotlineIds.Contains(plotlineId, StringComparer.Ordinal)
+            )
             {
                 last = last is null ? chapter.Order : Math.Max(last.Value, chapter.Order);
             }
@@ -581,6 +744,7 @@ public static class OntologyHarnessPolicy
             if (
                 scene.ChapterId is { } chapterId
                 && orders.TryGetValue(chapterId, out var order)
+                && order <= currentOrder
                 && scene.PlotlineIds.Contains(plotlineId, StringComparer.Ordinal)
             )
             {

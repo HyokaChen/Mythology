@@ -596,6 +596,324 @@ public sealed class MaterialBoundaryDetectorTests : IAsyncDisposable
         Assert.DoesNotContain(present, d => d.Kind == PlannedDeltaKind.RuleTrigger);
     }
 
+    [Fact]
+    public async Task RuleFacts_MembershipAndOwnership_UseAsOf_NotFutureState()
+    {
+        const string novelId = "nov-asof-rule";
+        var novel = new Novel { Id = novelId, Title = "as-of 规则" };
+        await _store.SaveNovel(novel);
+        await _store.SaveFaction(
+            new Faction
+            {
+                Id = "fac-past",
+                NovelId = novelId,
+                Name = "旧宗门",
+            }
+        );
+        await _store.SaveFaction(
+            new Faction
+            {
+                Id = "fac-future",
+                NovelId = novelId,
+                Name = "新宗门",
+            }
+        );
+        await _store.SaveCharacter(
+            new Character
+            {
+                Id = "lin-asof",
+                NovelId = novelId,
+                Name = "林长歌",
+                FactionId = "fac-future",
+            }
+        );
+        await _store.SaveItem(
+            new Item
+            {
+                Id = "sword-asof",
+                NovelId = novelId,
+                Name = "旧剑",
+                OwnerId = "lin-asof",
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch1",
+                NovelId = novelId,
+                Title = "第一章",
+                Order = 1,
+                Content = "正文",
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch2",
+                NovelId = novelId,
+                Title = "第二章",
+                Order = 2,
+                Content = "正文",
+            }
+        );
+
+        await _store.SaveEntityStateChanges(
+            novelId,
+            "ch2",
+            [
+                new EntityStateChange
+                {
+                    Id = "future-faction",
+                    NovelId = novelId,
+                    TargetEntityType = EntityType.Character,
+                    TargetId = "lin-asof",
+                    ChapterId = "ch2",
+                    Aspect = EvolutionAspect.Relationship,
+                    FromSummary = "旧宗门",
+                    ToSummary = "新宗门",
+                    Summary = "改换门庭",
+                    Lifecycle = ChangeLifecycle.Committed,
+                    Sequence = 1,
+                    CreatedAt = DateTime.UtcNow,
+                    Effects =
+                    [
+                        new StateEffect
+                        {
+                            TargetType = EntityType.Character,
+                            TargetId = "lin-asof",
+                            Field = "faction-id",
+                            Operation = StateEffectOperation.Set,
+                            Value = "fac-future",
+                            From = "fac-past",
+                        },
+                    ],
+                },
+                new EntityStateChange
+                {
+                    Id = "future-owner",
+                    NovelId = novelId,
+                    TargetEntityType = EntityType.Item,
+                    TargetId = "sword-asof",
+                    ChapterId = "ch2",
+                    Aspect = EvolutionAspect.Possession,
+                    FromSummary = "他人持有",
+                    ToSummary = "林长歌持有",
+                    Summary = "夺回旧剑",
+                    Lifecycle = ChangeLifecycle.Committed,
+                    Sequence = 2,
+                    CreatedAt = DateTime.UtcNow,
+                    Effects =
+                    [
+                        new StateEffect
+                        {
+                            TargetType = EntityType.Item,
+                            TargetId = "sword-asof",
+                            Field = "owner-id",
+                            Operation = StateEffectOperation.Set,
+                            Value = "lin-asof",
+                            From = "other",
+                        },
+                    ],
+                },
+            ]
+        );
+
+        var ch1Scene = new SceneDefinition
+        {
+            Id = "scene-asof-1",
+            NovelId = novelId,
+            ChapterId = "ch1",
+            Title = "第一章场景",
+            Order = 1,
+            ParticipantIds = ["lin-asof"],
+            PlannedDeltas =
+            [
+                new PlannedDelta
+                {
+                    Kind = PlannedDeltaKind.Action,
+                    TargetEntityType = EntityType.Character,
+                    TargetId = "lin-asof",
+                    ActionType = "御剑",
+                    Summary = "计划御剑",
+                },
+                new PlannedDelta
+                {
+                    Kind = PlannedDeltaKind.Action,
+                    TargetEntityType = EntityType.Character,
+                    TargetId = "lin-asof",
+                    ActionType = "取剑",
+                    Summary = "计划取剑",
+                },
+            ],
+        };
+        var ch2Scene = new SceneDefinition
+        {
+            Id = "scene-asof-2",
+            NovelId = novelId,
+            ChapterId = "ch2",
+            Title = "第二章场景",
+            Order = 1,
+            ParticipantIds = ["lin-asof"],
+            PlannedDeltas = ch1Scene
+                .PlannedDeltas.Select(delta => new PlannedDelta
+                {
+                    Kind = delta.Kind,
+                    TargetEntityType = delta.TargetEntityType,
+                    TargetId = delta.TargetId,
+                    ActionType = delta.ActionType,
+                    Summary = delta.Summary,
+                })
+                .ToList(),
+        };
+        await _store.SaveScene(ch1Scene);
+        await _store.SaveScene(ch2Scene);
+
+        var loaded = (await _store.GetNovel(novelId))!;
+        var view = await EntityTimelineView.BuildAsync(_store, novelId);
+        var rules = new List<WorldRule>
+        {
+            new()
+            {
+                Id = "requires-new-faction",
+                EntryKind = WorldRuleEntryKind.Rule,
+                RuleKind = RuleKind.Requires,
+                SubjectType = EntityType.Character,
+                SubjectId = "lin-asof",
+                Action = "御剑",
+                RequiredRelationType = "member-of",
+                RequiredRelationTargetId = "fac-future",
+                Severity = RuleSeverity.Constraint,
+                Effect = new PlannedDelta { Summary = "不是新宗门的人" },
+            },
+            new()
+            {
+                Id = "requires-sword",
+                EntryKind = WorldRuleEntryKind.Rule,
+                RuleKind = RuleKind.Requires,
+                SubjectType = EntityType.Character,
+                SubjectId = "lin-asof",
+                Action = "取剑",
+                RequiredRelationType = "owns",
+                RequiredRelationTargetId = "sword-asof",
+                Severity = RuleSeverity.Constraint,
+                Effect = new PlannedDelta { Summary = "手里没有旧剑" },
+            },
+        };
+
+        var atFirst = MaterialBoundaryDetector.DetectForChapter(
+            view,
+            loaded,
+            loaded.Chapters.Single(c => c.Id == "ch1"),
+            [ch1Scene],
+            rules
+        );
+        var firstTriggers = atFirst
+            .SelectMany(b => b.Deltas)
+            .Where(d => d.Kind == PlannedDeltaKind.RuleTrigger)
+            .Select(d => d.RuleId)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("requires-new-faction", firstTriggers);
+        Assert.Contains("requires-sword", firstTriggers);
+
+        var atSecond = MaterialBoundaryDetector.DetectForChapter(
+            view,
+            loaded,
+            loaded.Chapters.Single(c => c.Id == "ch2"),
+            [ch2Scene],
+            rules
+        );
+        Assert.DoesNotContain(atSecond.SelectMany(b => b.Deltas), d =>
+            d.Kind == PlannedDeltaKind.RuleTrigger
+        );
+    }
+
+    [Fact]
+    public async Task FieldAsOf_FutureClear_ReconstructsRecordedFromValue()
+    {
+        const string novelId = "nov-asof-clear";
+        await _store.SaveNovel(new Novel { Id = novelId, Title = "clear" });
+        await _store.SaveCharacter(
+            new Character
+            {
+                Id = "lin-clear",
+                NovelId = novelId,
+                Name = "林长歌",
+                FactionId = null,
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch1",
+                NovelId = novelId,
+                Title = "第一章",
+                Order = 1,
+                Content = "正文",
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch2",
+                NovelId = novelId,
+                Title = "第二章",
+                Order = 2,
+                Content = "正文",
+            }
+        );
+        await _store.SaveEntityStateChanges(
+            novelId,
+            "ch2",
+            [
+                new EntityStateChange
+                {
+                    Id = "future-clear",
+                    NovelId = novelId,
+                    TargetEntityType = EntityType.Character,
+                    TargetId = "lin-clear",
+                    ChapterId = "ch2",
+                    Aspect = EvolutionAspect.Relationship,
+                    FromSummary = "旧宗门",
+                    ToSummary = "脱离宗门",
+                    Summary = "离开宗门",
+                    Lifecycle = ChangeLifecycle.Committed,
+                    Sequence = 1,
+                    CreatedAt = DateTime.UtcNow,
+                    Effects =
+                    [
+                        new StateEffect
+                        {
+                            TargetType = EntityType.Character,
+                            TargetId = "lin-clear",
+                            Field = "faction-id",
+                            Operation = StateEffectOperation.Clear,
+                            From = "fac-old",
+                        },
+                    ],
+                },
+            ]
+        );
+
+        var view = await EntityTimelineView.BuildAsync(_store, novelId);
+        var orderById = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["ch1"] = 1,
+            ["ch2"] = 2,
+        };
+
+        Assert.Equal(
+            "fac-old",
+            view.GetFieldAsOf(
+                EntityType.Character,
+                "lin-clear",
+                "faction-id",
+                orderById,
+                1,
+                currentValue: null
+            )
+        );
+    }
+
     private async Task<List<MaterialDelta>> DetectAsync(
         Novel novel,
         Chapter chapter,

@@ -72,13 +72,39 @@ public sealed class OntologyHarness(
                 options,
                 ct
             );
-            _seenStamps[chapter.Id] = stamp;
             if (string.IsNullOrWhiteSpace(result.Render))
             {
+                // 没有可注入内容：无需 durable 消息，直接记账避免重复评估。
+                _seenStamps[chapter.Id] = stamp;
                 return;
             }
 
-            agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, result.Render));
+            var effect = new HarnessEffect(
+                $"ontology-chapter:{novelId}:{chapter.Id}:{stamp}",
+                HarnessEffectSource.Ontology,
+                novelId,
+                HarnessEffectScope.Chapter,
+                HarnessEffectPlane.Diagnosis,
+                stamp,
+                DateTimeOffset.UtcNow,
+                Continuation: HarnessEffectContinuation.Continue,
+                InvalidationKeys:
+                [
+                    $"chapter:{chapter.Id}",
+                    $"chapter:{chapter.Id}:{stamp}",
+                    $"novel:{novelId}",
+                ],
+                GroupKey: $"chapter:{chapter.Id}"
+            );
+            agent.InjectQueue.Enqueue(
+                new LlmChatMessage(ChatMessageRoles.User, result.Render),
+                effect,
+                _ =>
+                {
+                    _seenStamps[chapter.Id] = stamp;
+                    return Task.CompletedTask;
+                }
+            );
             logger?.LogInformation(
                 "本体 harness 已注入：{NovelId}/{ChapterId}，{SignalCount} 风险 / {MaterialCount} 本体变化",
                 novelId,
@@ -107,13 +133,39 @@ public sealed class OntologyHarness(
                 agent.SessionId,
                 ct
             );
-            if (!string.IsNullOrWhiteSpace(digest.Text))
+            if (string.IsNullOrWhiteSpace(digest.Text))
             {
-                agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, digest.Text));
+                // 没有可注入内容：直接推进游标（无消息可丢失）。
+                await store.SetOntologyCursorAsync(novelId, digest.NextOffset, ct);
+                _digestInjected = true;
+                return;
             }
-            // 注入成功才推进游标（没有内容时也推进：历史已无可注入项）。
-            await store.SetOntologyCursorAsync(novelId, digest.NextOffset, ct);
-            _digestInjected = true;
+
+            var effect = new HarnessEffect(
+                $"ontology-digest:{novelId}:{digest.NextOffset}",
+                HarnessEffectSource.Ontology,
+                novelId,
+                HarnessEffectScope.Book,
+                HarnessEffectPlane.Diagnosis,
+                $"cursor:{digest.NextOffset}",
+                DateTimeOffset.UtcNow,
+                Continuation: HarnessEffectContinuation.Continue,
+                InvalidationKeys: [$"novel:{novelId}", $"ontology:cursor:{digest.NextOffset}"],
+                GroupKey: $"ontology:digest:{novelId}"
+            );
+            agent.InjectQueue.Enqueue(
+                new LlmChatMessage(ChatMessageRoles.User, digest.Text),
+                effect,
+                async _ =>
+                {
+                    await store.SetOntologyCursorAsync(
+                        novelId,
+                        digest.NextOffset,
+                        CancellationToken.None
+                    );
+                    _digestInjected = true;
+                }
+            );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

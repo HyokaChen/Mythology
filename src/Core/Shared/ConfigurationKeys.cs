@@ -107,4 +107,13 @@ public static class ConfigurationKeys
     /// <summary>预取超时毫秒（默认 3000）。</summary>
     public const string CloudDiagnosisMaterialHintTimeoutMs =
         "CloudDiagnosis:MaterialHintTimeoutMs";
+
+    // ── 自动设定/大纲检查 cadence ──
+    /// <summary>同一本小说同一类检查的防抖窗口（秒，默认 3；0 = 关闭）。</summary>
+    public const string CloudDiagnosisAutoCheckDebounceSeconds =
+        "CloudDiagnosis:AutoCheckDebounceSeconds";
+
+    /// <summary>自动设定/大纲检查的每会话上限（0 = 不限制，默认 24）。</summary>
+    public const string CloudDiagnosisAutoCheckMaxPerSession =
+        "CloudDiagnosis:AutoCheckMaxPerSession";
 }

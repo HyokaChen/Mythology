@@ -60,8 +60,8 @@ public static class OntologyDigestBuilder
         var text = new StringBuilder();
         text.AppendLine(
             firstRun && actions.Count > MaxActions
-                ? $"{OntologyHarnessPolicy.Prefix} 最近本体变更"
-                : $"{OntologyHarnessPolicy.Prefix} 上次会话以来的本体变化"
+                ? $"{OntologyHarnessPolicy.Prefix} 最近本体变更（已生效）"
+                : $"{OntologyHarnessPolicy.Prefix} 上次会话以来的本体变化（已生效）"
         );
 
         foreach (var action in shownActions)
@@ -98,6 +98,7 @@ public static class OntologyDigestBuilder
 
         if (pending.Count > 0)
         {
+            text.AppendLine("待发布变化（未生效，仅预览）：");
             foreach (var group in pending.Take(MaxPending).GroupBy(p => p.ChapterId))
             {
                 var order = chapterById.GetValueOrDefault(group.Key)?.Order ?? 0;
@@ -107,7 +108,7 @@ public static class OntologyDigestBuilder
         }
 
         text.AppendLine(
-            "边界：这些是已记录的本体事实；如与正文冲突，以正文证据为准并调用 record_evolution 修正。"
+            "边界：以上“已生效”是 canon；待发布变化尚未生效，不能当作已发生事实；如与正文冲突，以正文证据为准并调用 record_evolution 修正。"
         );
         return new OntologyDigest(text.ToString().TrimEnd(), stamp);
     }

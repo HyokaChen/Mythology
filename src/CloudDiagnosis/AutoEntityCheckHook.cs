@@ -73,6 +73,16 @@ public sealed class AutoEntityCheckHook(
         StringComparer.Ordinal
     );
 
+    /// <summary>同一小说同一类检查的最近触发时间（防抖；单钩子单写者假设）。</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastCheckAt = new(
+        StringComparer.Ordinal
+    );
+
+    /// <summary>本会话已触发的自动检查次数（跨 setup/outline 共用上限）。</summary>
+    private int _checksThisSession;
+
+    private readonly object _checkBudgetGate = new();
+
     private sealed record OutlineTarget(string Level, string? VolumeId, string? ChapterId);
 
     public async Task<ToolCallBeforeResult> BeforeToolCallAsync(
@@ -151,26 +161,63 @@ public sealed class AutoEntityCheckHook(
             if (novel is null || !novel.AutoDiagnose)
                 return;
 
+            var stage = StageCadence.For(novel.CreationStage);
             CloudDiagnosisLogs.AutoCheckTriggered(_logger, context.ToolName, novelId);
 
             if (context.ToolName == "edit_entities")
             {
                 var entityTypes = ReadEditEntityTypes(args);
                 if (entityTypes.Any(IsOutlineEntity))
-                    await RunOutlineCheckAsync(context, args, novelId, ct);
+                {
+                    if (stage.AllowAutoOutlineCheck)
+                        await TryRunOutlineCheckAsync(context, args, novelId, ct);
+                    else
+                        CloudDiagnosisLogs.AutoCheckSkipped(
+                            _logger,
+                            context.ToolName,
+                            $"stage-{novel.CreationStage}-outline-disabled"
+                        );
+                }
                 if (entityTypes.Any(entityType => !IsOutlineEntity(entityType)))
-                    await RunSetupCheckAsync(novelId, ct);
+                {
+                    if (stage.AllowAutoSetupCheck)
+                        await TryRunSetupCheckAsync(context, novelId, ct);
+                    else
+                        CloudDiagnosisLogs.AutoCheckSkipped(
+                            _logger,
+                            context.ToolName,
+                            $"stage-{novel.CreationStage}-setup-disabled"
+                        );
+                }
                 return;
             }
 
             if (OutlineMutationTools.Contains(context.ToolName))
-                await RunOutlineCheckAsync(context, args, novelId, ct);
+            {
+                if (stage.AllowAutoOutlineCheck)
+                    await TryRunOutlineCheckAsync(context, args, novelId, ct);
+                else
+                    CloudDiagnosisLogs.AutoCheckSkipped(
+                        _logger,
+                        context.ToolName,
+                        $"stage-{novel.CreationStage}-outline-disabled"
+                    );
+            }
 
             if (
                 SetupMutationTools.Contains(context.ToolName)
                 && IsWriteAction(context.ToolName, args)
             )
-                await RunSetupCheckAsync(novelId, ct);
+            {
+                if (stage.AllowAutoSetupCheck)
+                    await TryRunSetupCheckAsync(context, novelId, ct);
+                else
+                    CloudDiagnosisLogs.AutoCheckSkipped(
+                        _logger,
+                        context.ToolName,
+                        $"stage-{novel.CreationStage}-setup-disabled"
+                    );
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -182,7 +229,69 @@ public sealed class AutoEntityCheckHook(
         }
     }
 
-    private async Task RunSetupCheckAsync(string novelId, CancellationToken ct)
+    private async Task TryRunSetupCheckAsync(
+        ToolHookContext context,
+        string novelId,
+        CancellationToken ct
+    )
+    {
+        if (!TryAcquireCheck(context.ToolName, novelId, "setup"))
+            return;
+        await RunSetupCheckAsync(context, novelId, ct);
+    }
+
+    private async Task TryRunOutlineCheckAsync(
+        ToolHookContext context,
+        JsonElement args,
+        string novelId,
+        CancellationToken ct
+    )
+    {
+        if (!TryAcquireCheck(context.ToolName, novelId, "outline"))
+            return;
+        await RunOutlineCheckAsync(context, args, novelId, ct);
+    }
+
+    /// <summary>
+    /// 防抖 + 会话上限。返回 false 时不调用云端检查。
+    /// 单写者假设（同 DiagnosisScheduler）；锁只保护计数/时间戳。
+    /// </summary>
+    private bool TryAcquireCheck(string toolName, string novelId, string kind)
+    {
+        lock (_checkBudgetGate)
+        {
+            if (
+                options.AutoCheckMaxPerSession > 0
+                && _checksThisSession >= options.AutoCheckMaxPerSession
+            )
+            {
+                CloudDiagnosisLogs.AutoCheckSkipped(_logger, toolName, "session-budget");
+                return false;
+            }
+
+            var key = $"{novelId}#{kind}";
+            var now = DateTimeOffset.UtcNow;
+            if (
+                options.AutoCheckDebounceSeconds > 0
+                && _lastCheckAt.TryGetValue(key, out var last)
+                && now - last < TimeSpan.FromSeconds(options.AutoCheckDebounceSeconds)
+            )
+            {
+                CloudDiagnosisLogs.AutoCheckSkipped(_logger, toolName, "debounced");
+                return false;
+            }
+
+            _lastCheckAt[key] = now;
+            _checksThisSession++;
+            return true;
+        }
+    }
+
+    private async Task RunSetupCheckAsync(
+        ToolHookContext context,
+        string novelId,
+        CancellationToken ct
+    )
     {
         var payload = new Dictionary<string, object?>
         {
@@ -191,7 +300,7 @@ public sealed class AutoEntityCheckHook(
             ["include-change-impact"] = true,
             ["max-entities"] = 50,
         };
-        await InvokeAsync("check_setup", payload, ct);
+        await InvokeAsync("check_setup", payload, novelId, context.ToolCallId, ct);
     }
 
     private async Task RunOutlineCheckAsync(
@@ -239,7 +348,7 @@ public sealed class AutoEntityCheckHook(
         if (target.ChapterId is { Length: > 0 } chapterId)
             payload["chapter-id"] = chapterId;
 
-        await InvokeAsync("review_outline", payload, ct);
+        await InvokeAsync("review_outline", payload, novelId, context.ToolCallId, ct);
     }
 
     /// <summary>
@@ -430,6 +539,8 @@ public sealed class AutoEntityCheckHook(
     private async Task InvokeAsync(
         string toolName,
         Dictionary<string, object?> payload,
+        string novelId,
+        string sourceKey,
         CancellationToken ct
     )
     {
@@ -461,11 +572,24 @@ public sealed class AutoEntityCheckHook(
                 return;
             }
 
+            var effect = new HarnessEffect(
+                $"auto-check:{novelId}:{sourceKey}:{toolName}",
+                HarnessEffectSource.AutoCheck,
+                novelId,
+                HarnessEffectScope.Book,
+                HarnessEffectPlane.Diagnosis,
+                $"tool:{sourceKey}:novel:{novelId}",
+                DateTimeOffset.UtcNow,
+                Continuation: HarnessEffectContinuation.Suppress,
+                InvalidationKeys: [$"novel:{novelId}", $"tool:{sourceKey}"],
+                GroupKey: $"auto-check:{novelId}:{toolName}"
+            );
             agent.InjectQueue.Enqueue(
                 new LlmChatMessage(
                     ChatMessageRoles.User,
                     $"{SessionInternalMessages.AutoCheckPrefix} {toolName}\n{text}"
-                )
+                ),
+                effect
             );
             CloudDiagnosisLogs.AutoCheckCompleted(
                 _logger,

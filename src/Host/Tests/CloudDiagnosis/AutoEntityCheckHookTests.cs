@@ -19,7 +19,10 @@ public sealed class AutoEntityCheckHookTests
         RecordingTool Setup,
         RecordingTool Outline,
         Agent Agent
-    )> NewHookAsync()
+    )> NewHookAsync(
+        NovelStage stage = NovelStage.Unspecified,
+        CloudDiagnosisOptions? options = null
+    )
     {
         var store = new MockNovelStore();
         await store.SaveNovel(
@@ -28,6 +31,7 @@ public sealed class AutoEntityCheckHookTests
                 Id = NovelId,
                 Title = "自动检查测试",
                 AutoDiagnose = true,
+                CreationStage = stage,
             }
         );
         store.AddChapters(
@@ -53,7 +57,7 @@ public sealed class AutoEntityCheckHookTests
             store,
             tools,
             new NoopHarness(),
-            new CloudDiagnosisOptions()
+            options ?? new CloudDiagnosisOptions()
         );
         return (hook, store, setup, outline, agent);
     }
@@ -86,11 +90,16 @@ public sealed class AutoEntityCheckHookTests
 
         Assert.Equal(1, setup.CallCount);
         Assert.Equal(0, outline.CallCount);
-        var injected = Assert.Single(agent.InjectQueue.DequeueAll());
+        var queued = Assert.Single(agent.InjectQueue.DequeueAllEnvelopes());
+        var injected = queued.Message;
         Assert.True(
             injected.Content?.Contains("[自动检查] check_setup", StringComparison.Ordinal) == true
         );
         Assert.True(SessionInternalMessages.IsInjectedUserMessage(injected.Content));
+        Assert.NotNull(queued.Effect);
+        Assert.Equal(Core.Agent.HarnessEffectSource.AutoCheck, queued.Effect!.Source);
+        Assert.Equal(Core.Agent.HarnessEffectContinuation.Suppress, queued.Effect.Continuation);
+        Assert.Contains("check_setup", queued.Effect.EffectId);
     }
 
     [Fact]
@@ -150,6 +159,96 @@ public sealed class AutoEntityCheckHookTests
         Assert.Equal(1, outline.CallCount);
         Assert.Equal("chapter", outline.LastArguments!.Value.GetProperty("level").GetString());
         Assert.Equal("ch_1", outline.LastArguments!.Value.GetProperty("chapter-id").GetString());
+    }
+
+    [Fact]
+    public async Task DraftStage_SkipsAutomaticSetupAndOutlineChecks()
+    {
+        var (hook, _, setup, outline, _) = await NewHookAsync(stage: NovelStage.Draft);
+
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+        await RunAsync(
+            hook,
+            "create_outline",
+            $$"""{"novel-id":"{{NovelId}}","chapter-titles":["第一章"]}"""
+        );
+
+        Assert.Equal(0, setup.CallCount);
+        Assert.Equal(0, outline.CallCount);
+    }
+
+    [Fact]
+    public async Task SetupStage_AllowsSetupCheck_ButSkipsOutlineCheck()
+    {
+        var (hook, _, setup, outline, _) = await NewHookAsync(stage: NovelStage.Setup);
+
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+        await RunAsync(
+            hook,
+            "create_outline",
+            $$"""{"novel-id":"{{NovelId}}","chapter-titles":["第一章"]}"""
+        );
+
+        Assert.Equal(1, setup.CallCount);
+        Assert.Equal(0, outline.CallCount);
+    }
+
+    [Fact]
+    public async Task RepeatedMutation_IsDebounced()
+    {
+        var (hook, _, setup, _, _) = await NewHookAsync(
+            options: new CloudDiagnosisOptions
+            {
+                AutoCheckDebounceSeconds = 60,
+                AutoCheckMaxPerSession = 100,
+            }
+        );
+
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+
+        Assert.Equal(1, setup.CallCount);
+    }
+
+    [Fact]
+    public async Task SessionBudget_StopsFurtherAutoChecks()
+    {
+        var (hook, _, setup, _, _) = await NewHookAsync(
+            options: new CloudDiagnosisOptions
+            {
+                AutoCheckDebounceSeconds = 0,
+                AutoCheckMaxPerSession = 1,
+            }
+        );
+
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+        await RunAsync(
+            hook,
+            "manage_character",
+            $$"""{"action":"update","novel-id":"{{NovelId}}"}"""
+        );
+
+        Assert.Equal(1, setup.CallCount);
     }
 
     [Fact]

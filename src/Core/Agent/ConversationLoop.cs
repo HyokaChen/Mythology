@@ -502,13 +502,16 @@ public sealed class ConversationLoop(
         if (repairedArgs > 0)
             logger?.LogWarning("恢复会话：修复 {Count} 个 tool-call 参数", repairedArgs);
 
+        // 保留完整持久化列表（宿主按消息数增量落盘，缩短列表会让后续新消息被跳过）；
+        // 只把“最新 effect + 未过期”子集送入模型上下文。
         _persistedMessages.Clear();
         _persistedMessages.AddRange(historicalMessages);
+        var activeMessages = KeepLatestEffects(historicalMessages);
         RefreshLiveContextTokens();
 
         _conversation = CreateConversation();
 
-        foreach (var msg in historicalMessages)
+        foreach (var msg in activeMessages)
         {
             switch (msg.Role)
             {
@@ -599,10 +602,154 @@ public sealed class ConversationLoop(
     /// 避免必须等整个 Agent loop 停止才写入 FileSessionStore。
     /// 传入的是完整持久化消息列表，由外部按自身增量游标跳过已写部分。
     /// </summary>
-    private async Task NotifyMessagesReadyAsync(CancellationToken ct)
+    private async Task<bool> NotifyMessagesReadyAsync(CancellationToken ct)
     {
-        if (onMessagesReady is not null)
-            await onMessagesReady(_persistedMessages, ct);
+        if (onMessagesReady is null)
+            return false;
+
+        await onMessagesReady(_persistedMessages, ct);
+        return true;
+    }
+
+    /// <summary>effect 已过期则不再进入模型上下文；历史仍保留在 JSONL/UI。</summary>
+    private static bool IsEffectExpired(ChatMessage message) =>
+        HarnessEffectRegistry.TryGet(message, out var effect)
+        && !effect.IsActive(DateTimeOffset.UtcNow);
+
+    /// <summary>同 GroupKey 只保留 CreatedAt 最新的 effect；旧章节/摘要/自动检查建议随之失效。</summary>
+    private static Dictionary<string, ChatMessage> LatestEffectsByGroup(
+        IEnumerable<ChatMessage> messages
+    )
+    {
+        var latest = new Dictionary<string, ChatMessage>(StringComparer.Ordinal);
+        var latestAt = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            if (
+                !HarnessEffectRegistry.TryGet(message, out var effect)
+                || string.IsNullOrEmpty(effect.GroupKey)
+            )
+                continue;
+
+            if (
+                !latestAt.TryGetValue(effect.GroupKey, out var previousAt)
+                || effect.CreatedAt > previousAt
+            )
+            {
+                latest[effect.GroupKey] = message;
+                latestAt[effect.GroupKey] = effect.CreatedAt;
+            }
+        }
+        return latest;
+    }
+
+    private static bool IsSuperseded(
+        ChatMessage message,
+        IReadOnlyDictionary<string, ChatMessage> latestByGroup
+    )
+    {
+        if (
+            !HarnessEffectRegistry.TryGet(message, out var effect)
+            || string.IsNullOrEmpty(effect.GroupKey)
+        )
+            return false;
+        return latestByGroup.TryGetValue(effect.GroupKey, out var latest)
+            && !ReferenceEquals(latest, message);
+    }
+
+    private static List<ChatMessage> KeepLatestEffects(IReadOnlyList<ChatMessage> messages)
+    {
+        var latest = LatestEffectsByGroup(messages);
+        return messages
+            .Where(message =>
+                !IsEffectExpired(message)
+                && !IsEffectInvalidated(message)
+                && !IsSuperseded(message, latest)
+            )
+            .ToList();
+    }
+
+    private static bool IsEffectInvalidated(ChatMessage message) =>
+        HarnessEffectRegistry.TryGet(message, out var effect)
+        && HarnessEffectRegistry.IsInvalidated(effect);
+
+    /// <summary>effect 的 continuation 优先；无 effect 时退回前缀语义（兼容旧调用/测试）。</summary>
+    private static bool ShouldContinue(QueuedMessage queued) =>
+        queued.Effect is { } effect
+            ? effect.Continuation != HarnessEffectContinuation.Suppress
+            : !Core.Data.SessionInternalMessages.SuppressesContinuation(queued.Message.Content);
+
+    private void RegisterEffects(IReadOnlyList<QueuedMessage> queued)
+    {
+        foreach (var item in queued)
+        {
+            if (item.Effect is not null)
+                HarnessEffectRegistry.Set(item.Message, item.Effect);
+        }
+        TrimSupersededEffects();
+    }
+
+    /// <summary>
+    /// 注册新 effect 后，从当前模型上下文移除同组旧消息；持久化列表保持完整，
+    /// 避免宿主增量落盘游标因列表缩短而跳过后续新消息。
+    /// </summary>
+    private void TrimSupersededEffects()
+    {
+        if (_conversation is null)
+            return;
+
+        var latest = LatestEffectsByGroup(_persistedMessages);
+        foreach (var message in _conversation.Messages.ToList())
+        {
+            if (IsSuperseded(message, latest) || IsEffectInvalidated(message))
+                _conversation.RemoveMessage(message);
+        }
+    }
+
+    /// <summary>
+    /// 章节撤回/变更集回滚后，从模型上下文移除已失效 effect；持久化列表保持完整，
+    /// 避免宿主增量落盘游标跳写。
+    /// </summary>
+    private void TrimInvalidatedEffects()
+    {
+        if (_conversation is null)
+            return;
+
+        foreach (var message in _conversation.Messages.ToList())
+        {
+            if (IsEffectInvalidated(message))
+                _conversation.RemoveMessage(message);
+        }
+    }
+
+    /// <summary>
+    /// 消息已成功落盘后才推进 effect 的 durable 状态（cursor/stamp）。
+    /// 回调异常只记录，不影响已持久化的消息；失败时 cursor/stamp 不推进，下次重投。
+    /// </summary>
+    private async Task AcknowledgeDurableAsync(IReadOnlyList<QueuedMessage> queued, bool persisted)
+    {
+        if (!persisted)
+            return;
+
+        foreach (var item in queued)
+        {
+            if (item.OnDurable is null)
+                continue;
+
+            try
+            {
+                // 持久化已完成；状态推进不应因用户取消而丢失。
+                await item.OnDurable(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(
+                    ex,
+                    "Harness effect durable callback failed: {EffectId}",
+                    item.Effect?.EffectId ?? "(none)"
+                );
+            }
+        }
     }
 
     /// <summary>
@@ -638,18 +785,20 @@ public sealed class ConversationLoop(
         ArgumentNullException.ThrowIfNull(userMessages);
 
         _conversation ??= CreateConversation();
+        TrimInvalidatedEffects();
 
         var newMessages = new List<ChatMessage>(userMessages.Count + 8);
 
         await emit(new AgentStart(), ct);
 
         // ★ P0d: 先静默注入 InjectQueue 残留消息（中断前未消费的系统通知，不触发 UI 事件）
-        var residualInject = DequeueInjectMessages();
+        var residualInject = DequeueInjectEnvelopes();
         foreach (var inject in residualInject)
         {
-            _conversation.AddMessage(inject);
-            _persistedMessages.Add(inject);
+            _conversation.AddMessage(inject.Message);
+            _persistedMessages.Add(inject.Message);
         }
+        RegisterEffects(residualInject);
 
         // ★ GuardRail 输入检查：在用户消息加入 Conversation 之前
         if (guardRail is not null)
@@ -701,7 +850,8 @@ public sealed class ConversationLoop(
 
         // ★ 及时落盘：用户消息入队后立即持久化（含 RunAsync 开头恢复的 residual inject），
         // 不等 Agent loop 停止，避免后续 LLM/工具调用失败时丢失用户输入。
-        await NotifyMessagesReadyAsync(ct);
+        var residualPersisted = await NotifyMessagesReadyAsync(ct);
+        await AcknowledgeDurableAsync(residualInject, residualPersisted);
 
         // 进入 ReAct 循环
         await RunLoopAsync(newMessages, emit, ct);
@@ -725,6 +875,7 @@ public sealed class ConversationLoop(
     )
     {
         _conversation ??= CreateConversation();
+        TrimInvalidatedEffects();
 
         var newMessages = new List<ChatMessage>(8);
         await emit(new AgentStart(), ct);
@@ -794,27 +945,29 @@ public sealed class ConversationLoop(
                 // 重建 Conversation（旧实例交给 GC，LlmTornado 无原生资源）
                 _conversation = CreateConversation();
                 // ★ 回放已持久化消息，保持 LLM 上下文连续（Bug B 修复）
-                foreach (var msg in _persistedMessages)
+                foreach (var msg in KeepLatestEffects(_persistedMessages))
                     _conversation.AddMessage(msg);
                 _lastToolsSignature = toolInjector.ToolsSignature;
                 CoreLogger.LoopToolSetRefreshed(logger.Safe(), _toolRegistry.Version);
             }
 
             // ★ P0d: 静默注入系统通知（CRUD/Hook/审计），不触发 MessageStart/End
-            var injectMessages = DequeueInjectMessages();
-            var deliveredTriggerCount = injectMessages.Count(message =>
-                !Core.Data.SessionInternalMessages.SuppressesContinuation(message.Content)
-            );
-            foreach (var inject in injectMessages)
+            var injectEnvelopes = DequeueInjectEnvelopes();
+            var deliveredTriggerCount = injectEnvelopes.Count(ShouldContinue);
+            foreach (var inject in injectEnvelopes)
             {
-                _conversation!.AddMessage(inject);
-                _persistedMessages.Add(inject);
+                _conversation!.AddMessage(inject.Message);
+                _persistedMessages.Add(inject.Message);
             }
+            RegisterEffects(injectEnvelopes);
 
             // ★ inject 消息入 _persistedMessages 后立即落盘，
             // 防止后续 pre-flight 或 StreamOneTurnAsync 异常时丢失这些系统通知。
-            if (injectMessages.Count > 0)
-                await NotifyMessagesReadyAsync(ct);
+            if (injectEnvelopes.Count > 0)
+            {
+                var injectPersisted = await NotifyMessagesReadyAsync(ct);
+                await AcknowledgeDurableAsync(injectEnvelopes, injectPersisted);
+            }
 
             // 本轮开始前刷新（覆盖 inject 的追加；TurnStart 触发 UI 仪表重算）
             RefreshLiveContextTokens();
@@ -3138,15 +3291,15 @@ public sealed class ConversationLoop(
         deliveredTriggerCount > 0 || agent?.InjectQueue.HasPendingContinuation == true;
 
     /// <summary>
-    /// 从 Agent.InjectQueue 取出待注入的系统通知消息（P0d）。
-    /// 每次调用会清空队列。系统通知静默进入 LLM 上下文，不触发 UI 事件。
+    /// 从 Agent.InjectQueue 取出待注入的系统通知 envelope（P0d）。
+    /// 每次调用会清空队列；保留 effect/durable 回调，供落盘后推进状态。
     /// </summary>
-    private List<ChatMessage> DequeueInjectMessages()
+    private List<QueuedMessage> DequeueInjectEnvelopes()
     {
         if (agent is null)
             return [];
 
-        return [.. agent.InjectQueue.DequeueAll()];
+        return [.. agent.InjectQueue.DequeueAllEnvelopes()];
     }
 
     /// <summary>异步释放资源。</summary>

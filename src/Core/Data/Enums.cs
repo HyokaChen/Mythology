@@ -17,6 +17,95 @@ public enum ChapterStatus
     Published,
 }
 
+/// <summary>
+/// 创作阶段：决定 harness 的默认 cadence。
+/// Unspecified = 旧项目（保持既有全量检查行为）；新项目默认 Spark。
+/// </summary>
+public enum NovelStage
+{
+    /// <summary>未指定（旧数据/兼容模式，沿用原行为）。</summary>
+    Unspecified,
+
+    /// <summary>灵感/核心高能画面。</summary>
+    Spark,
+
+    /// <summary>题材卖点/一句话故事/立意。</summary>
+    Premise,
+
+    /// <summary>人设/金手指/世界设定。</summary>
+    Setup,
+
+    /// <summary>总纲/卷纲/章纲。</summary>
+    Outline,
+
+    /// <summary>正文连载：静默写作，只保留硬约束/连续性阻断。</summary>
+    Draft,
+
+    /// <summary>修订/上架：完整检查。</summary>
+    Revision,
+}
+
+/// <summary>创作阶段的稳定显示名与解析（工具/编辑窗共用）。</summary>
+public static class NovelStageExtensions
+{
+    public static string ToDisplayName(this NovelStage stage) =>
+        stage switch
+        {
+            NovelStage.Spark => "灵感锚点",
+            NovelStage.Premise => "题材卖点",
+            NovelStage.Setup => "设定",
+            NovelStage.Outline => "大纲",
+            NovelStage.Draft => "正文连载",
+            NovelStage.Revision => "修订",
+            _ => "未指定",
+        };
+
+    /// <summary>接受枚举名、kebab、中文显示名；未知返回 false（不静默回退）。</summary>
+    public static bool TryParseNovelStage(string? raw, out NovelStage stage)
+    {
+        stage = NovelStage.Unspecified;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var normalized = raw.Trim().ToLowerInvariant().Replace("_", "-").Replace(" ", "");
+        switch (normalized)
+        {
+            case "unspecified":
+                stage = NovelStage.Unspecified;
+                return true;
+            case "spark":
+            case "灵感":
+            case "灵感锚点":
+                stage = NovelStage.Spark;
+                return true;
+            case "premise":
+            case "卖点":
+            case "题材卖点":
+                stage = NovelStage.Premise;
+                return true;
+            case "setup":
+            case "设定":
+                stage = NovelStage.Setup;
+                return true;
+            case "outline":
+            case "大纲":
+                stage = NovelStage.Outline;
+                return true;
+            case "draft":
+            case "正文":
+            case "正文连载":
+                stage = NovelStage.Draft;
+                return true;
+            case "revision":
+            case "修订":
+                stage = NovelStage.Revision;
+                return true;
+            default:
+                return Enum.TryParse(raw, ignoreCase: true, out stage);
+        }
+    }
+}
+
 /// <summary>角色状态枚举。</summary>
 public enum CharacterStatus
 {

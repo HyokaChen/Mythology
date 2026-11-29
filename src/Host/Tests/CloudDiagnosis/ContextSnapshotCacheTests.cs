@@ -416,6 +416,22 @@ public sealed class ContextSnapshotCacheTests
         }
     }
 
+    [Fact]
+    public void FingerprintChange_MakesSnapshotStale_EvenWhenCountsMatch()
+    {
+        var cache = new ContextSnapshotCache(new SnapshotHarness("{}"));
+        var entry = cache.UpdateFromSnapshot(
+            "n1",
+            new AgentContextSnapshot { ChapterCount = 12 },
+            chapterOrder: 3,
+            sourceFingerprint: "fp-a"
+        );
+
+        Assert.NotNull(entry);
+        Assert.False(cache.IsStale("n1", currentMaxOrder: 3, localChapterCount: 12, "fp-a"));
+        Assert.True(cache.IsStale("n1", currentMaxOrder: 3, localChapterCount: 12, "fp-b"));
+    }
+
     private sealed class KeyRecordingHarness(string featuresJson) : IFictionHarnessClient
     {
         public List<string> Keys { get; } = [];

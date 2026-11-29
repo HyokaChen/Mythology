@@ -64,7 +64,8 @@ public sealed class WritingFlowHookCloudTests
         int decisionTimeoutSeconds = 120,
         CloudDiagnosisOptions? options = null,
         KnowledgeRestClient? knowledge = null,
-        Agent? agent = null
+        Agent? agent = null,
+        NovelStage stage = NovelStage.Unspecified
     )
     {
         var novel = new Novel
@@ -72,6 +73,7 @@ public sealed class WritingFlowHookCloudTests
             Id = NovelId,
             Title = "测试小说",
             AutoDiagnose = true,
+            CreationStage = stage,
         };
         await store.SaveNovel(novel);
         store.AddChapters(
@@ -111,6 +113,84 @@ public sealed class WritingFlowHookCloudTests
 
     /// <summary>IChapterWriteResult 测试桩（对齐 write_chapter 的真实返回形状）。</summary>
     private sealed record ChapterWriteDetails(string Id, int WordCount) : IChapterWriteResult;
+
+    [Fact]
+    public async Task WritingSignal_CarriesNovelAndChapterInvalidationKeys()
+    {
+        var store = new MockNovelStore();
+        var agent = NewAgent();
+        var hook = await NewHookAsync(
+            store,
+            new StubHarness(_ => throw new NotSupportedException()),
+            options: new CloudDiagnosisOptions { Enabled = false, OntologyHarnessEnabled = false },
+            agent: agent
+        );
+
+        await hook.AfterToolCallAsync(WriteContext(), TestContext.Current.CancellationToken);
+
+        var envelope = Assert.Single(agent.InjectQueue.DequeueAllEnvelopes());
+        Assert.NotNull(envelope.Effect);
+        Assert.Contains($"novel:{NovelId}", envelope.Effect!.InvalidationKeys ?? []);
+        Assert.Contains("chapter:ch_1", envelope.Effect.InvalidationKeys ?? []);
+    }
+
+    [Fact]
+    public async Task DraftStage_SkipsCloudDiagnosisAndInjections()
+    {
+        var store = new MockNovelStore();
+        var agent = NewAgent();
+        var calls = 0;
+        var harness = new StubHarness(_ =>
+        {
+            Interlocked.Increment(ref calls);
+            return new HarnessResult
+            {
+                Capability = "fiction.scene.plan",
+                Result = JsonSerializer.Deserialize<JsonElement>(PassJson),
+            };
+        });
+        var hook = await NewHookAsync(
+            store,
+            harness,
+            options: new CloudDiagnosisOptions { OntologyHarnessEnabled = false },
+            agent: agent,
+            stage: NovelStage.Draft
+        );
+
+        await hook.AfterToolCallAsync(WriteContext(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, calls);
+        Assert.False(agent.InjectQueue.HasPending);
+    }
+
+    [Fact]
+    public async Task RevisionStage_StillRunsCloudDiagnosis()
+    {
+        var store = new MockNovelStore();
+        var agent = NewAgent();
+        var calls = 0;
+        var harness = new StubHarness(_ =>
+        {
+            Interlocked.Increment(ref calls);
+            return new HarnessResult
+            {
+                Capability = "fiction.scene.plan",
+                Result = JsonSerializer.Deserialize<JsonElement>(PassJson),
+            };
+        });
+        var hook = await NewHookAsync(
+            store,
+            harness,
+            options: new CloudDiagnosisOptions { OntologyHarnessEnabled = false },
+            agent: agent,
+            stage: NovelStage.Revision
+        );
+
+        await hook.AfterToolCallAsync(WriteContext(), TestContext.Current.CancellationToken);
+
+        Assert.True(calls > 0);
+        Assert.True(agent.InjectQueue.HasPending);
+    }
 
     [Fact]
     public async Task DecisionOutcome_CreatesQuestion_AndAnswerFlowsToInjectQueue()
@@ -373,8 +453,10 @@ public sealed class WritingFlowHookCloudTests
         Assert.StartsWith("[云端诊断] 结果：通过", ((LlmChatMessage)injected).Content);
     }
 
-    [Fact]
-    public async Task ConstraintRuleViolation_BlocksCloudAndInjectsOntologyHarness()
+    [Theory]
+    [InlineData(NovelStage.Unspecified)]
+    [InlineData(NovelStage.Draft)]
+    public async Task ConstraintRuleViolation_BlocksCloudAndInjectsOntologyHarness(NovelStage stage)
     {
         var store = new MockNovelStore();
         var calls = 0;
@@ -394,6 +476,7 @@ public sealed class WritingFlowHookCloudTests
                 Id = NovelId,
                 Title = "测试小说",
                 AutoDiagnose = true,
+                CreationStage = stage,
                 Characters =
                 [
                     new Character

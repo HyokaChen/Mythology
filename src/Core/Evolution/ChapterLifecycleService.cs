@@ -1,3 +1,4 @@
+using Core.Agent;
 using Core.Data;
 
 namespace Core.Evolution;
@@ -737,6 +738,7 @@ public sealed class ChapterLifecycleService(INovelStore store)
                 await store.SaveChapter(chapter, ct);
             }
         }
+        await InvalidateHarnessEffectsAsync(novelId, chapter.Id, ct);
     }
 
     private static EntityStateChange DetectedToChange(
@@ -990,7 +992,10 @@ public sealed class ChapterLifecycleService(INovelStore store)
                 await store.SaveChapter(chapter, ct);
             }
             warnings.Add("该章在变更集机制上线前发布，未回滚实体");
-            return new UnpublishResult(true, 0, warnings, null);
+            return new UnpublishResult(true, 0, warnings, null)
+            {
+                InvalidatedKeys = await InvalidateHarnessEffectsAsync(novelId, chapterId, ct),
+            };
         }
 
         var revertedEntries = 0;
@@ -1078,7 +1083,10 @@ public sealed class ChapterLifecycleService(INovelStore store)
             await store.SaveChapterChangeSet(novelId, set, ct);
         }
 
-        return new UnpublishResult(true, revertedEntries, warnings, null);
+        return new UnpublishResult(true, revertedEntries, warnings, null)
+        {
+            InvalidatedKeys = await InvalidateHarnessEffectsAsync(novelId, chapterId, ct),
+        };
     }
 
     public async Task<UnpublishResult> DeleteChapterAsync(
@@ -1099,7 +1107,47 @@ public sealed class ChapterLifecycleService(INovelStore store)
         }
 
         await store.DeleteChapter(novelId, chapterId, ct);
-        return new UnpublishResult(true, 0, [], null);
+        return new UnpublishResult(true, 0, [], null)
+        {
+            InvalidatedKeys = await InvalidateHarnessEffectsAsync(novelId, chapterId, ct),
+        };
+    }
+
+    /// <summary>
+    /// 章节撤回/回滚后失效依赖该章/该书的 harness effect：
+    /// 进程内立即生效，同时按小说落盘供下一次进程恢复。
+    /// </summary>
+    private async Task<IReadOnlyList<string>> InvalidateHarnessEffectsAsync(
+        string novelId,
+        string chapterId,
+        CancellationToken ct
+    )
+    {
+        var keys = new[] { $"novel:{novelId}", $"chapter:{chapterId}" };
+        var now = DateTimeOffset.UtcNow;
+        HarnessEffectRegistry.Invalidate(keys, now);
+
+        try
+        {
+            var persisted = await store.GetHarnessInvalidationsAsync(novelId, ct);
+            var byKey = persisted.ToDictionary(item => item.Key, StringComparer.Ordinal);
+            foreach (var key in keys)
+            {
+                if (!byKey.TryGetValue(key, out var existing) || now > existing.InvalidatedAt)
+                    byKey[key] = new HarnessInvalidation(key, now);
+            }
+            await store.SaveHarnessInvalidationsAsync(
+                novelId,
+                byKey.Values.OrderBy(item => item.Key, StringComparer.Ordinal).ToList(),
+                ct
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 主事务已回滚；墓碑落盘失败不能反过来把成功撤回变成失败。
+        }
+
+        return keys;
     }
 
     // ═══════════════════════════════════════════════════════════

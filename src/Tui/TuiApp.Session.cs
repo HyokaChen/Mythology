@@ -436,6 +436,8 @@ public sealed partial class TuiApp
     {
         try
         {
+            if (!string.IsNullOrEmpty(_agent.CurrentNovelId))
+                await HarnessEffectRegistry.LoadFromStoreAsync(_store, _agent.CurrentNovelId);
             var boundary = await _sessionStore.GetWindowBoundaryAsync(sessionId);
 
             var dbMessages = await _sessionStore.GetContextMessages(sessionId);
@@ -494,6 +496,9 @@ public sealed partial class TuiApp
         // Restore ToolCalls from the dedicated toolCallsJson field
         if (m.Role == MessageRole.Assistant && !string.IsNullOrEmpty(m.ToolCallsJson))
             RestoreToolCallsFromJson(m.ToolCallsJson, msg);
+
+        if (m.Effect is { } effect)
+            HarnessEffectRegistry.Set(msg, effect);
 
         return msg;
     }

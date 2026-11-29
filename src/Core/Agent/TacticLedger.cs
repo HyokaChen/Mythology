@@ -73,6 +73,7 @@ public readonly record struct PendingInjection(
     string TacticId,
     string Trigger,
     string NovelId,
+    string ChapterId,
     int Chapter
 );
 
@@ -229,6 +230,7 @@ public sealed class TacticLedger
     /// <summary>登记一次战术注入（inject 行 + Uses/LastUsedUnix + 待结算登记；就地更新不重读文件）。</summary>
     public async Task InjectAsync(
         string novel,
+        string chapterId,
         int chapter,
         TacticStat tactic,
         CancellationToken ct
@@ -241,6 +243,7 @@ public sealed class TacticLedger
                 Kind = "inject",
                 Ts = ts,
                 Novel = novel,
+                ChapterId = chapterId,
                 Chapter = chapter,
                 Tactic = tactic.Id,
                 Trigger = tactic.Trigger,
@@ -249,7 +252,13 @@ public sealed class TacticLedger
         );
         tactic.Uses++;
         tactic.LastUsedUnix = ts;
-        _pending[tactic.Id] = new PendingInjection(tactic.Id, tactic.Trigger, novel, chapter);
+        _pending[tactic.Id] = new PendingInjection(
+            tactic.Id,
+            tactic.Trigger,
+            novel,
+            chapterId,
+            chapter
+        );
     }
 
     /// <summary>结算一次注入（verdict 行 + Wins/Losses；fail 计入 (novel, trigger) 抑制计数）。</summary>
@@ -353,6 +362,7 @@ public sealed class TacticLedger
                         evt.Tactic,
                         trigger,
                         evt.Novel ?? "",
+                        evt.ChapterId ?? "",
                         injectChapter
                     );
                     break;
@@ -412,6 +422,7 @@ public sealed class TacticLedger
         public string Kind { get; init; } = "";
         public long Ts { get; init; }
         public string? Novel { get; init; }
+        public string? ChapterId { get; init; }
         public int? Chapter { get; init; }
         public string? Genre { get; init; }
         public string? Verdict { get; init; }

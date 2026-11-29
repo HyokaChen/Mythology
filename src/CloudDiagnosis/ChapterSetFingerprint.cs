@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Core.Cloud;
+using Core.Data;
 
 namespace CloudDiagnosis;
 
@@ -19,6 +20,19 @@ internal static class ChapterSetFingerprint
             chapters.Select(c =>
                 $"{c.ClientChapterRef}:{c.Order}:{c.Role}:{c.Content.Length}:{c.Content}"
             )
+        );
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+    }
+
+    /// <summary>本地章节集指纹（快照 stale 用）：ID + 当前 order + 正文长度 + 正文。</summary>
+    internal static string Compute(IReadOnlyList<Chapter> chapters)
+    {
+        var payload = string.Join(
+            '\n',
+            chapters
+                .OrderBy(c => c.Order)
+                .ThenBy(c => c.Id, StringComparer.Ordinal)
+                .Select(c => $"{c.Id}:{c.Order}:{c.Content.Length}:{c.Content}")
         );
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }

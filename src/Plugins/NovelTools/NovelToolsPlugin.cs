@@ -59,6 +59,11 @@ public sealed class NovelToolsPlugin : IToolPlugin
         yield return new ManageNovelTool(_store);
         yield return new EditEntitiesTool(_store, _kernel);
         yield return new SaveSnapshotTool(_store);
+        yield return new ReaderFeedbackTool(_store);
+        yield return new RevisionQueueTool(_store);
+        yield return new LaunchReadinessTool(_store);
+        yield return new CloseoutTool(_store);
+        yield return new ArchiveNovelTool(_store);
         yield return new GetProjectSummaryTool(_store);
 
         // ════════════════════════════════════════════════

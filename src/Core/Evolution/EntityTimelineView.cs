@@ -17,6 +17,10 @@ public sealed class EntityTimelineView
         List<AppearanceRecord>
     > _appearanceIndex;
     private readonly Dictionary<(EntityType Type, string Id), List<EntityStateChange>> _changeIndex;
+    private readonly Dictionary<
+        (EntityType Type, string Id),
+        List<(EntityStateChange Change, StateEffect Effect)>
+    > _effectIndex;
     private readonly Dictionary<string, List<AppearanceRecord>> _chapterAppearanceIndex;
     private readonly Dictionary<string, List<EntityStateChange>> _chapterChangeIndex;
 
@@ -31,6 +35,17 @@ public sealed class EntityTimelineView
         _stateChanges = stateChanges;
         _appearanceIndex = appearanceIndex;
         _changeIndex = changeIndex;
+        _effectIndex = stateChanges
+            .SelectMany(change =>
+                change.Effects.Select(effect =>
+                    (Key: (effect.TargetType, effect.TargetId), Change: change, Effect: effect)
+                )
+            )
+            .GroupBy(item => item.Key)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(item => (item.Change, item.Effect)).ToList()
+            );
         _chapterAppearanceIndex = appearances
             .GroupBy(r => r.ChapterId)
             .ToDictionary(g => g.Key, g => g.ToList());
@@ -154,6 +169,160 @@ public sealed class EntityTimelineView
         }
         return result;
     }
+
+    /// <summary>
+    /// 状态切面的 as-of 读取：有 ≤ 当前章的 Committed 变化时返回其 ToSummary；
+    /// 只有未来变化而当前章无记录时返回 null（不拿未来快照回溯）；完全没有变化时回退当前快照。
+    /// 返回值是原始 summary 字符串，由调用方按 EntityType 解析。
+    /// </summary>
+    public string? GetStatusAsOf(
+        EntityType entityType,
+        string entityId,
+        IReadOnlyDictionary<string, int> chapterIdToOrder,
+        int chapterOrder,
+        string currentStatus
+    )
+    {
+        var asOf = GetStateAsOf(entityType, entityId, chapterIdToOrder, chapterOrder);
+        if (
+            asOf.TryGetValue(EvolutionAspect.Status, out var value)
+            && !string.IsNullOrWhiteSpace(value)
+        )
+            return value;
+
+        if (!_changeIndex.TryGetValue((entityType, entityId), out var changes))
+            return currentStatus;
+
+        foreach (var change in changes)
+        {
+            if (
+                change.Lifecycle != ChangeLifecycle.Committed
+                || change.Aspect != EvolutionAspect.Status
+            )
+                continue;
+            if (
+                ChapterRefOf(change) is { Length: > 0 } chapterRef
+                && chapterIdToOrder.TryGetValue(chapterRef, out var order)
+                && order > chapterOrder
+            )
+                return null;
+        }
+
+        return currentStatus;
+    }
+
+    /// <summary>
+    /// 单值字段 as-of：从当前快照反演当前章之后的 Committed 状态效果。
+    /// 未来效果用其记录的前值 <see cref="StateEffect.From"/> 回退；无未来效果时返回当前值。
+    /// 这是关系/成员/持有等 RuleFacts 的 as-of 读取入口。
+    /// </summary>
+    public string? GetFieldAsOf(
+        EntityType entityType,
+        string entityId,
+        string field,
+        IReadOnlyDictionary<string, int> chapterIdToOrder,
+        int chapterOrder,
+        string? currentValue
+    )
+    {
+        var value = NullIfEmpty(currentValue);
+        foreach (
+            var (_, effect) in FutureEffects(
+                entityType,
+                entityId,
+                field,
+                chapterIdToOrder,
+                chapterOrder
+            )
+        )
+        {
+            value = effect.Operation switch
+            {
+                // 未来 Clear/Set/Increment 都要回退到记录的前值；Clear 的前值不是 null。
+                StateEffectOperation.Clear
+                or StateEffectOperation.Set
+                or StateEffectOperation.Increment => NullIfEmpty(effect.From),
+                _ => value,
+            };
+        }
+        return value;
+    }
+
+    /// <summary>
+    /// 列表字段 as-of：从当前快照逆序撤销未来 Add/Remove；未来 Clear 无法恢复前值 → null
+    /// （调用方按“无 facts 不猜”跳过该关系事实）。
+    /// </summary>
+    public IReadOnlyList<string>? GetListAsOf(
+        EntityType entityType,
+        string entityId,
+        string field,
+        IReadOnlyDictionary<string, int> chapterIdToOrder,
+        int chapterOrder,
+        IReadOnlyList<string> currentValues
+    )
+    {
+        var values = currentValues.Where(value => !string.IsNullOrWhiteSpace(value)).ToList();
+        foreach (
+            var (_, effect) in FutureEffects(
+                entityType,
+                entityId,
+                field,
+                chapterIdToOrder,
+                chapterOrder
+            )
+        )
+        {
+            if (string.IsNullOrWhiteSpace(effect.Value))
+                continue;
+            switch (effect.Operation)
+            {
+                case StateEffectOperation.Add:
+                    values.RemoveAll(value =>
+                        string.Equals(value, effect.Value, StringComparison.Ordinal)
+                    );
+                    break;
+                case StateEffectOperation.Remove:
+                    if (!values.Contains(effect.Value, StringComparer.Ordinal))
+                        values.Add(effect.Value);
+                    break;
+                case StateEffectOperation.Clear:
+                case StateEffectOperation.Set:
+                    return null;
+            }
+        }
+        return values;
+    }
+
+    /// <summary>未来（当前章之后）的状态效果，按叙事时间逆序。</summary>
+    private IEnumerable<(int Order, StateEffect Effect)> FutureEffects(
+        EntityType entityType,
+        string entityId,
+        string field,
+        IReadOnlyDictionary<string, int> chapterIdToOrder,
+        int chapterOrder
+    )
+    {
+        if (!_effectIndex.TryGetValue((entityType, entityId), out var effects))
+            return [];
+
+        return effects
+            .Where(item =>
+                item.Change.Lifecycle == ChangeLifecycle.Committed
+                && string.Equals(item.Effect.Field, field, StringComparison.Ordinal)
+                && ChapterRefOf(item.Change) is { Length: > 0 } chapterRef
+                && chapterIdToOrder.TryGetValue(chapterRef, out var order)
+                && order > chapterOrder
+            )
+            .OrderByDescending(item => chapterIdToOrder[ChapterRefOf(item.Change)])
+            .ThenByDescending(item => item.Change.Sequence)
+            .ThenByDescending(item => item.Change.CommittedAt ?? item.Change.CreatedAt)
+            .GroupBy(item => item.Change)
+            .SelectMany(group => group.Reverse())
+            .Select(item => (chapterIdToOrder[ChapterRefOf(item.Change)], item.Effect));
+    }
+
+    private static string? NullIfEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>叙事章引用：普通事件用 ChapterId；manual 事件用显式 effective 章。</summary>
     private static string ChapterRefOf(EntityStateChange change) =>

@@ -7,6 +7,106 @@
 ## [Unreleased]
 
 ### Added
+- **Harness Effect 生命周期（阶段一）**：注入队列改为 `QueuedMessage` envelope（消息 + `HarnessEffect`
+  + `onDurable`），默认按前缀补 source/continuation；`HarnessEffect` 随会话 JSONL 的
+  `JsonlMessageEntry.effect` 持久化/恢复，旧 JSONL 无该字段仍可读。`OntologyHarness` 的跨会话
+  摘要与章节 harness 改为 loop 落盘成功后回调推进 cursor/stamp，`BeforeRun` 不再等待持久化；
+  所有 effect 都有 source/scope/plane/sourceVersion/expiry/invalidationKeys/GroupKey。同
+  `GroupKey` 只保留 `CreatedAt` 最新的 effect（章节/摘要/自动检查），恢复时过滤、运行时注册新
+  effect 后移除旧消息。回归：`HarnessEffectTests`、`HarnessEffectPersistenceTests`、
+  `HarnessEffectInvalidationTests`、
+  `OntologyHarnessTests.Digest_CursorNotAdvanced_UntilOnDurable` /
+  `ChapterStamp_NotAdvanced_UntilOnDurable`。
+- **SceneGoal 不再被内部消息污染**：`WritingFlowHook.ResolveSceneGoalFromMessages` 跳过
+  `[自动检查]`/`[云端诊断]`/`[本体 harness]` 等内部 User 消息与 `[系统]`/`[系统提醒]`
+  Assistant 消息，只从作者输入或正常助手输出提取“下章/接下来”目标。回归：
+  `WritingFlowHookGoalTests`。
+- **本体 as-of 与 Pending 边界**：`EntityTimelineView.GetStatusAsOf` 成为共享状态读取；
+  `OntologyHarnessPolicy` 的角色/组织/道具/地点/情节线判断、悬空引用、情节线停转全部按
+  `<= 当前章` 的 `Committed` 变化计算，未来状态不再回溯；死亡检测与“无状态记录”只消费
+  `Committed`；`BlocksCloud` 仅由 canon Drift 硬矛盾触发。回归：
+  `OntologyHarnessPolicyAsOfTests`（含 `src/novels/恋爱吧！折花君` 夹具）、
+  `OntologyHarnessPolicyTests`。
+- **Digest / 战术 / 快照失效键**：`OntologyDigestBuilder` 明确区分“已生效”和“待发布（未生效）”；
+  `TacticLedger` 注入行新增 `chapter-id`，结算按当前 chapter order 而非旧注入顺序；
+  `ContextSnapshotCache` 新增章节集指纹列，章数不变但内容/顺序变化也会 stale。
+  回归：`TacticLedgerTests`、`TacticSettlementTests`、
+  `ContextSnapshotCacheTests.FingerprintChange_MakesSnapshotStale_EvenWhenCountsMatch`。
+- **创作阶段 cadence（阶段二）**：`Novel` 新增 `CreationStage`（Spark/Premise/Setup/Outline/
+  Draft/Revision；旧项目默认 Unspecified 保持全量行为，新项目默认 Spark），并落盘
+  `creation-stage`、进入小说编辑窗/`manage_novel`。`StageCadence` 统一决定自动 harness：
+  Draft 默认静默（不自动评分/去 AI 味/素材提示/设定大纲检查，仅保留本体硬约束）；
+  Spark/Premise 不跑正文评分；Setup/Outline 只跑对应设定/大纲检查；Revision/Unspecified
+  保持全量。回归：`StageCadenceTests`、`WritingFlowHookCloudTests.DraftStage_*`、
+  `AutoEntityCheckHookTests.*Stage*`、`ManageToolsTests.ManageNovelTool_*Stage*`、
+  `FileNovelStoreIntegrationTests`、`OntologyHarnessPolicyAsOfTests.RealNovelFixture_CreationStageRoundTrips`。
+- **AutoEntityCheck cadence**：设定/大纲变更后的自动检查新增 `AutoCheckDebounceSeconds` 防抖
+  与 `AutoCheckMaxPerSession` 会话上限，避免连续编辑触发重复全图检查。回归：
+  `AutoEntityCheckHookTests.RepeatedMutation_IsDebounced` /
+  `SessionBudget_StopsFurtherAutoChecks`。
+- **RuleFacts 关系/成员/持有 as-of + 回撤失效**：`EntityTimelineView.GetFieldAsOf` /
+  `GetListAsOf` 反演当前章之后的 Committed 效果，`MaterialBoundaryDetector` 的
+  门派归属、关系类型、组织成员/首领/总部、道具持有/所在地、地点父级全部按当前章读取；
+  `ChapterLifecycleService` 撤回/回滚后失效 `novel:*`/`chapter:*` effect，写作流消息也带
+  章节 effect provenance。回归：`MaterialBoundaryDetectorTests.RuleFacts_MembershipAndOwnership_UseAsOf_NotFutureState`、
+  `ChapterLifecycleServiceTests`、`HarnessEffectInvalidationTests.InvalidatedEffect_*`。
+- **网文意图账本（阶段三）**：`Novel` 新增 `Premise` / `CoreSparks` / `GenrePromise` /
+  `MustKeep`，`Character` 新增 `Arc`，`Chapter` 新增 `Retention`；全部落盘并进入
+  两端编辑窗/字段注册表、`NovelContextBlock`、`get_outline`、`manage_novel`、`manage_character`、
+  `write_chapter`。意图层只读保护：自动增强只给候选，不覆盖作者字段。回归：
+  `IntentGateTests`、`NovelContextBlockTests`、`FileNovelStoreIntegrationTests`、
+  `ManageToolsTests`、`WriteChapterToolTests`。
+- **写前阶段门禁**：新增本地 `IntentGate`，按 Spark→Premise→Setup→Outline→Draft→Revision
+  累计检查一句话/卖点/人物弧线/卷纲/黄金三章/卷末落点；`manage_novel action=gate` 只读预览，
+  `update stage` 有提示时必须作者确认 `acknowledge-gate=true`；`write_chapter` 在 Spark/
+  Premise/Setup/Outline 阶段拒绝直接写正文并指路门禁。回归：`ManageToolsTests`、
+  `WriteChapterToolTests`。
+- **分支/替代方案快照（阶段四）**：`save_snapshot` 从“只返回随机 ID”改为真实落盘
+  `snapshots/{id}.json`，支持 `action=save/list/diff`；diff 比较意图、卷纲、章节细纲/
+  retention/正文长度、角色弧线，只读不自动应用。回归：`SaveSnapshotToolTests`。
+- **Revision 门禁**：`manage_novel action=gate stage=revision` 预览卷目标/尾章断章；
+  `IntentGate` 对 Revision 累计检查开篇与 retention；`update stage=revision` 仍需作者
+  `acknowledge-gate=true`。回归：`IntentGateTests.RevisionGate_*`。
+- **读者反馈/留存闭环（阶段五）**：新增 `reader_feedback` 工具与
+  `ChapterReaderFeedback` 存储（`feedback/reader.json`），支持 record/report；
+  按章完成率、流失、收藏、评论生成只读 Revision 优先级报告，明确不伪造平台订阅数据、
+  不自动改稿。回归：`ReaderFeedbackToolTests`。
+- **修订队列（阶段六）**：新增 `revision_queue` 工具与 `RevisionTask` 存储
+  （`revision/tasks.json`），从读者留存生成低完成率章节任务，支持 sync/list/update；
+  队列只追踪，不自动改稿。回归：`RevisionQueueToolTests`。
+- **完结归档（阶段十三）**：新增 `archive_novel` 工具与
+  `archive/manifest.json`；create 保存最终分支快照并记录章数/字数/反馈覆盖/未完成修订，
+  report 只读；`save_snapshot prune` 保护归档快照。不自动恢复/发布/改稿。回归：
+  `ArchiveNovelToolTests`。
+- **快照保留与清理（阶段十二）**：`save_snapshot action=prune keep=N` 显式清理历史快照，
+  始终保留最新 N 个及被 `RevisionTask.BaselineSnapshotId` 引用的修订基线；不自动清理。
+  回归：`SaveSnapshotToolTests.Prune_KeepsNewestAndProtectedRevisionBaseline`。
+- **反馈历史边界与趋势（阶段十一）**：每章仅保留最近 50 次观测，防止
+  `feedback/reader.json` 无界增长；新增 `reader_feedback action=trend` 比较最近两次观测，
+  输出有符号 delta。回归：`ReaderFeedbackToolTests.Trend_ComparesLatestTwo_AndHistoryIsBounded`。
+- **读者反馈历史与最新视图（阶段十）**：`reader_feedback record/import` 改为追加历史观测，
+  新增 `action=history`；报告、修订队列、上架准备统一通过 `LatestPerChapter` 只消费每章
+  最新一次，避免历史累计把完成率算错。回归：
+  `ReaderFeedbackToolTests.History_PreservesObservations_AndReportUsesLatestPerChapter`。
+- **完结收尾（阶段九）**：新增 `closeout` 工具；report 检查草稿正文未发布、未完成修订、
+  活跃未解决情节线与门禁提示；complete 仅在无阻断且作者 `acknowledge=true` 时标记
+  `completion-status=completed`，不自动发布/改稿。回归：`CloseoutToolTests`。
+- **读者反馈批量导入（阶段八）**：`reader_feedback action=import` 支持平台导出 JSON 行批量导入；
+  先全量校验章节/计数/重复，任何错误整批不落盘；按行保留 source，不伪造平台数据。
+  回归：`ReaderFeedbackToolTests.Import_ValidatesWholeBatchBeforeWriting`。
+- **修订结果与上架准备（阶段七）**：`RevisionTask` 增加基线快照/基线完成率/结果完成率
+  与 delta；`revision_queue action=start` 保存修订前分支快照，`complete` 读取最新读者反馈
+  记录结果；新增只读 `launch_readiness` 报告（门禁、未完成修订、反馈覆盖），不自动发布。
+  回归：`RevisionQueueToolTests.StartAndComplete_*`、`LaunchReadinessToolTests`。
+- **跨重启 cadence 与提示/推演生命周期**：`HarnessCadenceState` 落盘
+  `harness/cadence.json`，恢复 base/deep 幂等、重写计数、hint/自动修稿/usage 状态；
+  `PlotForecastHook`/`AssociativeTriggerHook` 注入带 effect provenance，并在恢复消息中
+  按 GroupKey+SourceVersion 去重。回归：`HarnessCadencePersistenceTests`、
+  `DiagnosisSchedulerTests.ApplyCadence_*`、`AssociativeTriggerHookTests`。
+- **跨进程 harness tombstone**：撤回/回滚按小说写入 `harness/invalidations.json`；
+  `HarnessEffectRegistry.LoadFromStoreAsync` 在 Desktop/TUI 会话恢复前加载，旧 effect
+  跨进程仍失效，新 effect 以时间戳区分。回归：
+  `HarnessTombstonePersistenceTests`。
 - **Harness Review V2 契约**：`HarnessRequest` / `FictionHarnessRequestDto` 新增
   `Target`（正文/细纲/卷纲/总纲/设定实体）、`Outline`（Book/Volume/Chapter/Beats）与
   `ReviewOptions`（audit/sync、提案开关、实体上限）；`DiagnosisReport` 新增

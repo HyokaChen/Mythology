@@ -76,6 +76,34 @@ public sealed class JsonlMessageEntry
     /// 仅最后一条 assistant 消息携带，旧数据缺失时自动降级为全量估算。
     /// </summary>
     public int? ContextTokens { get; init; }
+
+    /// <summary>
+    /// 注入 effect 元数据（additive；旧 JSONL 无此字段时为 null）。
+    /// 只用于内部注入消息；普通用户/assistant 消息保持 null。
+    /// </summary>
+    public HarnessEffectEntry? Effect { get; init; }
+}
+
+/// <summary>JSONL 中的 effect 元数据（字符串枚举，避免 schema 随枚举重命名漂移）。</summary>
+public sealed class HarnessEffectEntry
+{
+    public string EffectId { get; init; } = "";
+    public string Source { get; init; } = "";
+    public string? NovelId { get; init; }
+    public string Scope { get; init; } = "";
+    public string Plane { get; init; } = "";
+    public string SourceVersion { get; init; } = "";
+    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset? ExpiresAt { get; init; }
+    public int? TtlChapters { get; init; }
+    public string Visibility { get; init; } = "";
+    public string Continuation { get; init; } = "";
+    public int Priority { get; init; }
+    public string? Payload { get; init; }
+    public List<string>? InvalidationKeys { get; init; }
+
+    /// <summary>逻辑归属键：同组只保留最新 effect（章节/摘要/自动检查等）。</summary>
+    public string? GroupKey { get; init; }
 }
 
 /// <summary>JSONL type=compact 条目。</summary>

@@ -94,6 +94,44 @@ public sealed class WriteChapterToolTests
     }
 
     [Fact]
+    public async Task PreDraftStage_WriteIsRejectedWithGateInstruction()
+    {
+        var store = await SeedAsync();
+        var novel = (await store.GetNovel(NovelId))!;
+        novel.CreationStage = NovelStage.Outline;
+        await store.SaveNovel(novel);
+        var tool = new WriteChapterTool(store);
+
+        var result = await tool.ExecuteAsync("call", NewChapter("v1"), CancellationToken.None);
+
+        Assert.True(result.IsError);
+        var text = string.Join("", result.Content.OfType<TextContent>().Select(c => c.Text));
+        Assert.Contains("manage_novel", text);
+        Assert.Contains("acknowledge-gate", text);
+        Assert.Empty(await store.GetChapters(NovelId));
+    }
+
+    [Fact]
+    public async Task Create_WithVolume_PersistsRetention()
+    {
+        var store = await SeedAsync();
+        var tool = new WriteChapterTool(store);
+
+        var result = await tool.ExecuteAsync(
+            "call",
+            NewChapter("v1") with
+            {
+                Retention = "章末：门外传来妹妹的声音",
+            },
+            CancellationToken.None
+        );
+
+        Assert.False(result.IsError);
+        var chapter = await store.GetChapterByOrder(NovelId, 1);
+        Assert.Equal("章末：门外传来妹妹的声音", chapter!.Retention);
+    }
+
+    [Fact]
     public async Task Update_WithoutVolume_PreservesExistingVolume()
     {
         var store = await SeedAsync();

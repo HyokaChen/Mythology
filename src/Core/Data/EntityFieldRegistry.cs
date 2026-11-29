@@ -86,6 +86,12 @@ public static class EntityFieldRegistry
                 new("Background", "背景", FieldType.TextArea),
                 new("Motivation", "动机", FieldType.TextArea),
                 new("Weakness", "弱点", FieldType.TextArea),
+                new(
+                    "Arc",
+                    "人物弧线",
+                    FieldType.TextArea,
+                    Placeholder: "want / need / wound / change / arc stage"
+                ),
             ]
         ),
         new(
@@ -336,6 +342,12 @@ public static class EntityFieldRegistry
             [
                 new("PlotlineIds", "计划推进情节线", FieldType.MultiSelect),
                 new("CharacterIds", "计划出场角色", FieldType.MultiSelect),
+                new(
+                    "Retention",
+                    "追读/章末落点",
+                    FieldType.TextArea,
+                    Placeholder: "本章追读理由 / 章末钩子 / 断章类型"
+                ),
                 new("Notes", "备注", FieldType.TextArea, Placeholder: "节奏/伏笔提示"),
             ]
         ),
@@ -405,6 +417,30 @@ public static class EntityFieldRegistry
                     FieldType.TextArea,
                     Placeholder: "全书走向 / 主题 / 核心冲突 / 结局方向"
                 ),
+                new(
+                    "Premise",
+                    "一句话 / 立意",
+                    FieldType.TextArea,
+                    Placeholder: "主角、欲望、阻力、代价、正负价值"
+                ),
+                new(
+                    "CoreSparks",
+                    "核心高能画面",
+                    FieldType.FreeTag,
+                    Placeholder: "每行一个必须保留的名场面/情绪瞬间"
+                ),
+                new(
+                    "GenrePromise",
+                    "题材承诺",
+                    FieldType.TextArea,
+                    Placeholder: "频道/品类/目标读者/卖点/金手指/代入感/爽点类型"
+                ),
+                new(
+                    "MustKeep",
+                    "必须保留",
+                    FieldType.FreeTag,
+                    Placeholder: "每行一个不可被自动改写的关系/台词/意象"
+                ),
                 new("WritingStyle", "写作风格", FieldType.TextBox),
                 new("TargetAudience", "目标读者", FieldType.TextBox),
                 new(
@@ -428,6 +464,13 @@ public static class EntityFieldRegistry
                     FieldType.Select,
                     ["连载中", "已完结"],
                     ["ongoing", "completed"]
+                ),
+                new(
+                    "CreationStage",
+                    "创作阶段",
+                    FieldType.Select,
+                    ["未指定", "灵感锚点", "题材卖点", "设定", "大纲", "正文连载", "修订"],
+                    ["Unspecified", "Spark", "Premise", "Setup", "Outline", "Draft", "Revision"]
                 ),
             ]
         ),

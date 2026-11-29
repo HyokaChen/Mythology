@@ -121,7 +121,17 @@ public static class MaterialBoundaryDetector
             }
 
             AddPlannedDeltas(scene, names, deltas);
-            AddRuleDeltas(novel, chapter, scene, rules, chapterOrder, names, deltas, factsProvider);
+            AddRuleDeltas(
+                novel,
+                chapter,
+                scene,
+                rules,
+                chapterOrder,
+                names,
+                deltas,
+                factsProvider,
+                view
+            );
 
             result.Add(new SceneMaterialBoundary(scene, Deduplicate(deltas)));
         }
@@ -600,7 +610,8 @@ public static class MaterialBoundaryDetector
         IReadOnlyDictionary<string, int> chapterIdToOrder,
         IReadOnlyDictionary<(EntityType, string), string> names,
         List<MaterialDelta> deltas,
-        Func<EntityType, string, RuleFacts>? factsProvider
+        Func<EntityType, string, RuleFacts>? factsProvider,
+        EntityTimelineView view
     )
     {
         if (rules.Count == 0)
@@ -618,7 +629,8 @@ public static class MaterialBoundaryDetector
 
         foreach (var (type, id) in CandidatesWithFactions(novel, scene, chapter))
         {
-            var facts = factsProvider?.Invoke(type, id) ?? BuildRuleFacts(novel, type, id, scene);
+            var facts = factsProvider?.Invoke(type, id)
+                ?? BuildRuleFacts(novel, type, id, scene, view, chapterIdToOrder, chapter.Order);
             if (facts.Tokens.Count == 0 && facts.Numeric.Count == 0 && facts.Relations.Count == 0)
             {
                 continue;
@@ -669,7 +681,10 @@ public static class MaterialBoundaryDetector
         Novel novel,
         EntityType type,
         string id,
-        SceneDefinition scene
+        SceneDefinition scene,
+        EntityTimelineView view,
+        IReadOnlyDictionary<string, int> chapterIdToOrder,
+        int currentOrder
     )
     {
         var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -680,7 +695,15 @@ public static class MaterialBoundaryDetector
             case EntityType.Character:
                 if (novel.Characters.FirstOrDefault(c => c.Id == id) is { } character)
                 {
-                    AddToken(tokens, character.Status.ToString());
+                    var status = view.GetStatusAsOf(
+                        EntityType.Character,
+                        id,
+                        chapterIdToOrder,
+                        currentOrder,
+                        character.Status.ToString()
+                    );
+                    if (status is not null)
+                        AddStatusTokenFromRaw(tokens, EntityType.Character, status);
                     AddToken(tokens, character.Role.ToString());
                     AddToken(tokens, character.Gender);
                     foreach (var tag in character.Tags)
@@ -692,25 +715,57 @@ public static class MaterialBoundaryDetector
                     {
                         numeric[key] = value;
                     }
-                    AddStatusToken(
-                        tokens,
-                        character.Status.ToString(),
-                        CharacterStatusLabel(character.Status)
+                    var factionId = view.GetFieldAsOf(
+                        EntityType.Character,
+                        id,
+                        "faction-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        character.FactionId
                     );
-                    if (!string.IsNullOrWhiteSpace(character.FactionId))
+                    if (!string.IsNullOrWhiteSpace(factionId))
                     {
-                        relations.Add($"member-of|{character.FactionId}");
+                        relations.Add($"member-of|{factionId}");
                     }
-                    if (!string.IsNullOrWhiteSpace(character.CurrentLocationId))
+                    var locationId = view.GetFieldAsOf(
+                        EntityType.Character,
+                        id,
+                        "current-location-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        character.CurrentLocationId
+                    );
+                    if (!string.IsNullOrWhiteSpace(locationId))
                     {
-                        relations.Add($"located-at|{character.CurrentLocationId}");
+                        relations.Add($"located-at|{locationId}");
                     }
                     foreach (var relationship in novel.Relationships)
                     {
+                        if (
+                            !IsActiveAt(
+                                relationship.SinceChapterId,
+                                relationship.UntilChapterId,
+                                chapterIdToOrder,
+                                currentOrder
+                            )
+                        )
+                            continue;
+
+                        var relationshipType = view.GetFieldAsOf(
+                            EntityType.Relationship,
+                            relationship.Id,
+                            "type",
+                            chapterIdToOrder,
+                            currentOrder,
+                            relationship.Type.ToKebabCaseString()
+                        );
+                        if (string.IsNullOrWhiteSpace(relationshipType))
+                            continue;
+
                         if (string.Equals(relationship.CharacterAId, id, StringComparison.Ordinal))
                         {
                             relations.Add(
-                                $"relationship|{relationship.CharacterBId}|{relationship.Type.ToKebabCaseString()}"
+                                $"relationship|{relationship.CharacterBId}|{relationshipType}"
                             );
                         }
                         else if (
@@ -718,13 +773,38 @@ public static class MaterialBoundaryDetector
                         )
                         {
                             relations.Add(
-                                $"relationship|{relationship.CharacterAId}|{relationship.Type.ToKebabCaseString()}"
+                                $"relationship|{relationship.CharacterAId}|{relationshipType}"
                             );
                         }
                     }
                     foreach (var ownedItem in novel.Items)
                     {
-                        if (string.Equals(ownedItem.OwnerId, id, StringComparison.Ordinal))
+                        var ownerId = view.GetFieldAsOf(
+                            EntityType.Item,
+                            ownedItem.Id,
+                            "owner-id",
+                            chapterIdToOrder,
+                            currentOrder,
+                            ownedItem.OwnerId
+                        );
+                        if (string.Equals(ownerId, id, StringComparison.Ordinal))
+                        {
+                            relations.Add($"owns|{ownedItem.Id}");
+                            continue;
+                        }
+
+                        // 历史所有权时窗：只在当前章仍处于时窗内时才作为 as-of 事实。
+                        if (
+                            ownedItem.OwnershipPeriods.Any(period =>
+                                string.Equals(period.OwnerId, id, StringComparison.Ordinal)
+                                && IsActiveAt(
+                                    period.SinceChapterId,
+                                    period.UntilChapterId,
+                                    chapterIdToOrder,
+                                    currentOrder
+                                )
+                            )
+                        )
                         {
                             relations.Add($"owns|{ownedItem.Id}");
                         }
@@ -735,19 +815,31 @@ public static class MaterialBoundaryDetector
                 if (novel.Locations.FirstOrDefault(l => l.Id == id) is { } location)
                 {
                     AddToken(tokens, location.Type.ToString());
-                    AddStatusToken(
-                        tokens,
-                        location.Status.ToString(),
-                        LocationStatusLabel(location.Status)
+                    var status = view.GetStatusAsOf(
+                        EntityType.Location,
+                        id,
+                        chapterIdToOrder,
+                        currentOrder,
+                        location.Status.ToString()
                     );
+                    if (status is not null)
+                        AddStatusTokenFromRaw(tokens, EntityType.Location, status);
                     AddToken(tokens, location.Atmosphere);
                     foreach (var (key, value) in location.Metrics)
                     {
                         numeric[key] = value;
                     }
-                    if (!string.IsNullOrWhiteSpace(location.ParentId))
+                    var parentId = view.GetFieldAsOf(
+                        EntityType.Location,
+                        id,
+                        "parent-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        location.ParentId
+                    );
+                    if (!string.IsNullOrWhiteSpace(parentId))
                     {
-                        relations.Add($"parent|{location.ParentId}");
+                        relations.Add($"parent|{parentId}");
                     }
                     foreach (var adjacent in location.AdjacentLocations ?? [])
                     {
@@ -759,23 +851,55 @@ public static class MaterialBoundaryDetector
                 if (novel.Items.FirstOrDefault(i => i.Id == id) is { } item)
                 {
                     AddToken(tokens, item.Type.ToString());
-                    AddStatusToken(tokens, item.Status.ToString(), ItemStatusLabel(item.Status));
+                    var status = view.GetStatusAsOf(
+                        EntityType.Item,
+                        id,
+                        chapterIdToOrder,
+                        currentOrder,
+                        item.Status.ToString()
+                    );
+                    if (status is not null)
+                        AddStatusTokenFromRaw(tokens, EntityType.Item, status);
                     AddToken(tokens, item.Description);
-                    if (!string.IsNullOrWhiteSpace(item.LocationId))
+                    var itemLocationId = view.GetFieldAsOf(
+                        EntityType.Item,
+                        id,
+                        "location-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        item.LocationId
+                    );
+                    if (!string.IsNullOrWhiteSpace(itemLocationId))
                     {
-                        relations.Add($"located-at|{item.LocationId}");
+                        relations.Add($"located-at|{itemLocationId}");
                     }
                     foreach (var (key, value) in item.Metrics)
                     {
                         numeric[key] = value;
                     }
-                    if (!string.IsNullOrWhiteSpace(item.OwnerId))
+                    var ownerId = view.GetFieldAsOf(
+                        EntityType.Item,
+                        id,
+                        "owner-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        item.OwnerId
+                    );
+                    if (!string.IsNullOrWhiteSpace(ownerId))
                     {
-                        relations.Add($"owned-by|{item.OwnerId}");
+                        relations.Add($"owned-by|{ownerId}");
                     }
                     foreach (var period in item.OwnershipPeriods)
                     {
-                        if (!string.IsNullOrWhiteSpace(period.OwnerId))
+                        if (
+                            !string.IsNullOrWhiteSpace(period.OwnerId)
+                            && IsActiveAt(
+                                period.SinceChapterId,
+                                period.UntilChapterId,
+                                chapterIdToOrder,
+                                currentOrder
+                            )
+                        )
                         {
                             relations.Add($"owned-by|{period.OwnerId}");
                         }
@@ -785,11 +909,15 @@ public static class MaterialBoundaryDetector
             case EntityType.Plotline:
                 if (novel.Plotlines.FirstOrDefault(p => p.Id == id) is { } plotline)
                 {
-                    AddStatusToken(
-                        tokens,
-                        plotline.Status.ToString(),
-                        PlotlineStatusLabel(plotline.Status)
+                    var status = view.GetStatusAsOf(
+                        EntityType.Plotline,
+                        id,
+                        chapterIdToOrder,
+                        currentOrder,
+                        plotline.Status.ToString()
                     );
+                    if (status is not null)
+                        AddStatusTokenFromRaw(tokens, EntityType.Plotline, status);
                     AddToken(tokens, plotline.Tension.ToString());
                 }
                 break;
@@ -797,27 +925,58 @@ public static class MaterialBoundaryDetector
                 if (novel.Factions.FirstOrDefault(f => f.Id == id) is { } faction)
                 {
                     AddToken(tokens, faction.Type.ToString());
-                    AddStatusToken(
-                        tokens,
-                        faction.Status.ToString(),
-                        FactionStatusLabel(faction.Status)
+                    var status = view.GetStatusAsOf(
+                        EntityType.Faction,
+                        id,
+                        chapterIdToOrder,
+                        currentOrder,
+                        faction.Status.ToString()
                     );
+                    if (status is not null)
+                        AddStatusTokenFromRaw(tokens, EntityType.Faction, status);
                     AddToken(tokens, faction.Goal);
-                    if (!string.IsNullOrWhiteSpace(faction.Leader))
+                    var leader = view.GetFieldAsOf(
+                        EntityType.Faction,
+                        id,
+                        "leader",
+                        chapterIdToOrder,
+                        currentOrder,
+                        faction.Leader
+                    );
+                    if (!string.IsNullOrWhiteSpace(leader))
                     {
-                        relations.Add($"leader|{faction.Leader}");
+                        relations.Add($"leader|{leader}");
                     }
                     foreach (var (key, value) in faction.Metrics)
                     {
                         numeric[key] = value;
                     }
-                    foreach (var memberId in faction.Members)
+                    var members = view.GetListAsOf(
+                        EntityType.Faction,
+                        id,
+                        "members",
+                        chapterIdToOrder,
+                        currentOrder,
+                        faction.Members
+                    );
+                    if (members is not null)
                     {
-                        relations.Add($"has-member|{memberId}");
+                        foreach (var memberId in members)
+                        {
+                            relations.Add($"has-member|{memberId}");
+                        }
                     }
-                    if (!string.IsNullOrWhiteSpace(faction.HeadquartersId))
+                    var headquartersId = view.GetFieldAsOf(
+                        EntityType.Faction,
+                        id,
+                        "headquarters-id",
+                        chapterIdToOrder,
+                        currentOrder,
+                        faction.HeadquartersId
+                    );
+                    if (!string.IsNullOrWhiteSpace(headquartersId))
                     {
-                        relations.Add($"headquarters|{faction.HeadquartersId}");
+                        relations.Add($"headquarters|{headquartersId}");
                     }
                 }
                 break;
@@ -844,6 +1003,50 @@ public static class MaterialBoundaryDetector
     {
         AddToken(tokens, enumName);
         AddToken(tokens, label);
+    }
+
+    /// <summary>把 as-of 原始 status summary 规范化为 enum token + 中文标签；无法解析则保留原文。</summary>
+    private static void AddStatusTokenFromRaw(HashSet<string> tokens, EntityType type, string raw)
+    {
+        if (!StateEffectValidator.TryParseStatus(type, raw, out var parsed))
+        {
+            AddToken(tokens, raw);
+            return;
+        }
+
+        switch (parsed)
+        {
+            case CharacterStatus characterStatus:
+                AddStatusToken(
+                    tokens,
+                    characterStatus.ToString(),
+                    CharacterStatusLabel(characterStatus)
+                );
+                break;
+            case FactionStatus factionStatus:
+                AddStatusToken(tokens, factionStatus.ToString(), FactionStatusLabel(factionStatus));
+                break;
+            case ItemStatus itemStatus:
+                AddStatusToken(tokens, itemStatus.ToString(), ItemStatusLabel(itemStatus));
+                break;
+            case LocationStatus locationStatus:
+                AddStatusToken(
+                    tokens,
+                    locationStatus.ToString(),
+                    LocationStatusLabel(locationStatus)
+                );
+                break;
+            case PlotlineStatus plotlineStatus:
+                AddStatusToken(
+                    tokens,
+                    plotlineStatus.ToString(),
+                    PlotlineStatusLabel(plotlineStatus)
+                );
+                break;
+            default:
+                AddToken(tokens, raw);
+                break;
+        }
     }
 
     private static string CharacterStatusLabel(CharacterStatus status) =>
@@ -1164,4 +1367,23 @@ public static class MaterialBoundaryDetector
             ),
             _ => (MaterialNeed.None, [], []),
         };
+
+    /// <summary>关系时窗是否覆盖当前章（Since 必须已到；Until 必须未到）。</summary>
+    private static bool IsActiveAt(
+        string? sinceChapterId,
+        string? untilChapterId,
+        IReadOnlyDictionary<string, int> orderById,
+        int order
+    )
+    {
+        if (
+            !string.IsNullOrWhiteSpace(sinceChapterId)
+            && orderById.TryGetValue(sinceChapterId, out var since)
+            && since > order
+        )
+            return false;
+        return string.IsNullOrWhiteSpace(untilChapterId)
+            || !orderById.TryGetValue(untilChapterId, out var until)
+            || until > order;
+    }
 }

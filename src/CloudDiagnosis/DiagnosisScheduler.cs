@@ -188,6 +188,46 @@ public sealed class DiagnosisScheduler(
         return true;
     }
 
+    /// <summary>应用跨重启 cadence（由 WritingFlowHook 在小说会话恢复时调用）。</summary>
+    public void ApplyCadence(HarnessCadenceState state)
+    {
+        _baseCheckedChapters.Clear();
+        foreach (var chapterId in state.BaseCheckedChapters)
+        {
+            if (!string.IsNullOrWhiteSpace(chapterId))
+                _baseCheckedChapters.Add(chapterId);
+        }
+        _deepCheckedChapters.Clear();
+        foreach (var chapterId in state.DeepCheckedChapters)
+        {
+            if (!string.IsNullOrWhiteSpace(chapterId))
+                _deepCheckedChapters.Add(chapterId);
+        }
+        _rewriteCounts.Clear();
+        foreach (var (chapterId, count) in state.RewriteCounts)
+        {
+            if (!string.IsNullOrWhiteSpace(chapterId))
+                _rewriteCounts[chapterId] = Math.Max(0, count);
+        }
+        _lastCheckedMaxOrder = Math.Max(0, state.LastCheckedMaxOrder);
+    }
+
+    /// <summary>捕获当前 cadence（不含预算余额/瞬时降级标记）。</summary>
+    public HarnessCadenceState CaptureCadence() =>
+        new(
+            _baseCheckedChapters.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+            _deepCheckedChapters.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+            new Dictionary<string, int>(_rewriteCounts, StringComparer.Ordinal),
+            _lastCheckedMaxOrder,
+            [],
+            null,
+            new Dictionary<string, int>(StringComparer.Ordinal),
+            null,
+            0,
+            false,
+            false
+        );
+
     /// <summary>DECISION 频率位消费（§16.2 频率红线：每会话上限 DecisionMaxPerSession）。</summary>
     public bool TryConsumeDecisionSlot()
     {
@@ -672,13 +712,19 @@ public sealed class DiagnosisScheduler(
         if (snapshotCache is not null)
         {
             if (baseSnapshot is not null)
-                snapshotCache.UpdateFromSnapshot(input.NovelId, baseSnapshot, input.ChapterOrder);
+                snapshotCache.UpdateFromSnapshot(
+                    input.NovelId,
+                    baseSnapshot,
+                    input.ChapterOrder,
+                    ChapterSetFingerprint.Compute(orderedChapters)
+                );
             else
                 await snapshotCache.RefreshAsync(
                     input.NovelId,
                     BuildRequest("fiction.context.retrieve", input, orderedChapters),
                     input.ChapterOrder,
-                    ct
+                    ct,
+                    ChapterSetFingerprint.Compute(orderedChapters)
                 );
         }
 

@@ -2,6 +2,156 @@ using Core.Novels;
 
 namespace Core.Data;
 
+/// <summary>跨进程 harness effect 失效记录（按小说落盘）。</summary>
+public sealed record HarnessInvalidation(string Key, DateTimeOffset InvalidatedAt);
+
+/// <summary>分支/替代方案快照：完整小说意图、大纲与实体投影，供只读比较。</summary>
+public sealed record NovelSnapshot(
+    string Id,
+    string NovelId,
+    string Label,
+    DateTimeOffset CreatedAt,
+    Novel Novel,
+    IReadOnlyList<Volume> Volumes
+);
+
+/// <summary>快照列表项（不加载正文内容）。</summary>
+public sealed record NovelSnapshotInfo(
+    string Id,
+    string NovelId,
+    string Label,
+    DateTimeOffset CreatedAt,
+    int ChapterCount,
+    int TotalWords
+);
+
+/// <summary>
+/// 单章读者反馈（作者/平台导入的确定数据；不是模型猜测）。
+/// 只保存可审计的计数，不把订阅/留存写进章节正文。
+/// </summary>
+public sealed record ChapterReaderFeedback(
+    string Id,
+    string NovelId,
+    string ChapterId,
+    int ChapterOrder,
+    int Reads,
+    int CompletedReads,
+    int Saves,
+    int Comments,
+    string Source,
+    DateTimeOffset CapturedAt
+)
+{
+    public double CompletionRate => Reads > 0 ? (double)CompletedReads / Reads : 0;
+    public int DropOffReads => Math.Max(0, Reads - CompletedReads);
+}
+
+/// <summary>读者反馈的只读派生：同一章保留历史，但报告/队列/上架只消费最新观测。</summary>
+public static class ReaderFeedbackExtensions
+{
+    public static List<ChapterReaderFeedback> LatestPerChapter(
+        this IEnumerable<ChapterReaderFeedback> feedback
+    ) =>
+        feedback
+            .Where(item => !string.IsNullOrWhiteSpace(item.ChapterId))
+            .GroupBy(item => item.ChapterId, StringComparer.Ordinal)
+            .Select(group =>
+                group
+                    .OrderByDescending(item => item.CapturedAt)
+                    .ThenByDescending(item => item.Id, StringComparer.Ordinal)
+                    .First()
+            )
+            .ToList();
+}
+
+/// <summary>完结归档清单：只记录最终快照与统计，不自动恢复/发布。</summary>
+public sealed record NovelArchiveManifest(
+    string Id,
+    string NovelId,
+    string Title,
+    string CompletionStatus,
+    string SnapshotId,
+    DateTimeOffset ArchivedAt,
+    int ChapterCount,
+    int TotalWords,
+    int FeedbackChapters,
+    double OverallCompletionRate,
+    int OpenRevisionTasks
+);
+
+public enum RevisionTaskStatus
+{
+    Open,
+    InProgress,
+    Done,
+    Dismissed,
+}
+
+/// <summary>作者可见的修订任务；来源可为读者留存/作者手动/门禁，绝不自动改稿。</summary>
+public sealed record RevisionTask(
+    string Id,
+    string NovelId,
+    string ChapterId,
+    int ChapterOrder,
+    string Reason,
+    string Source,
+    int Priority,
+    RevisionTaskStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+)
+{
+    /// <summary>开始修订前保存的分支快照（作者可比较，不自动应用）。</summary>
+    public string? BaselineSnapshotId { get; init; }
+
+    /// <summary>开始修订前的读者完成率；无反馈为 null。</summary>
+    public double? BaselineCompletionRate { get; init; }
+
+    /// <summary>修订后重新导入的读者完成率；无反馈为 null。</summary>
+    public double? OutcomeCompletionRate { get; init; }
+
+    public DateTimeOffset? OutcomeAt { get; init; }
+
+    public double? CompletionRateDelta =>
+        BaselineCompletionRate is { } before && OutcomeCompletionRate is { } after
+            ? after - before
+            : null;
+}
+
+/// <summary>
+/// 会话 cadence 的跨重启状态：只保存幂等/防重复所需的集合与计数；
+/// 预算余额仍由 NovelBudgetStore 管理，不在这里复制。
+/// </summary>
+public sealed record HarnessCadenceState(
+    List<string> BaseCheckedChapters,
+    List<string> DeepCheckedChapters,
+    Dictionary<string, int> RewriteCounts,
+    int LastCheckedMaxOrder,
+    List<string> HintCheckedChapters,
+    string? HintInjectedChapter,
+    Dictionary<string, int> AutonomousDecisionRounds,
+    string? LastInjectChapterKey,
+    int SessionInjects,
+    bool UsageLowWarned,
+    bool UsageLimitWarned
+)
+{
+    public static HarnessCadenceState Empty { get; } =
+        new(
+            [],
+            [],
+            new(StringComparer.Ordinal),
+            0,
+            [],
+            null,
+            new(StringComparer.Ordinal),
+            null,
+            0,
+            false,
+            false
+        );
+}
+
 public interface INovelStore
 {
     event Func<EntityChangeEvent, Task>? OnEntityChanged;
@@ -255,6 +405,89 @@ public interface INovelStore
         CancellationToken ct = default
     );
     Task DeleteEntityStateChanges(string novelId, string chapterId, CancellationToken ct = default);
+
+    // Harness effect invalidation tombstones（跨进程；默认内存测试实现为空操作）
+    /// <summary>读取该小说已持久化的 effect 失效键；损坏/缺失返回空列表。</summary>
+    Task<List<HarnessInvalidation>> GetHarnessInvalidationsAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult(new List<HarnessInvalidation>());
+
+    /// <summary>覆盖写入该小说的 effect 失效键。</summary>
+    Task SaveHarnessInvalidationsAsync(
+        string novelId,
+        IReadOnlyList<HarnessInvalidation> invalidations,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
+    // 分支/替代方案快照（默认实现不落盘，测试/轻量 store 可覆盖）
+    Task SaveNovelSnapshotAsync(NovelSnapshot snapshot, CancellationToken ct = default) =>
+        Task.CompletedTask;
+
+    Task<NovelSnapshot?> GetNovelSnapshotAsync(
+        string novelId,
+        string snapshotId,
+        CancellationToken ct = default
+    ) => Task.FromResult<NovelSnapshot?>(null);
+
+    Task<List<NovelSnapshotInfo>> GetNovelSnapshotsAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult(new List<NovelSnapshotInfo>());
+
+    Task DeleteNovelSnapshotAsync(
+        string novelId,
+        string snapshotId,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
+    // 归档清单（默认未归档）
+    Task<NovelArchiveManifest?> GetNovelArchiveManifestAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult<NovelArchiveManifest?>(null);
+
+    Task SaveNovelArchiveManifestAsync(
+        string novelId,
+        NovelArchiveManifest manifest,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
+    // 跨重启 cadence 状态（测试/轻量 store 默认不落盘）
+    Task<HarnessCadenceState?> GetHarnessCadenceAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult<HarnessCadenceState?>(null);
+
+    Task SaveHarnessCadenceAsync(
+        string novelId,
+        HarnessCadenceState state,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
+    // 读者反馈（作者/平台手动导入；默认空操作）
+    Task<List<ChapterReaderFeedback>> GetReaderFeedbackAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult(new List<ChapterReaderFeedback>());
+
+    Task SaveReaderFeedbackAsync(
+        string novelId,
+        IReadOnlyList<ChapterReaderFeedback> feedback,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
+    // 修订队列（作者手动推进；默认空操作）
+    Task<List<RevisionTask>> GetRevisionTasksAsync(
+        string novelId,
+        CancellationToken ct = default
+    ) => Task.FromResult(new List<RevisionTask>());
+
+    Task SaveRevisionTasksAsync(
+        string novelId,
+        IReadOnlyList<RevisionTask> tasks,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
 
     // Stats
     Task<int> GetTotalWordCount(string novelId, CancellationToken ct = default);

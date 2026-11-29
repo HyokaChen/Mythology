@@ -128,6 +128,11 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
             EnhancementProfile = "literary",
             AutoDiagnose = false,
             AutoEnhance = "full",
+            CreationStage = NovelStage.Draft,
+            Premise = "少年为救妹妹闯入仙门",
+            CoreSparks = ["雨夜拔剑", "宗门大比反杀"],
+            GenrePromise = "男频升级流；金手指是残剑",
+            MustKeep = ["妹妹的眼睛", "旧剑"],
             CompletionStatus = "completed",
         };
         await _store.SaveNovel(novel);
@@ -143,6 +148,11 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
         Assert.Equal("literary", loaded.EnhancementProfile);
         Assert.False(loaded.AutoDiagnose);
         Assert.Equal("full", loaded.AutoEnhance);
+        Assert.Equal(NovelStage.Draft, loaded.CreationStage);
+        Assert.Equal("少年为救妹妹闯入仙门", loaded.Premise);
+        Assert.Equal(["雨夜拔剑", "宗门大比反杀"], loaded.CoreSparks);
+        Assert.Equal("男频升级流；金手指是残剑", loaded.GenrePromise);
+        Assert.Equal(["妹妹的眼睛", "旧剑"], loaded.MustKeep);
         Assert.Equal("completed", loaded.CompletionStatus);
 
         var summary = await reopened.GetNovelSummary("nov002");
@@ -151,11 +161,15 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
         Assert.Equal("literary", summary.EnhancementProfile);
         Assert.False(summary.AutoDiagnose);
         Assert.Equal("full", summary.AutoEnhance);
+        Assert.Equal(NovelStage.Draft, summary.CreationStage);
+        Assert.Equal("少年为救妹妹闯入仙门", summary.Premise);
 
         var fromAll = Assert.Single(await reopened.GetAllNovels(), n => n.Id == "nov002");
         Assert.Equal("male_18_25", fromAll.TargetAudience);
         Assert.Equal("literary", fromAll.EnhancementProfile);
         Assert.False(fromAll.AutoDiagnose);
+        Assert.Equal(NovelStage.Draft, fromAll.CreationStage);
+        Assert.Equal("少年为救妹妹闯入仙门", fromAll.Premise);
         Assert.Equal("full", fromAll.AutoEnhance);
     }
 
@@ -252,6 +266,7 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
             Order = 1,
             Content = "这是第一章的内容。",
             Status = ChapterStatus.Draft,
+            Retention = "章末：门外传来妹妹的声音",
         };
         await _store.SaveChapter(chapter);
 
@@ -260,6 +275,7 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
         Assert.Equal("第一章", chapters[0].Title);
         Assert.Equal("这是第一章的内容。", chapters[0].Content);
         Assert.Equal(ChapterStatus.Draft, chapters[0].Status);
+        Assert.Equal("章末：门外传来妹妹的声音", chapters[0].Retention);
     }
 
     [Fact]
@@ -389,6 +405,7 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
             Weakness = "过于信任他人",
             Habits = "习惯擦拭剑刃",
             Notes = "核心角色",
+            Arc = "want: 找家人 / need: 接受失去 / wound: 灭门",
             Status = CharacterStatus.Active,
             FactionId = null,
         };
@@ -399,6 +416,7 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
         Assert.Equal("林默", chars[0].Name);
         Assert.Equal(CharacterRole.Protagonist, chars[0].Role);
         Assert.Equal(["主角", "剑修"], chars[0].Tags);
+        Assert.Equal("want: 找家人 / need: 接受失去 / wound: 灭门", chars[0].Arc);
     }
 
     [Fact]

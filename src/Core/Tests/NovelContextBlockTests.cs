@@ -160,6 +160,24 @@ public sealed class NovelContextBlockTests
     }
 
     [Fact]
+    public void Build_IncludesIntentLedger_AndBoundsItemCount()
+    {
+        var novel = BuildNovel();
+        novel.Premise = "少年为救妹妹闯入仙门";
+        novel.GenrePromise = "男频升级流；金手指是残剑";
+        novel.CoreSparks = ["雨夜拔剑", "宗门大比反杀", "妹妹苏醒", "第四幕不应出现"];
+        novel.MustKeep = ["妹妹的眼睛", "旧剑", "雨夜", "第四项不应出现"];
+
+        var block = NovelContextBlock.Build(novel, [], [], DateTime.UnixEpoch);
+
+        Assert.Contains("一句话/立意: 少年为救妹妹闯入仙门", block);
+        Assert.Contains("题材承诺: 男频升级流；金手指是残剑", block);
+        Assert.Contains("核心高能: 雨夜拔剑 / 宗门大比反杀 / 妹妹苏醒", block);
+        Assert.Contains("必须保留: 妹妹的眼睛 / 旧剑 / 雨夜", block);
+        Assert.DoesNotContain("第四", block);
+    }
+
+    [Fact]
     public void Build_WrapsNovelDataInTag()
     {
         var block = NovelContextBlock.Build(BuildNovel(), [], [], DateTime.UnixEpoch);

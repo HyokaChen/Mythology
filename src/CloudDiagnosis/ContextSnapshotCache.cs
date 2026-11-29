@@ -25,6 +25,9 @@ public sealed record SnapshotEntry
     /// 首次刷新无前值时为 null。
     /// </summary>
     public double? NarrativeEntropyDelta { get; init; }
+
+    /// <summary>刷新时的章节集指纹（内容/顺序变化 → stale；旧条目 null 兼容）。</summary>
+    public string? SourceFingerprint { get; init; }
 }
 
 /// <summary>
@@ -77,11 +80,22 @@ public sealed class ContextSnapshotCache(
 
     /// <summary>失效判定（§6.2）：无条目 / 云端 ChapterCount 与本地不一致 /
     /// 当前 Order 距上次刷新 ≥ StaleOrderThreshold（L2-4）→ stale。调用方据此触发刷新或 L2-4 事件。</summary>
-    public bool IsStale(string novelId, int currentMaxOrder, int localChapterCount)
+    public bool IsStale(
+        string novelId,
+        int currentMaxOrder,
+        int localChapterCount,
+        string? sourceFingerprint = null
+    )
     {
         if (TryGet(novelId) is not { } entry)
             return true;
         if (entry.Snapshot.ChapterCount > 0 && entry.Snapshot.ChapterCount != localChapterCount)
+            return true;
+        if (
+            sourceFingerprint is not null
+            && entry.SourceFingerprint is not null
+            && !string.Equals(entry.SourceFingerprint, sourceFingerprint, StringComparison.Ordinal)
+        )
             return true;
         return currentMaxOrder - entry.FetchedAtChapterOrder >= StaleOrderThreshold;
     }
@@ -96,7 +110,8 @@ public sealed class ContextSnapshotCache(
         string novelId,
         HarnessRequest request,
         int chapterOrder,
-        CancellationToken ct
+        CancellationToken ct,
+        string? sourceFingerprint = null
     )
     {
         try
@@ -109,7 +124,12 @@ public sealed class ContextSnapshotCache(
                 cts.Token
             );
 
-            return UpdateFromSnapshot(novelId, snapshot, chapterOrder);
+            return UpdateFromSnapshot(
+                novelId,
+                snapshot,
+                chapterOrder,
+                sourceFingerprint ?? ChapterSetFingerprint.Compute(request.Chapters)
+            );
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -131,7 +151,8 @@ public sealed class ContextSnapshotCache(
     public SnapshotEntry? UpdateFromSnapshot(
         string novelId,
         AgentContextSnapshot snapshot,
-        int chapterOrder
+        int chapterOrder,
+        string? sourceFingerprint = null
     )
     {
         try
@@ -148,6 +169,7 @@ public sealed class ContextSnapshotCache(
                     entropy is { } current && previous?.NarrativeEntropy is { } last
                         ? Math.Round(current - last, 4)
                         : null,
+                SourceFingerprint = sourceFingerprint ?? previous?.SourceFingerprint,
             };
             _entries[novelId] = entry;
             SaveToDb(novelId, entry);
@@ -192,7 +214,7 @@ public sealed class ContextSnapshotCache(
             EnsureTable(conn);
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "SELECT snapshot_json, fetched_at_chapter_order, fetched_at_utc, narrative_entropy, narrative_entropy_delta FROM context_snapshots WHERE novel_id = $id";
+                "SELECT snapshot_json, fetched_at_chapter_order, fetched_at_utc, narrative_entropy, narrative_entropy_delta, source_fingerprint FROM context_snapshots WHERE novel_id = $id";
             cmd.Parameters.AddWithValue("$id", novelId);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read())
@@ -212,6 +234,7 @@ public sealed class ContextSnapshotCache(
                 ),
                 NarrativeEntropy = reader.IsDBNull(3) ? null : reader.GetDouble(3),
                 NarrativeEntropyDelta = reader.IsDBNull(4) ? null : reader.GetDouble(4),
+                SourceFingerprint = reader.IsDBNull(5) ? null : reader.GetString(5),
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -231,14 +254,15 @@ public sealed class ContextSnapshotCache(
             EnsureTable(conn);
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                INSERT INTO context_snapshots (novel_id, snapshot_json, fetched_at_chapter_order, fetched_at_utc, narrative_entropy, narrative_entropy_delta)
-                VALUES ($id, $json, $order, $utc, $entropy, $delta)
+                INSERT INTO context_snapshots (novel_id, snapshot_json, fetched_at_chapter_order, fetched_at_utc, narrative_entropy, narrative_entropy_delta, source_fingerprint)
+                VALUES ($id, $json, $order, $utc, $entropy, $delta, $fingerprint)
                 ON CONFLICT(novel_id) DO UPDATE SET
                     snapshot_json = $json,
                     fetched_at_chapter_order = $order,
                     fetched_at_utc = $utc,
                     narrative_entropy = $entropy,
-                    narrative_entropy_delta = $delta
+                    narrative_entropy_delta = $delta,
+                    source_fingerprint = $fingerprint
                 """;
             cmd.Parameters.AddWithValue("$id", novelId);
             cmd.Parameters.AddWithValue(
@@ -253,6 +277,10 @@ public sealed class ContextSnapshotCache(
             cmd.Parameters.AddWithValue(
                 "$delta",
                 entry.NarrativeEntropyDelta ?? (object)DBNull.Value
+            );
+            cmd.Parameters.AddWithValue(
+                "$fingerprint",
+                entry.SourceFingerprint ?? (object)DBNull.Value
             );
             _ = cmd.ExecuteNonQuery();
         }
@@ -272,10 +300,35 @@ public sealed class ContextSnapshotCache(
                 fetched_at_chapter_order INTEGER NOT NULL,
                 fetched_at_utc TEXT NOT NULL,
                 narrative_entropy REAL,
-                narrative_entropy_delta REAL
+                narrative_entropy_delta REAL,
+                source_fingerprint TEXT
             )
             """;
         _ = cmd.ExecuteNonQuery();
+        EnsureColumn(conn, "context_snapshots", "source_fingerprint", "TEXT");
+    }
+
+    private static void EnsureColumn(
+        Microsoft.Data.Sqlite.SqliteConnection conn,
+        string table,
+        string column,
+        string definition
+    )
+    {
+        using var info = conn.CreateCommand();
+        info.CommandText = $"PRAGMA table_info({table})";
+        using (var reader = info.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.Ordinal))
+                    return;
+            }
+        }
+
+        using var alter = conn.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition}";
+        _ = alter.ExecuteNonQuery();
     }
 
     private void LogDegraded(string reason) =>

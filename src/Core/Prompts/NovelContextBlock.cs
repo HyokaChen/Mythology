@@ -29,6 +29,18 @@ public static class NovelContextBlock
     /// <summary>简介摘要上限（字符）。</summary>
     public const int DescriptionMaxChars = 200;
 
+    /// <summary>一句话/立意摘要上限（字符）。</summary>
+    public const int PremiseMaxChars = 200;
+
+    /// <summary>题材承诺摘要上限（字符）。</summary>
+    public const int GenrePromiseMaxChars = 200;
+
+    /// <summary>核心高能/必须保留最多列几条。</summary>
+    public const int MaxIntentItems = 3;
+
+    /// <summary>单条核心高能/必须保留摘要上限（字符）。</summary>
+    public const int IntentItemMaxChars = 40;
+
     /// <summary>
     /// 构建注入块。<paramref name="chapters"/> 需已按 <see cref="Chapter.Order"/> 升序；
     /// <paramref name="now"/> 为 null 时取本地时间（测试可传入固定值）。
@@ -51,6 +63,22 @@ public static class NovelContextBlock
         sb.Append("类型: ").Append(novel.Genre).Append('\n');
         sb.Append("风格: ").Append(novel.WritingStyle).Append('\n');
         sb.Append("简介: ").Append(Excerpt(novel.Description, DescriptionMaxChars)).Append('\n');
+
+        // 意图层：作者拥有，自动增强只能候选；模型据此守卖点/名场面。
+        if (!string.IsNullOrWhiteSpace(novel.Premise))
+            sb.Append("一句话/立意: ").Append(Excerpt(novel.Premise, PremiseMaxChars)).Append('\n');
+        if (novel.CoreSparks.Count > 0)
+            sb.Append("核心高能: ")
+                .Append(ExcerptItems(novel.CoreSparks, MaxIntentItems, IntentItemMaxChars))
+                .Append('\n');
+        if (!string.IsNullOrWhiteSpace(novel.GenrePromise))
+            sb.Append("题材承诺: ")
+                .Append(Excerpt(novel.GenrePromise, GenrePromiseMaxChars))
+                .Append('\n');
+        if (novel.MustKeep.Count > 0)
+            sb.Append("必须保留: ")
+                .Append(ExcerptItems(novel.MustKeep, MaxIntentItems, IntentItemMaxChars))
+                .Append('\n');
 
         // 大纲一层：总纲（作者内部规划，含剧透；模型据此保持走向一致）
         sb.Append("总纲: ").Append(Excerpt(novel.Outline, OutlineMaxChars)).Append('\n');
@@ -86,6 +114,16 @@ public static class NovelContextBlock
             );
         return sb.ToString();
     }
+
+    /// <summary>列表摘要：最多 count 条，每条截断；用「 / 」连接。</summary>
+    private static string ExcerptItems(IReadOnlyList<string> items, int count, int maxChars) =>
+        string.Join(
+            " / ",
+            items
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Take(count)
+                .Select(item => Excerpt(item, maxChars))
+        );
 
     /// <summary>章节进度：最多 <see cref="MaxChapterLines"/> 行，最后一行标「← 当前进度」。</summary>
     private static string BuildChapterProgress(IReadOnlyList<Chapter> chapters)
