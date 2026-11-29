@@ -138,7 +138,9 @@ internal static class StoryCheckResultMapper
         var overall = scores.Count > 0 ? scores.Values.Average() : 0;
         if (dimensions.TryGetProperty("humanizer", out var humanizer))
         {
-            scores[DimensionKeys.Humanizer] = GetScore(humanizer, "score");
+            var humanizerScore = GetScore(humanizer, "overall-score");
+            scores[DimensionKeys.Humanizer] =
+                humanizerScore > 0 ? humanizerScore : GetScore(humanizer, "score");
             AddIssues(issues, humanizer, DimensionKeys.Humanizer);
         }
 
