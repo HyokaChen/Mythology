@@ -850,7 +850,6 @@ public sealed class WritingFlowHook(
 
             // P3 DECISION 前置过滤（§16.2）：角色完整性 + 小说早期（阈值可配，U-3）
             var skipReason = HumanDecisionBridge.ShouldSkipDecision(
-                decisionOutcome,
                 input.Novel.Characters.Count,
                 input.ChapterOrder,
                 bridge.DecisionHistory,

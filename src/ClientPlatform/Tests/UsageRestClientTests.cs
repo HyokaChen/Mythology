@@ -79,8 +79,8 @@ public sealed class UsageRestClientTests
                 """
                 {
                   "period":"2026-09","plan":"creator",
-                  "included-units":5000,"used-units":87,
-                  "reserved-units":6,"remaining-units":4907,
+                  "included-units":1234,"used-units":87,
+                  "reserved-units":6,"remaining-units":1141,
                   "breakdown":{"fiction.story.check":81,"retrieval.crawl":6}
                 }
                 """
@@ -91,10 +91,10 @@ public sealed class UsageRestClientTests
 
         Assert.Equal("2026-09", usage.Period);
         Assert.Equal("creator", usage.Plan);
-        Assert.Equal(5000, usage.IncludedUnits);
+        Assert.Equal(1234, usage.IncludedUnits);
         Assert.Equal(87, usage.UsedUnits);
         Assert.Equal(6, usage.ReservedUnits);
-        Assert.Equal(4907, usage.RemainingUnits);
+        Assert.Equal(1141, usage.RemainingUnits);
         Assert.Equal(81, usage.Breakdown["fiction.story.check"]);
         Assert.Equal(6, usage.Breakdown["retrieval.crawl"]);
 

@@ -92,15 +92,15 @@ public sealed class DiagnosisReportContractTests
               "hits": []
             },
             "calibration": {
-              "profile-id": "growth-progression",
-              "profile-name": "成长/升级",
+              "profile-id": "fixture-profile",
+              "profile-name": "测试档",
               "status": "calibrated",
               "dimensions": [
                 {
-                  "key": "narrative-state-h",
-                  "label": "叙事状态熵",
-                  "lower": 2.148272,
-                  "upper": 2.321928,
+                  "key": "fixture-dimension",
+                  "label": "测试维度",
+                  "lower": 1.0,
+                  "upper": 2.0,
                   "status": "available"
                 }
               ]
@@ -137,8 +137,8 @@ public sealed class DiagnosisReportContractTests
         Assert.Equal("text-span", report.Findings[0].EvidenceDetail!.Type);
         Assert.Equal("素材参考", report.Extensions.Materials!.PromptBlock);
         Assert.Empty(report.Extensions.Materials.Hits!);
-        Assert.Equal("growth-progression", report.Extensions.Calibration!.ProfileId);
-        Assert.Equal("narrative-state-h", report.Extensions.Calibration.Dimensions![0].Key);
+        Assert.Equal("fixture-profile", report.Extensions.Calibration!.ProfileId);
+        Assert.Equal("fixture-dimension", report.Extensions.Calibration.Dimensions![0].Key);
         Assert.Equal(66, report.Snapshot.SatisfactionScore);
         Assert.Equal("narrative-ontology/1.0", report.Ontology.Version);
         Assert.NotNull(report.Extensions);

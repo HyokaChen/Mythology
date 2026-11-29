@@ -124,8 +124,8 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
                 {
                     Content = new StringContent(
                         """
-                        {"period":"2026-09","plan":"creator","included-units":5000,"used-units":87,
-                         "reserved-units":0,"remaining-units":4913,"breakdown":{}}
+                        {"period":"2026-09","plan":"creator","included-units":1234,"used-units":87,
+                         "reserved-units":0,"remaining-units":1147,"breakdown":{}}
                         """,
                         Encoding.UTF8,
                         "application/json"
@@ -1211,7 +1211,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         await DispatchAsync(":cloud status");
 
         // 第一段：连接态；第二段：零价 usage 查询的积分余量（fire-and-forget，轮询等待渲染）
-        await WaitForOutputAsync("Cloud:", "已用 87 / 5000");
+        await WaitForOutputAsync("Cloud:", "已用 87 / 1234");
     }
 
     [Fact]

@@ -491,14 +491,12 @@ public sealed class DiagnosisScheduler(
             }
         }
 
-        // P3 §16.1 基础档反馈升级：基础档评分极低且存在高危信号时，强行升级深度档。
-        // 跨仓库缺口 1.5 已让快照携带 signals（AgentContextSnapshot.Signals），恢复文档
-        // 声明的双重条件（overallScore 低于阈值 且 signals 中 high severity ≥ 2）。
-        var upgradeBecauseOfLowScore = false;
+        // P3 §16.1 基础档反馈升级：服务端已给出 ≥2 条 high severity 信号时，
+        // 即使 L2 未命中也升级深度档。客户端不持有/比较云端评分阈值。
+        var upgradeBecauseOfHighSeverity = false;
         if (
             contextRetrieve is not null
-            && (contextRetrieve.Score?.Value ?? 0) < options.UpgradeScoreThreshold
-            && contextRetrieve.Findings.Count(f => f.Severity is "high" or "medium") >= 2
+            && contextRetrieve.Findings.Count(f => f.Severity is "high") >= 2
             && !_deepDeniedSticky
             && !_deepCheckedChapters.Contains(input.ChapterId)
             && (
@@ -513,7 +511,7 @@ public sealed class DiagnosisScheduler(
             )
         )
         {
-            upgradeBecauseOfLowScore = true;
+            upgradeBecauseOfHighSeverity = true;
         }
 
         // ── 基础档 2/2：fiction.scene.plan（repairIntent 来源）──
@@ -585,7 +583,7 @@ public sealed class DiagnosisScheduler(
         var shouldDeepCheck =
             decision.DeepCheck
             || decision.LateNovelForceDeep
-            || upgradeBecauseOfLowScore
+            || upgradeBecauseOfHighSeverity
             || scenePlan?.Verdict.Action == "revise";
         if (
             shouldDeepCheck
@@ -959,9 +957,8 @@ public sealed class DiagnosisScheduler(
             Profile = Core.Cloud.WritingProfileInput.FromProfile(
                 WritingProfile.FromNovel(input.Novel)
             ),
-            // §15.2 AnalyzerFocus：深度档 story.check 按 L2 事件选择分析器（成本 6→2 units）；
             // context.retrieve 固定 IncludeFeatures=true（§6.2：narrativeEntropy 等深特征 + signals/dimensionScores 透传）；
-            // scene.plan 保持默认（null = 全量/基础档语义）。
+            // 其余能力保持默认（不发送内部 analyzer focus 词表，避免公开客户端复制私有分组）。
             Options =
                 capability == "fiction.context.retrieve"
                     ? new AnalysisOptionsInput(
@@ -970,27 +967,8 @@ public sealed class DiagnosisScheduler(
                             && !options.MaterialHintsEnabled,
                         MaterialHintMaxChars: options.MaterialHintMaxChars
                     )
-                : capability == "fiction.story.check"
-                    ? new AnalysisOptionsInput(AnalyzerFocus: AnalyzerFocusFor(input))
-                : null,
+                    : null,
         };
-    }
-
-    /// <summary>
-    /// §15.2 触发映射（L2 事件 → 预设 AnalyzerFocus）：
-    /// L2-1 伏笔回收 → threads/coherence/payoff；L2-2 新角色 → characters/network；
-    /// L2-3 同章重写 / L2-4 快照 stale → 全量（null，重写与 stale 值得最完整诊断）。
-    /// </summary>
-    private IReadOnlyList<string>? AnalyzerFocusFor(DiagnosisInput input)
-    {
-        if (input.IsRewrite || input.SnapshotStale)
-            return null;
-        var focus = new List<string>();
-        if (IsForeshadowingRevealChapter(input))
-            focus.AddRange(["threads", "coherence", "payoff"]);
-        if (HasNewCharacterDebut(input))
-            focus.AddRange(["characters", "network"]);
-        return focus.Count == 0 ? null : focus;
     }
 
     private static int MaxOrder(IReadOnlyList<Chapter> chapters) =>

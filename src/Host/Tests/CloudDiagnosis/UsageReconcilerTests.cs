@@ -346,7 +346,7 @@ file static class UsageFixture
 {
     public static HttpResponseMessage Json(
         int remaining,
-        int included = 5000,
+        int included = 1234,
         int used = 0,
         int reserved = 0,
         int storyCheck = 0

@@ -740,12 +740,12 @@ public sealed class HttpFictionHarnessContractTests
                         Capability = "fiction.story.check",
                         Chapters = [new ChapterInput("ch_1", 1, "第一章", "target", "正文内容")],
                         Profile = new WritingProfileInput(
-                            ProfileId: "growth-progression",
+                            ProfileId: "auto",
                             Genre: "都市",
                             Axes: new Dictionary<string, double>
                             {
-                                ["growth-progression"] = 0.7,
-                                ["connection-relationship"] = 0.3,
+                                ["axis-a"] = 0.7,
+                                ["axis-b"] = 0.3,
                             },
                             Tone: "literary"
                         ),
@@ -760,17 +760,14 @@ public sealed class HttpFictionHarnessContractTests
         Assert.NotNull(invocation);
         var root = JsonDocument.Parse(invocation!.Body!).RootElement;
         var profile = root.GetProperty("profile");
-        Assert.Equal("growth-progression", profile.GetProperty("profile-id").GetString());
+        Assert.Equal("auto", profile.GetProperty("profile-id").GetString());
         Assert.Equal("都市", profile.GetProperty("genre").GetString());
-        Assert.Equal(
-            0.3,
-            profile.GetProperty("axes").GetProperty("connection-relationship").GetDouble()
-        );
+        Assert.Equal(0.3, profile.GetProperty("axes").GetProperty("axis-b").GetDouble());
         Assert.Equal("literary", profile.GetProperty("tone").GetString());
     }
 
     [Fact]
-    public void WritingProfileInput_CompositeHealingGenre_MapsToRelationshipProfile()
+    public void WritingProfileInput_FromProfile_UsesAutoAndPreservesGenre()
     {
         var profile = new WritingProfile
         {
@@ -780,11 +777,11 @@ public sealed class HttpFictionHarnessContractTests
 
         var input = WritingProfileInput.FromProfile(profile);
 
-        Assert.Equal("connection-relationship", input.ProfileId);
+        Assert.Equal("auto", input.ProfileId);
         Assert.Equal(profile.Genre, input.Genre);
         Assert.Equal("commercial", input.Tone);
         Assert.Equal(
-            "growth-progression",
+            "auto",
             WritingProfileInput.FromProfile(new WritingProfile { Genre = "都市爽文" }).ProfileId
         );
     }

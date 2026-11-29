@@ -5,26 +5,18 @@ namespace CloudDiagnosis;
 
 /// <summary>
 /// 云端诊断配置（HARNESS-CLOUD §9 配置节 CloudDiagnosis:*）。
-/// 不可变；由 IConfiguration 读取构造，默认值对齐文档 §3.4 成本护栏。
+/// 不可变；由 IConfiguration 读取构造。这里的数值只做本地安全上限/UX 阈值，
+/// 不镜像云端评分线、校准参数或定价。
 /// </summary>
 public sealed class CloudDiagnosisOptions
 {
     /// <summary>总开关。false 时 Hook 直接走本地信号路径。</summary>
     public bool Enabled { get; init; } = true;
 
-    /// <summary>
-    /// 会话内深度诊断（fiction.story.check）预算上限。
-    /// 默认 100（2026-10-03 调整：20 → 100）——本地预算 = 深度诊断的**本地额度上限**，目标支持
-    /// ~50–100 章的深度判断（每章至多 1 次）；真正的硬限流在云端积分/额度
-    /// （额度耗尽 → 402）。基础档（context.retrieve / scene.plan，各 1 积分）不占预算。
-    /// </summary>
+    /// <summary>会话内深度诊断的本地额度上限；真正限流由云端额度裁决。</summary>
     public int DeepBudgetPerSession { get; init; } = 100;
 
-    /// <summary>
-    /// §16.5 方案 B：每小说持久预算池上限（跨会话累计）。首次使用该小说时初始化，
-    /// 每消耗一次深度诊断 -1；配合方案 C 预算银行（会话未用结余转入银行）。
-    /// 默认 100（2026-10-03 调整：20 → 100）——每本小说最多 ~100 次深度诊断的本地额度上限。
-    /// </summary>
+    /// <summary>每小说持久深度预算池上限（跨会话累计的本地安全上限）。</summary>
     public int DeepBudgetPerNovel { get; init; } = 100;
 
     /// <summary>单请求超时秒数（链接 CTS；60s CloudApiTimeout 仅作安全网）。</summary>
@@ -42,42 +34,18 @@ public sealed class CloudDiagnosisOptions
     /// <summary>同一章连续自动改写的上限；达到后保留问题并继续，避免无限修稿。</summary>
     public int AutonomousRepairMaxRounds { get; init; } = 3;
 
-    /// <summary>
-    /// PASS 判定阈值（百分制；云端 overallScore 为 0-1，解析时 ×100）。
-    /// 默认 62 与云端 `Cloud:ScenePlanPassScore`（0.62）对齐——临时人工标定（2026-10-03）：
-    /// 普通样本实测带 0.54–0.66，70 使普通样本恒不落 Pass（只有命中充分样本可达）；
-    /// 正式值随云端语料分位数标定同步调整。
-    /// </summary>
-    public double PassScoreThreshold { get; init; } = 62;
-
     /// <summary>M-1 阈值：连续自动推进章数（§7.1，默认 8）。</summary>
     public int MonotonyChapterThreshold { get; init; } = 8;
 
     /// <summary>M-2 平坦窗口大小（§7.1，默认 5）。</summary>
     public int MonotonyFlatWindow { get; init; } = 5;
 
-    /// <summary>
-    /// P3 基础档反馈升级阈值（百分制）。基础档 overallScore 低于此值且
-    /// signals 中 high severity >= 2 时，即使 L2 未命中也强行升级到深度档。
-    /// 默认 62 = 与云端 pass 线（0.62）对齐（2026-10-03 调整：50 → 62）：
-    /// 普通样本实测带 0.54–0.66，50 使该路径实际不可触发；62 让「未达 pass 且 ≥2 条高危信号」
-    /// 的章节真正获得一次深度诊断（本地额度上限见 DeepBudgetPerNovel）。
-    /// </summary>
-    public double UpgradeScoreThreshold { get; init; } = 62;
-
-    /// <summary>
-    /// P3 DECISION 每会话频率上限（§16.2）。
-    /// </summary>
+    /// <summary>P3 DECISION 每会话频率上限（§16.2）。</summary>
     public int DecisionMaxPerSession { get; init; } = 3;
 
     /// <summary>
-    /// 层 1「采样门槛（本地）」：当前章**实质性字符**数（去空白/标点/符号后的字数）低于此值 → 本地跳过云端诊断。
-    /// 默认 2 = 仅拦「没有实质内容」的退化输入（空/纯标点，实测 5 字纯标点实质字符为 0，其分数 0.6576
-    /// 高于 219 字连贯正文 0.5938——引擎四个 quick 维度在「无信号」时各自返回先验基准分
-    /// （爽感 20 / 代入感 70 / 去AI味 100 / 文笔质量 ≈80），几何均值恒 ≈0.61，与内容无关）。
-    /// 短但非退化的样本由**能力层兜底**：云端 `Cloud:ScenePlanMinSubstantiveChars`（默认 200 实质字）
-    /// 之下 scene.plan 返回 `insufficient_data`（不产分/不触发人工裁决，见 CHANGELOG 层 1/层 2）；
-    /// 本值只需拦退化输入，调高即等于更早跳过云端（省额度，但失去基础档快照信号）。
+    /// 层 1「采样门槛（本地）」：当前章实质性字符数低于此值 → 本地跳过云端诊断。
+    /// 只拦空/纯标点等退化输入；短但非退化的样本由云端能力层自行裁决。
     /// </summary>
     public int MinTargetContentChars { get; init; } = 2;
 
@@ -128,7 +96,7 @@ public sealed class CloudDiagnosisOptions
     /// <summary>预取超时毫秒（默认 3000；超时静默跳过，不阻塞写作轮）。</summary>
     public int MaterialHintTimeoutMs { get; init; } = 3000;
 
-    /// <summary>每章写完后自动跑一次去 AI 味检测（focused quick，2 units）。默认开启。</summary>
+    /// <summary>每章写完后自动跑一次去 AI 味检测。默认开启。</summary>
     public bool HumanizerAutoPassEnabled { get; init; } = true;
 
     /// <summary>每章最多自动审查次数（首检 + 复审；默认 2）。</summary>
@@ -188,10 +156,6 @@ public sealed class CloudDiagnosisOptions
                 1,
                 10
             ),
-            PassScoreThreshold = ParseDouble(
-                config[ConfigurationKeys.CloudDiagnosisPassScoreThreshold],
-                62
-            ),
             MonotonyChapterThreshold = ParseInt(
                 config[ConfigurationKeys.CloudDiagnosisMonotonyChapterThreshold],
                 8
@@ -199,10 +163,6 @@ public sealed class CloudDiagnosisOptions
             MonotonyFlatWindow = ParseInt(
                 config[ConfigurationKeys.CloudDiagnosisMonotonyFlatWindow],
                 5
-            ),
-            UpgradeScoreThreshold = ParseDouble(
-                config[ConfigurationKeys.CloudDiagnosisUpgradeScoreThreshold],
-                62
             ),
             DecisionMaxPerSession = ParseInt(
                 config[ConfigurationKeys.CloudDiagnosisDecisionMaxPerSession],

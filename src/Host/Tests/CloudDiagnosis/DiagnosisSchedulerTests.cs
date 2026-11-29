@@ -918,7 +918,7 @@ public sealed class DiagnosisSchedulerTests
         var lowScoreHarness = new LowScoreContextHarness(harness);
         var scheduler = new DiagnosisScheduler(
             lowScoreHarness,
-            new CloudDiagnosisOptions { UpgradeScoreThreshold = 50, DeepBudgetPerSession = 1 }
+            new CloudDiagnosisOptions { DeepBudgetPerSession = 1 }
         );
         var chapters = NewChapters();
         var input = NewInput(chapters, "ch_8");
@@ -934,46 +934,6 @@ public sealed class DiagnosisSchedulerTests
         Assert.Equal(1, counts.GetValueOrDefault("story.check"));
         // 对账透出：深度档实际结算消耗（cloud-work-units）随 round 回传
         Assert.Equal(5, round.DeepUnits);
-    }
-
-    /// <summary>
-    /// 2026-10-03 默认阈值标定（62，与 pass 线对齐）：实测带内分数（0.59，旧默认 50 下不触发）
-    /// + ≥2 条高危信号 → 使用**默认配置**即升级一次深度诊断（防默认值漂移出实测带的回归锚）。
-    /// </summary>
-    [Fact]
-    public async Task FreeFeedbackUpgrade_DefaultThreshold62_RealBandScore_ForcesDeepCheck()
-    {
-        var counts = new Dictionary<string, int>();
-        var harness = new RoutingHarness(
-            cap => new HarnessResult
-            {
-                Capability = cap,
-                Result = JsonSerializer.Deserialize<JsonElement>(LowScoreContextJson),
-            },
-            () =>
-                new HarnessResult // story.check stub（深度档）
-                {
-                    Capability = "fiction.story.check",
-                    CloudWorkUnits = 5,
-                    Result = JsonSerializer.Deserialize<JsonElement>(DeepStubJson),
-                },
-            counts
-        );
-        var scheduler = new DiagnosisScheduler(
-            new LowScoreContextHarness(harness, score: 0.59),
-            new CloudDiagnosisOptions() // 全默认：DeepBudgetPerSession/Novel = 100，UpgradeScoreThreshold = 62
-        );
-        var chapters = NewChapters();
-        var input = NewInput(chapters, "ch_8");
-
-        var decision = scheduler.Decide(input); // 无 L2 命中 → 仅低分升级应进入深度档
-        Assert.False(decision.DeepCheck);
-
-        var round = await scheduler.RunAsync(input, decision, CancellationToken.None);
-
-        Assert.NotNull(round);
-        Assert.NotNull(round.StoryCheck);
-        Assert.Equal(1, counts.GetValueOrDefault("story.check"));
     }
 
     private sealed class LowScoreContextHarness(IFictionHarnessClient inner, double score = 0.3)
@@ -1525,7 +1485,7 @@ public sealed class DiagnosisSchedulerTests
     {
         var counts = new Dictionary<string, int>();
         var harness = new SignalSnapshotHarness();
-        var options = new CloudDiagnosisOptions { UpgradeScoreThreshold = 50 };
+        var options = new CloudDiagnosisOptions();
         var scheduler = new DiagnosisScheduler(harness, options);
         var chapters = NewChapters();
 
@@ -1602,7 +1562,7 @@ public sealed class DiagnosisSchedulerTests
         var weakHarness = new WeakSignalContextHarness(harness);
         var scheduler = new DiagnosisScheduler(
             weakHarness,
-            new CloudDiagnosisOptions { UpgradeScoreThreshold = 50, DeepBudgetPerSession = 1 }
+            new CloudDiagnosisOptions { DeepBudgetPerSession = 1 }
         );
         var input = NewInput(NewChapters(), "ch_8");
         var decision = scheduler.Decide(input);

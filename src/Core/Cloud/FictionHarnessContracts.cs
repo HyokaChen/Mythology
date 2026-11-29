@@ -206,7 +206,8 @@ public sealed record AnalysisOptionsInput(
 
 /// <summary>
 /// 用户写作配置（公开字段）— 云端 WritingProfileInput 的客户端镜像。
-/// ProfileId 是叙事引擎；Genre 是题材皮相（skin），驱动素材提示与题材微调。
+/// ProfileId 是公开协议字段：公共客户端发 <c>auto</c>，由云端从 Genre 解析内部叙事引擎；
+/// 内部调用方可显式传已知 profile。Genre 是题材皮相（skin），驱动素材提示与题材微调。
 /// Tone 承载增强档位（commercial/literary/balanced），驱动云端增强配置与评分阈值选择。
 /// </summary>
 public sealed record WritingProfileInput(
@@ -219,46 +220,20 @@ public sealed record WritingProfileInput(
 )
 {
     /// <summary>
-    /// 从本地写作配置构建：profile 决定指标轴，genre 作为 skin 原样上传。
-    /// axes 缺省时服务端按 profile-id 单轴处理；传入后允许五轴组合。
+    /// 公共客户端只上传公开的 genre/tone；内部 narrative profile 由云端解析。
+    /// <c>auto</c> 是稳定协议的哨兵值，不是私有 profile ID。
+    /// axes 缺省时服务端按解析后的 profile 单轴处理；传入后允许五轴组合。
     /// </summary>
     public static WritingProfileInput FromProfile(
         WritingProfile profile,
         IReadOnlyDictionary<string, double>? axes = null
     ) =>
         new(
-            ProfileId: MapProfileId(profile.Genre),
+            ProfileId: "auto",
             Genre: profile.Genre ?? "",
             Axes: axes,
             Tone: profile.EnhancementProfile ?? ""
         );
-
-    private static string MapProfileId(string? genre)
-    {
-        var value = genre ?? "";
-
-        // 用户 Genre 常带括号/说明（例如「都市治愈（日常系轻小说，甜中带刀）」），
-        // 精确 switch 会掉进 growth 兜底，把治愈/情感小说当升级文评分。
-        if (ContainsAny(value, "治愈", "日常", "轻小说", "日轻", "言情", "甜宠"))
-            return "connection-relationship";
-        if (ContainsAny(value, "悬疑", "推理", "克苏鲁", "规则怪谈"))
-            return "truth-mystery";
-        if (ContainsAny(value, "科幻", "星际", "未来"))
-            return "wonder-exploration";
-        if (ContainsAny(value, "历史", "架空历史"))
-            return "ensemble-war";
-        if (ContainsAny(value, "宫斗", "宅斗"))
-            return "power-court";
-        if (value.Contains("末世", StringComparison.Ordinal))
-            return "survival-management";
-        if (value.Contains("系统流", StringComparison.Ordinal))
-            return "growth-system";
-
-        return "growth-progression";
-    }
-
-    private static bool ContainsAny(string value, params string[] terms) =>
-        terms.Any(term => value.Contains(term, StringComparison.Ordinal));
 }
 
 /// <summary>

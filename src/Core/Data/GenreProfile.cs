@@ -95,7 +95,7 @@ public sealed record GenreProfile
             {
                 Id = "玄幻",
                 Name = "玄幻",
-                Description = "越级反杀+扮猪吃虎，每15章里程碑",
+                Description = "东方玄幻，强调成长与力量体系",
             },
             ["奇幻"] = new()
             {
@@ -113,13 +113,13 @@ public sealed record GenreProfile
             {
                 Id = "仙侠",
                 Name = "仙侠",
-                Description = "修真悟道+越级反杀，仙侠特色节奏",
+                Description = "修真与仙侠世界，强调修行与道法",
             },
             ["都市"] = new()
             {
                 Id = "都市",
                 Name = "都市",
-                Description = "扮猪吃虎+装逼打脸，都市背景下的爽感",
+                Description = "都市背景下的现实与成长故事",
             },
             ["现实"] = new()
             {
@@ -137,13 +137,13 @@ public sealed record GenreProfile
             {
                 Id = "历史",
                 Name = "历史",
-                Description = "打脸权威+扮猪吃虎，知识差是核心优势",
+                Description = "历史背景下的权谋与人物成长",
             },
             ["游戏"] = new()
             {
                 Id = "游戏",
                 Name = "游戏",
-                Description = "高频爽点+系统反馈，升级即爽感",
+                Description = "游戏世界中的成长与冒险",
             },
             ["体育"] = new()
             {
@@ -179,31 +179,31 @@ public sealed record GenreProfile
             {
                 Id = "二次元",
                 Name = "二次元",
-                Description = "异世界+学园+转生，日系网文",
+                Description = "日系异世界、学园与转生题材",
             },
             ["无限流"] = new()
             {
                 Id = "无限流",
                 Name = "无限流",
-                Description = "副本穿梭+团队协作，不断变强",
+                Description = "副本穿梭与团队成长题材",
             },
             ["系统流"] = new()
             {
                 Id = "系统流",
                 Name = "系统流",
-                Description = "高频爽点，读者追求即时满足",
+                Description = "系统设定下的成长故事",
             },
             ["种田文"] = new()
             {
                 Id = "种田文",
                 Name = "种田文",
-                Description = "经营建设为主，慢节奏满足感",
+                Description = "经营建设与日常成长题材",
             },
             ["耽美"] = new()
             {
                 Id = "耽美",
                 Name = "耽美",
-                Description = "高压低释放，身份掉马是核心爽点",
+                Description = "情感与身份关系驱动的故事",
             },
             ["百合"] = new()
             {

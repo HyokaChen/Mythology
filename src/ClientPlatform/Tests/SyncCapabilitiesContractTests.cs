@@ -95,7 +95,7 @@ public sealed class SyncCapabilitiesContractTests(CloudBackendFixture fixture)
         var usage = await client.GetUsageAsync(ct: ct);
 
         Assert.Equal(DateTimeOffset.UtcNow.ToString("yyyy-MM"), usage.Period); // period 缺省当月
-        Assert.True(usage.IncludedUnits > 0, "套餐内含额度应为正数（dev 默认 5000）");
+        Assert.True(usage.IncludedUnits > 0, "套餐内含额度应为正数");
         Assert.True(usage.RemainingUnits >= 0, "剩余额度不应为负");
         Assert.True(
             usage.UsedUnits + usage.ReservedUnits + usage.RemainingUnits <= usage.IncludedUnits,

@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### Security
+- **公开客户端私有参数清理**：移除镜像云端 pass 线/升级阈值的字段与注释；`CloudDiagnosis` 的深度升级改为只消费服务端 high severity findings；删除客户端内部 narrative profile 映射与 scheduler `AnalyzerFocus` 词表，公共客户端统一发送 `profile-id=auto`，由云端按 genre 解析；calibration/usage/TUI 测试 fixture 改为合成值；`GenreProfile` 描述去掉具体节奏配方；NuGet 包内 `appsettings.json` 不再携带评分线。回归：`ClientPlatform.Tests` 229、`Host.Tests` 200、`Core.Tests` 1759、`Tui.Tests` 相关 3、云端 `ThreeTierAnalysisTests` 18。
+
 ### Added
 - **Harness Effect 生命周期（阶段一）**：注入队列改为 `QueuedMessage` envelope（消息 + `HarnessEffect`
   + `onDurable`），默认按前缀补 source/continuation；`HarnessEffect` 随会话 JSONL 的

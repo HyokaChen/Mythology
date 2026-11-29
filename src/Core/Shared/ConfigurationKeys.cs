@@ -41,12 +41,10 @@ public static class ConfigurationKeys
         "CloudDiagnosis:AutonomousRepairMaxRounds";
     public const string CloudDiagnosisRequestTimeoutSeconds =
         "CloudDiagnosis:RequestTimeoutSeconds";
-    public const string CloudDiagnosisPassScoreThreshold = "CloudDiagnosis:PassScoreThreshold";
+
     public const string CloudDiagnosisMonotonyChapterThreshold =
         "CloudDiagnosis:MonotonyChapterThreshold";
     public const string CloudDiagnosisMonotonyFlatWindow = "CloudDiagnosis:MonotonyFlatWindow";
-    public const string CloudDiagnosisUpgradeScoreThreshold =
-        "CloudDiagnosis:UpgradeScoreThreshold";
     public const string CloudDiagnosisDecisionMaxPerSession =
         "CloudDiagnosis:DecisionMaxPerSession";
     public const string CloudDiagnosisDecisionMinCharacters =

@@ -111,12 +111,10 @@ public sealed class HumanDecisionBridge
     /// <summary>
     /// P3 DECISION 前置过滤（§16.2）：判断当前 DECISION 是否应被跳过。
     /// 返回跳过原因（空 = 不过滤，正常走裁决流程）。
-    /// 过滤条件：角色完整性不足（结构化角色数 &lt; 3） / 小说早期（Order &lt; 5） /
-    /// 历史稳定性（连续 3 次 score &gt;= 0.6 且当前 score 处于 [下沿, warning 阈值) 临界区）。
-    /// 频率上限由调度器 TryConsumeDecisionSlot() 处理（会话级）。
+    /// 过滤条件：角色完整性不足 / 小说早期 / 最近三次都明确选择“按建议继续”。
+    /// 不读取/比较云端评分阈值；频率上限由调度器 TryConsumeDecisionSlot() 处理。
     /// </summary>
     public static string? ShouldSkipDecision(
-        DiagnosisReport outcome,
         int characterCount,
         int currentOrder,
         IReadOnlyList<DecisionHistoryEntry>? history = null,
@@ -132,26 +130,16 @@ public sealed class HumanDecisionBridge
         if (currentOrder < minChapterOrder)
             return $"目前仍是小说早期（前 {minChapterOrder} 章），设定还没充分展开，先按建议继续";
 
-        // 条件3：历史稳定性——连续 3 次 scene.plan score >= 0.6 且当前 score 在 [下沿, 0.55) 临界区
-        // → 系统更信任自动决策，跳过 DECISION（临界区上沿 = 云端 warning 阈值 0.55；
-        //    下沿从 0.55 降到 0.4 才触发）。
-        // 若用户为「信任型」（多数选按建议继续），临界区下沿进一步放宽到 0.35。
+        // 条件3：最近三次都明确选择“按建议继续”，视为作者已授权自动推进；
+        // 不读取/比较云端评分阈值，避免把私有标定参数复制到客户端。
         if (history is { Count: >= 3 })
         {
             var recent = history.TakeLast(3).ToList();
-            // 单位归一：OverallScore 为百分制（ParseScenePlan ×100），历史同存百分制；
-            // 临界区阈值（0.6 / 0.4 / 0.55）为 0-1 云端原始分语义——统一 ÷100 再比较，
-            // 否则百分制下历史 ≥0.6 恒真、当前 <0.55 恒假，稳定性过滤成为死代码。
-            var trusted =
-                recent.All(h => h.ScenePlanScore / 100.0 >= 0.6) && !recent[^1].WasSkipped;
+            var trusted = recent.All(h =>
+                !h.WasSkipped && h.EffectiveAnswerKind == DecisionAnswerKind.FollowSuggestion
+            );
             if (trusted)
-            {
-                var lowerBound =
-                    ComputeProfile(recent) == DecisionProfileKind.Trusting ? 0.35 : 0.4;
-                var score = (outcome.Score?.Value ?? 0) / 100.0;
-                if (score >= lowerBound && score < 0.55)
-                    return "前几次场景规划一直稳定，本章也接近可继续的范围，先按建议继续。";
-            }
+                return "前几次场景规划一直按建议继续，本章也按建议继续。";
         }
 
         // 频率上限由调度器的 TryConsumeDecisionSlot() 处理（会话级）。

@@ -17,8 +17,8 @@ namespace Tui.Tests;
 public sealed class TuiAppCloudUsageTests : IAsyncDisposable
 {
     private const string UsageJson = """
-        {"period":"2026-09","plan":"creator","included-units":5000,"used-units":87,
-         "reserved-units":0,"remaining-units":4913,"breakdown":{"fiction.story.check":87}}
+        {"period":"2026-09","plan":"creator","included-units":1234,"used-units":87,
+         "reserved-units":0,"remaining-units":1147,"breakdown":{"fiction.story.check":87}}
         """;
 
     public async ValueTask DisposeAsync() => await H.DisposeAsync();

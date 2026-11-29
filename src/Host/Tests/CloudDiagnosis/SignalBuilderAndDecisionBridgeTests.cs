@@ -277,22 +277,10 @@ public sealed class HumanDecisionBridgeTests
     [Fact]
     public void ShouldSkipDecision_ThresholdsAreHonored()
     {
-        Assert.Null(HumanDecisionBridge.ShouldSkipDecision(Decision, 5, 6));
-        var characterSkip = HumanDecisionBridge.ShouldSkipDecision(
-            Decision,
-            5,
-            6,
-            null,
-            minCharacters: 6
-        );
+        Assert.Null(HumanDecisionBridge.ShouldSkipDecision(5, 6));
+        var characterSkip = HumanDecisionBridge.ShouldSkipDecision(5, 6, null, minCharacters: 6);
         Assert.Contains("5 个角色", characterSkip);
-        var orderSkip = HumanDecisionBridge.ShouldSkipDecision(
-            Decision,
-            5,
-            6,
-            null,
-            minChapterOrder: 10
-        );
+        var orderSkip = HumanDecisionBridge.ShouldSkipDecision(5, 6, null, minChapterOrder: 10);
         Assert.Contains("前 10 章", orderSkip);
     }
 

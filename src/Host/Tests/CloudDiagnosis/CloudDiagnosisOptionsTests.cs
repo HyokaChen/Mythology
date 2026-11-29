@@ -30,10 +30,8 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(120, options.DecisionTimeoutSeconds);
         Assert.False(options.AutonomousDecisions);
         Assert.Equal(3, options.AutonomousRepairMaxRounds);
-        Assert.Equal(62, options.PassScoreThreshold);
         Assert.Equal(8, options.MonotonyChapterThreshold);
         Assert.Equal(5, options.MonotonyFlatWindow);
-        Assert.Equal(62, options.UpgradeScoreThreshold);
         Assert.Equal(3, options.DecisionMaxPerSession);
         Assert.Equal(3, options.DecisionMinCharacters);
         Assert.Equal(2, options.MinTargetContentChars);
@@ -59,10 +57,8 @@ public sealed class CloudDiagnosisOptionsTests
                 ("CloudDiagnosis:DeepBudgetPerNovel", ""),
                 ("CloudDiagnosis:RequestTimeoutSeconds", "abc"),
                 ("CloudDiagnosis:DecisionTimeoutSeconds", "x"),
-                ("CloudDiagnosis:PassScoreThreshold", "NaN"),
                 ("CloudDiagnosis:MonotonyChapterThreshold", "abc"),
                 ("CloudDiagnosis:MonotonyFlatWindow", "xyz"),
-                ("CloudDiagnosis:UpgradeScoreThreshold", "inf"),
                 ("CloudDiagnosis:DecisionMaxPerSession", "!!"),
                 ("CloudDiagnosis:DecisionMinCharacters", "abc"),
                 ("CloudDiagnosis:MinTargetContentChars", "abc"),
@@ -82,10 +78,8 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(100, options.DeepBudgetPerNovel);
         Assert.Equal(15, options.RequestTimeoutSeconds);
         Assert.Equal(120, options.DecisionTimeoutSeconds);
-        Assert.Equal(62, options.PassScoreThreshold);
         Assert.Equal(8, options.MonotonyChapterThreshold);
         Assert.Equal(5, options.MonotonyFlatWindow);
-        Assert.Equal(62, options.UpgradeScoreThreshold);
         Assert.Equal(3, options.DecisionMaxPerSession);
         Assert.Equal(3, options.DecisionMinCharacters);
         Assert.Equal(2, options.MinTargetContentChars);
@@ -111,10 +105,8 @@ public sealed class CloudDiagnosisOptionsTests
                 ("CloudDiagnosis:DecisionTimeoutSeconds", "30"),
                 ("CloudDiagnosis:AutonomousDecisions", "true"),
                 ("CloudDiagnosis:AutonomousRepairMaxRounds", "2"),
-                ("CloudDiagnosis:PassScoreThreshold", "85.5"),
                 ("CloudDiagnosis:MonotonyChapterThreshold", "12"),
                 ("CloudDiagnosis:MonotonyFlatWindow", "3"),
-                ("CloudDiagnosis:UpgradeScoreThreshold", "40"),
                 ("CloudDiagnosis:DecisionMaxPerSession", "1"),
                 ("CloudDiagnosis:DecisionMinCharacters", "6"),
                 ("CloudDiagnosis:MinTargetContentChars", "120"),
@@ -137,10 +129,8 @@ public sealed class CloudDiagnosisOptionsTests
         Assert.Equal(30, options.DecisionTimeoutSeconds);
         Assert.True(options.AutonomousDecisions);
         Assert.Equal(2, options.AutonomousRepairMaxRounds);
-        Assert.Equal(85.5, options.PassScoreThreshold);
         Assert.Equal(12, options.MonotonyChapterThreshold);
         Assert.Equal(3, options.MonotonyFlatWindow);
-        Assert.Equal(40, options.UpgradeScoreThreshold);
         Assert.Equal(1, options.DecisionMaxPerSession);
         Assert.Equal(6, options.DecisionMinCharacters);
         Assert.Equal(120, options.MinTargetContentChars);
