@@ -65,7 +65,9 @@ public sealed class WritingFlowHookCloudTests
         CloudDiagnosisOptions? options = null,
         KnowledgeRestClient? knowledge = null,
         Agent? agent = null,
-        NovelStage stage = NovelStage.Unspecified
+        NovelStage stage = NovelStage.Unspecified,
+        HumanizerAuditService? humanizerAudit = null,
+        bool schedulerEnabled = true
     )
     {
         var novel = new Novel
@@ -91,12 +93,13 @@ public sealed class WritingFlowHookCloudTests
         return new WritingFlowHook(
             agent ?? NewAgent(),
             store,
-            new DiagnosisScheduler(harness, effectiveOptions),
+            schedulerEnabled ? new DiagnosisScheduler(harness, effectiveOptions) : null,
             questionStore is null
                 ? null
                 : new HumanDecisionBridge(questionStore, decisionTimeoutSeconds),
             effectiveOptions,
-            knowledge: knowledge
+            knowledge: knowledge,
+            humanizerAudit: humanizerAudit
         );
     }
 
@@ -113,6 +116,44 @@ public sealed class WritingFlowHookCloudTests
 
     /// <summary>IChapterWriteResult 测试桩（对齐 write_chapter 的真实返回形状）。</summary>
     private sealed record ChapterWriteDetails(string Id, int WordCount) : IChapterWriteResult;
+
+    [Fact]
+    public async Task HumanizerInjection_IsSuppressedAndGroupedByChapter()
+    {
+        var store = new MockNovelStore();
+        var agent = NewAgent();
+        var options = new CloudDiagnosisOptions
+        {
+            OntologyHarnessEnabled = false,
+            Enabled = true,
+            HumanizerAutoPassEnabled = true,
+            HumanizerMinContentChars = 1,
+        };
+        var harness = new StubHarness(_ => new HarnessResult
+        {
+            Capability = "fiction.story.check",
+            Result = JsonSerializer.Deserialize<JsonElement>(PassJson),
+        });
+        var humanizerAudit = new HumanizerAuditService(harness, options);
+        var hook = await NewHookAsync(
+            store,
+            harness,
+            options: options,
+            agent: agent,
+            stage: NovelStage.Revision,
+            humanizerAudit: humanizerAudit,
+            schedulerEnabled: false
+        );
+
+        await hook.AfterToolCallAsync(WriteContext(), CancellationToken.None);
+
+        var envelopes = agent.InjectQueue.DequeueAllEnvelopes().ToList();
+        var humanizer = Assert.Single(
+            envelopes.Where(item => item.Effect.Source == HarnessEffectSource.Humanizer)
+        );
+        Assert.Equal(HarnessEffectContinuation.Suppress, humanizer.Effect.Continuation);
+        Assert.Equal($"humanizer:{NovelId}:ch_1", humanizer.Effect.GroupKey);
+    }
 
     [Fact]
     public async Task WritingSignal_CarriesNovelAndChapterInvalidationKeys()

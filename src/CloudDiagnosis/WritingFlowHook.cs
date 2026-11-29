@@ -444,6 +444,10 @@ public sealed class WritingFlowHook(
         {
             var state = await _store.GetHarnessCadenceAsync(novelId, ct);
             _scheduler?.ApplyCadence(state ?? HarnessCadenceState.Empty);
+            _humanizerAudit?.RestoreCadence(
+                state?.HumanizerPassCounts,
+                state?.HumanizerContentHashes
+            );
             if (state is null)
                 return;
             _hintCheckedChapters.UnionWith(state.HintCheckedChapters);
@@ -484,7 +488,21 @@ public sealed class WritingFlowHook(
                 _sessionInjects,
                 _usageLowWarned,
                 _usageLimitWarned
-            );
+            )
+            {
+                HumanizerPassCounts = _humanizerAudit is null
+                    ? new Dictionary<string, int>(StringComparer.Ordinal)
+                    : new Dictionary<string, int>(
+                        _humanizerAudit.CapturePassCounts(),
+                        StringComparer.Ordinal
+                    ),
+                HumanizerContentHashes = _humanizerAudit is null
+                    ? new Dictionary<string, string>(StringComparer.Ordinal)
+                    : new Dictionary<string, string>(
+                        _humanizerAudit.CaptureContentHashes(),
+                        StringComparer.Ordinal
+                    ),
+            };
             await _store.SaveHarnessCadenceAsync(novelId, state, CancellationToken.None);
         }
         catch
@@ -534,7 +552,9 @@ public sealed class WritingFlowHook(
         HarnessEffectSource source,
         string novelId,
         string? chapterId,
-        HarnessEffectPlane plane = HarnessEffectPlane.Diagnosis
+        HarnessEffectPlane plane = HarnessEffectPlane.Diagnosis,
+        HarnessEffectContinuation continuation = HarnessEffectContinuation.Continue,
+        string? groupKey = null
     )
     {
         var keys = new List<string>(2) { $"novel:{novelId}" };
@@ -549,7 +569,9 @@ public sealed class WritingFlowHook(
             plane,
             string.IsNullOrEmpty(chapterId) ? $"novel:{novelId}" : $"chapter:{chapterId}",
             DateTimeOffset.UtcNow,
-            InvalidationKeys: keys
+            Continuation: continuation,
+            InvalidationKeys: keys,
+            GroupKey: groupKey
         );
         agent.InjectQueue.Enqueue(new LlmChatMessage(ChatMessageRoles.User, text), effect);
     }
@@ -564,13 +586,16 @@ public sealed class WritingFlowHook(
         string chapterId
     )
     {
+        var groupKey = $"humanizer:{novelId}:{chapterId}";
         if (outcome is null)
         {
             EnqueueScoped(
                 SignalBuilder.HumanizerUnavailableMessage,
                 HarnessEffectSource.Humanizer,
                 novelId,
-                chapterId
+                chapterId,
+                continuation: HarnessEffectContinuation.Suppress,
+                groupKey: groupKey
             );
             return;
         }
@@ -583,7 +608,9 @@ public sealed class WritingFlowHook(
                 SignalBuilder.Format(report, []),
                 HarnessEffectSource.Humanizer,
                 novelId,
-                chapterId
+                chapterId,
+                continuation: HarnessEffectContinuation.Suppress,
+                groupKey: groupKey
             );
     }
 

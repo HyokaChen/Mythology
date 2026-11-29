@@ -136,6 +136,13 @@ public sealed record HarnessCadenceState(
     bool UsageLimitWarned
 )
 {
+    /// <summary>humanizer 每章已成功审查次数（跨重启防重复）。</summary>
+    public Dictionary<string, int> HumanizerPassCounts { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>humanizer 每章最近一次审查内容指纹（跨重启防重复）。</summary>
+    public Dictionary<string, string> HumanizerContentHashes { get; init; } =
+        new(StringComparer.Ordinal);
+
     public static HarnessCadenceState Empty { get; } =
         new(
             [],

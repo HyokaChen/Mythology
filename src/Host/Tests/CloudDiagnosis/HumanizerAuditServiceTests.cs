@@ -132,6 +132,26 @@ public sealed class HumanizerAuditServiceTests
     }
 
     [Fact]
+    public async Task RunAsync_RestoredCadence_SkipsSameContent()
+    {
+        var harness = new RecordingHarness();
+        var options = new CloudDiagnosisOptions();
+        var input = Input(new string('林', 80));
+        var first = new HumanizerAuditService(harness, options);
+
+        await first.RunAsync(input, CancellationToken.None);
+
+        var second = new HumanizerAuditService(harness, options);
+        second.RestoreCadence(first.CapturePassCounts(), first.CaptureContentHashes());
+
+        var outcome = await second.RunAsync(input, CancellationToken.None);
+
+        Assert.True(outcome!.Skipped);
+        Assert.Equal("same-content", outcome.SkipReason);
+        Assert.Single(harness.Requests);
+    }
+
+    [Fact]
     public async Task RunAsync_MaxTwoPasses_ThenSkips()
     {
         var harness = new RecordingHarness();

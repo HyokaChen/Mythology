@@ -47,7 +47,14 @@ public sealed class HarnessCadencePersistenceTests : IAsyncDisposable
             4,
             true,
             false
-        );
+        )
+        {
+            HumanizerPassCounts = new(StringComparer.Ordinal) { ["nov-cadence#ch1"] = 1 },
+            HumanizerContentHashes = new(StringComparer.Ordinal)
+            {
+                ["nov-cadence#ch1"] = "content-hash",
+            },
+        };
 
         await _store.SaveHarnessCadenceAsync(novelId, state);
         var reopened = new FileNovelStore(_root, Path.Combine(_root, ".mythology"));
@@ -65,5 +72,7 @@ public sealed class HarnessCadencePersistenceTests : IAsyncDisposable
         Assert.Equal(4, loaded.SessionInjects);
         Assert.True(loaded.UsageLowWarned);
         Assert.False(loaded.UsageLimitWarned);
+        Assert.Equal(1, loaded.HumanizerPassCounts["nov-cadence#ch1"]);
+        Assert.Equal("content-hash", loaded.HumanizerContentHashes["nov-cadence#ch1"]);
     }
 }

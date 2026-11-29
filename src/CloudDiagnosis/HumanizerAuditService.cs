@@ -44,6 +44,30 @@ public sealed class HumanizerAuditService(
     /// <summary>chapterKey → 上次成功审查的内容指纹（相同内容不重复扣费）。</summary>
     private readonly Dictionary<string, string> _contentHashes = new(StringComparer.Ordinal);
 
+    internal IReadOnlyDictionary<string, int> CapturePassCounts() => _passCounts;
+
+    internal IReadOnlyDictionary<string, string> CaptureContentHashes() => _contentHashes;
+
+    /// <summary>从小说 cadence 恢复跨重启的防重复状态；调用方负责保证 novel 作用域。</summary>
+    internal void RestoreCadence(
+        IReadOnlyDictionary<string, int>? passCounts,
+        IReadOnlyDictionary<string, string>? contentHashes
+    )
+    {
+        _passCounts.Clear();
+        _contentHashes.Clear();
+        if (passCounts is not null)
+        {
+            foreach (var (key, count) in passCounts)
+                _passCounts[key] = Math.Max(0, count);
+        }
+        if (contentHashes is not null)
+        {
+            foreach (var (key, hash) in contentHashes)
+                _contentHashes[key] = hash;
+        }
+    }
+
     /// <summary>
     /// 执行一次自动审查。返回 null = 云端失败/超时（调用方注入「未完成」提醒）；
     /// 返回 Skipped = 无需调用（过短/已达次数/同内容/开关关闭）。
