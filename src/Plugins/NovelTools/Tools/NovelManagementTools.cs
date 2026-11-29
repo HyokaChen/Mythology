@@ -1284,6 +1284,13 @@ public sealed class SaveSnapshotTool(INovelStore store)
             .ToHashSet(StringComparer.Ordinal);
         if (await store.GetNovelArchiveManifestAsync(args.NovelId, ct) is { } archive)
             protectedIds.Add(archive.SnapshotId);
+        // 归档快照是定稿历史：重复归档产生的旧版本也不能被 prune 静默清理。
+        foreach (
+            var snapshot in snapshots.Where(snapshot =>
+                snapshot.Label.StartsWith("archive:", StringComparison.Ordinal)
+            )
+        )
+            protectedIds.Add(snapshot.Id);
         var keepIds = snapshots
             .OrderByDescending(snapshot => snapshot.CreatedAt)
             .Take(keep)
@@ -1302,7 +1309,7 @@ public sealed class SaveSnapshotTool(INovelStore store)
             deleted.Count == 0
                 ? $"快照清理完成：无需删除（保留 {keepIds.Count} 个）。"
                 : $"快照清理完成：删除 {deleted.Count} 个，保留 {keepIds.Count} 个"
-                    + $"（最新 {keep} + 修订基线）。",
+                    + $"（最新 {keep} + 修订基线 + 归档快照）。",
             new SnapshotDetails
             {
                 Action = "prune",
@@ -1322,10 +1329,9 @@ public sealed class SaveSnapshotTool(INovelStore store)
         return new NovelSnapshot("current", novelId, "当前", DateTimeOffset.UtcNow, novel, volumes);
     }
 
-    private static string BuildDiff(NovelSnapshot left, NovelSnapshot right)
+    internal static string BuildDiff(NovelSnapshot left, NovelSnapshot right)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"分支比较：{left.Id}（{left.Label}） → {right.Id}（{right.Label}）");
         AddTextDiff(sb, "一句话/立意", left.Novel.Premise, right.Novel.Premise);
         AddListDiff(sb, "核心高能", left.Novel.CoreSparks, right.Novel.CoreSparks);
         AddTextDiff(sb, "题材承诺", left.Novel.GenrePromise, right.Novel.GenrePromise);
@@ -1396,7 +1402,8 @@ public sealed class SaveSnapshotTool(INovelStore store)
 
         return sb.Length == 0
             ? "无差异（只比较意图/大纲/实体元数据，不应用任何修改）。"
-            : sb.ToString().TrimEnd();
+            : $"分支比较：{left.Id}（{left.Label}） → {right.Id}（{right.Label}）\n"
+                + sb.ToString().TrimEnd();
     }
 
     private static void AddTextDiff(

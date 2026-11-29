@@ -453,6 +453,16 @@ public interface INovelStore
         CancellationToken ct = default
     ) => Task.CompletedTask;
 
+    Task<string?> GetNovelArchiveReportAsync(string novelId, CancellationToken ct = default) =>
+        Task.FromResult<string?>(null);
+
+    Task SaveNovelArchiveReportAsync(
+        string novelId,
+        string markdown,
+        string relativePath,
+        CancellationToken ct = default
+    ) => Task.CompletedTask;
+
     // 跨重启 cadence 状态（测试/轻量 store 默认不落盘）
     Task<HarnessCadenceState?> GetHarnessCadenceAsync(
         string novelId,

@@ -18,7 +18,7 @@ public sealed class ExportNovelTool(INovelStore store)
     /// <summary>工具显示名称</summary>
     public override string Label => "导出小说";
     public override string Description =>
-        "导出完整小说为 Markdown / TXT / JSON / EPUB 格式，可选包含设定附录";
+        "导出完整小说为 Markdown / TXT / JSON / EPUB 格式，可选包含设定附录；可用 snapshot-id 导出快照版本";
     public override ToolCategory Category => ToolCategory.Generic;
 
     /// <summary>
@@ -37,17 +37,67 @@ public sealed class ExportNovelTool(INovelStore store)
     )
     {
         ThrowIfCancelled(ct);
-        var novel = await store.GetNovel(args.NovelId, ct);
-        ThrowIfCancelled(ct);
-        if (novel is null)
-            return new AgentToolResult<ExportNovelDetails>
+        var snapshotId = args.SnapshotId?.Trim() ?? "";
+        Novel novel;
+        List<Chapter> chapters;
+        List<Character> characters;
+        List<Location> locations;
+        List<Faction> factions;
+        if (snapshotId.Length > 0)
+        {
+            var snapshot = await store.GetNovelSnapshotAsync(args.NovelId, snapshotId, ct);
+            if (snapshot is null)
+                return new AgentToolResult<ExportNovelDetails>
+                {
+                    Content = [new TextContent($"快照 {snapshotId} 不存在")],
+                    IsError = true,
+                };
+            novel = snapshot.Novel;
+            chapters = novel.Chapters.ToList();
+            if (args.IncludeAppendix)
             {
-                Content = [new TextContent($"小说 {args.NovelId} 不存在")],
-                IsError = true,
-            };
-
-        var chapters = await store.GetChapters(args.NovelId, ct);
-        ThrowIfCancelled(ct);
+                characters = novel.Characters.ToList();
+                locations = novel.Locations.ToList();
+                factions = novel.Factions.ToList();
+            }
+            else
+            {
+                characters = [];
+                locations = [];
+                factions = [];
+            }
+        }
+        else
+        {
+            var currentNovel = await store.GetNovel(args.NovelId, ct);
+            ThrowIfCancelled(ct);
+            if (currentNovel is null)
+                return new AgentToolResult<ExportNovelDetails>
+                {
+                    Content = [new TextContent($"小说 {args.NovelId} 不存在")],
+                    IsError = true,
+                };
+            novel = currentNovel;
+            chapters = await store.GetChapters(args.NovelId, ct);
+            ThrowIfCancelled(ct);
+            if (args.IncludeAppendix)
+            {
+                var charactersTask = store.GetCharacters(args.NovelId, ct);
+                var locationsTask = store.GetLocations(args.NovelId, ct);
+                var factionsTask = store.GetFactions(args.NovelId, ct);
+                await Task.WhenAll(charactersTask, locationsTask, factionsTask);
+                ThrowIfCancelled(ct);
+                characters = charactersTask.Result;
+                locations = locationsTask.Result;
+                factions = factionsTask.Result;
+            }
+            else
+            {
+                characters = [];
+                locations = [];
+                factions = [];
+            }
+        }
 
         // 过滤章节范围
         if (args.ChapterRange is { Count: 2 } range)
@@ -55,28 +105,6 @@ public sealed class ExportNovelTool(INovelStore store)
             var from = range[0];
             var to = range[1];
             chapters = chapters.Where(c => c.Order >= from && c.Order <= to).ToList();
-        }
-
-        // 加载设定附录 — 并行加载附录数据
-        List<Character> characters;
-        List<Location> locations;
-        List<Faction> factions;
-        if (args.IncludeAppendix)
-        {
-            var charactersTask = store.GetCharacters(args.NovelId, ct);
-            var locationsTask = store.GetLocations(args.NovelId, ct);
-            var factionsTask = store.GetFactions(args.NovelId, ct);
-            await Task.WhenAll(charactersTask, locationsTask, factionsTask);
-            ThrowIfCancelled(ct);
-            characters = charactersTask.Result;
-            locations = locationsTask.Result;
-            factions = factionsTask.Result;
-        }
-        else
-        {
-            characters = [];
-            locations = [];
-            factions = [];
         }
 
         var format = args.Format?.ToLowerInvariant() ?? "markdown";
@@ -113,6 +141,7 @@ public sealed class ExportNovelTool(INovelStore store)
                     new TextContent(
                         $"小说「{novel.Title}」已导出 ({chapters.Count}章, {content.Length}字)\n"
                             + $"格式: {format}\n"
+                            + (snapshotId.Length > 0 ? $"快照: {snapshotId}\n" : "")
                             + $"路径: {outputPath}\n"
                             + $"大小: {fileInfo.Length} 字节"
                     ),
@@ -122,6 +151,7 @@ public sealed class ExportNovelTool(INovelStore store)
                     NovelId = novel.Id,
                     Title = novel.Title,
                     Format = format,
+                    SnapshotId = snapshotId,
                     ChapterCount = chapters.Count,
                     TotalWords = content.Length,
                     OutputPath = outputPath,
@@ -139,6 +169,7 @@ public sealed class ExportNovelTool(INovelStore store)
                 NovelId = novel.Id,
                 Title = novel.Title,
                 Format = format,
+                SnapshotId = snapshotId,
                 ChapterCount = chapters.Count,
                 TotalWords = content.Length,
             },
@@ -150,6 +181,9 @@ public sealed record ExportNovelParams
 {
     [Description("小说项目ID，留空则自动使用当前项目")]
     public string NovelId { get; init; } = "";
+
+    [Description("可选：导出指定快照版本（如归档快照）；留空导出当前稿")]
+    public string? SnapshotId { get; init; }
 
     [Description("导出格式：markdown / txt / json / epub")]
     public string? Format { get; init; }
@@ -172,6 +206,7 @@ public sealed record ExportNovelDetails
     public string NovelId { get; init; } = "";
     public string Title { get; init; } = "";
     public string Format { get; init; } = "";
+    public string SnapshotId { get; init; } = "";
     public int ChapterCount { get; init; }
     public int TotalWords { get; init; }
     public string? OutputPath { get; init; }

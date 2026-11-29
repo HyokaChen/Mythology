@@ -74,6 +74,38 @@
 - **修订队列（阶段六）**：新增 `revision_queue` 工具与 `RevisionTask` 存储
   （`revision/tasks.json`），从读者留存生成低完成率章节任务，支持 sync/list/update；
   队列只追踪，不自动改稿。回归：`RevisionQueueToolTests`。
+- **历史归档报告（阶段二十二）**：`archive_novel action=export` 支持可选 `snapshot-id`；
+  历史快照写入独立 `archive/report-<id>.md`，不覆盖当前 `archive/report.md`，并返回
+  `Historical`。回归：
+  `ArchiveNovelToolTests.Export_HistoricalArchiveSnapshot_WritesSeparateReport`。
+- **归档历史与 prune 保护（阶段二十一）**：`archive_novel action=history` 列出所有
+  `archive:` 快照并标记当前清单；`save_snapshot prune` 现在保护全部归档快照，重复归档的
+  旧定稿不会被静默清理。回归：
+  `ArchiveNovelToolTests.History_ListsArchives_AndPruneKeepsAllArchiveSnapshots`。
+- **归档一致性审计（阶段二十）**：`archive_novel action=audit` 只读核对清单与归档快照
+  的标题/完成状态/章节数/字数；`report`/`verify`/`export` 也会暴露不一致且不自动修复。
+  回归：`ArchiveNovelToolTests.Audit_DetectsManifestSnapshotMismatch_WithoutRepairing`。
+- **按快照导出书稿（阶段十九）**：`export_novel` 新增可选 `snapshot-id`，复用现有
+  Markdown/TXT/JSON/EPUB 格式器与附录逻辑，可直接导出归档/分支快照，归档后改稿不影响
+  导出内容。回归：
+  `ArchiveNovelToolTests.ExportNovel_WithArchiveSnapshotId_UsesSnapshotContent`。
+- **归档报告只读快照（阶段十八）**：`archive_novel action=export` 改为只读归档快照与清单，
+  归档后的当前稿/反馈/任务变化不再混入报告；章节、卷、意图、情节线均取快照。
+  回归：`ArchiveNovelToolTests.Export_WritesAuthorReadableMarkdownFromArchive`（归档后改稿不影响报告）。
+- **归档报告导出（阶段十七）**：`archive_novel action=export` 生成
+  `archive/report.md`（意图/章节/活跃情节线），只写报告，不恢复、不发布、不改稿
+  （阶段十八进一步改为只读归档快照）。回归：
+  `ArchiveNovelToolTests.Export_WritesAuthorReadableMarkdownFromArchive`。
+- **修订后回归提示与显式重开（阶段十六）**：`revision_queue sync` 报告已有新观测的
+  Done 任务（不自动重开）；新增 `action=reopen` 将 Done/Dismissed 任务显式恢复为 Open，
+  下次 start 会保存新的基线快照。回归：
+  `RevisionQueueToolTests.Sync_ReportsDoneTaskWithNewerFeedback_AndReopenIsExplicit`。
+- **修订队列刷新（阶段十五）**：`revision_queue action=sync` 现在刷新 Open 任务的
+  留存 reason/UpdatedAt，InProgress 保留基线，Done/Dismissed 不重开；不重复建任务。
+  回归：`RevisionQueueToolTests.Sync_RefreshesOpenTaskReasonFromLatestFeedback`。
+- **归档校验（阶段十四）**：`archive_novel action=verify` 只读比较当前稿与归档快照，
+  检测归档后大纲/意图/章节/角色变化；不恢复、不覆盖。修正无差异 diff 不再输出假 header。
+  回归：`ArchiveNovelToolTests.Verify_DetectsPostArchiveChangesWithoutRestoring`。
 - **完结归档（阶段十三）**：新增 `archive_novel` 工具与
   `archive/manifest.json`；create 保存最终分支快照并记录章数/字数/反馈覆盖/未完成修订，
   report 只读；`save_snapshot prune` 保护归档快照。不自动恢复/发布/改稿。回归：

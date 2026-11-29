@@ -36,7 +36,8 @@ public sealed class RevisionQueueTool(INovelStore store)
             "update" => await UpdateAsync(args, ct),
             "start" => await StartAsync(args, ct),
             "complete" => await CompleteAsync(args, ct),
-            _ => Error($"未知操作: {args.Action}。支持: sync/list/update/start/complete"),
+            "reopen" => await ReopenAsync(args, ct),
+            _ => Error($"未知操作: {args.Action}。支持: sync/list/update/start/complete/reopen"),
         };
     }
 
@@ -51,6 +52,9 @@ public sealed class RevisionQueueTool(INovelStore store)
         var chapters = await store.GetChapters(args.NovelId, ct);
         var chapterById = chapters.ToDictionary(chapter => chapter.Id, StringComparer.Ordinal);
         var tasks = await store.GetRevisionTasksAsync(args.NovelId, ct);
+        var latest = feedback
+            .Where(item => item.Reads > 0 && chapterById.ContainsKey(item.ChapterId))
+            .ToDictionary(item => item.ChapterId, StringComparer.Ordinal);
         var existingChapterIds = tasks
             .Select(task => task.ChapterId)
             .ToHashSet(StringComparer.Ordinal);
@@ -58,11 +62,34 @@ public sealed class RevisionQueueTool(INovelStore store)
         var remaining = Math.Max(0, limit - tasks.Count);
         var now = DateTimeOffset.UtcNow;
         var added = new List<RevisionTask>();
+        var updated = 0;
+        var reopenable = tasks
+            .Where(task =>
+                task.Status == RevisionTaskStatus.Done
+                && task.OutcomeAt is { } outcomeAt
+                && latest.TryGetValue(task.ChapterId, out var item)
+                && item.CapturedAt > outcomeAt
+            )
+            .ToList();
+
+        // Open 任务跟随最新观测刷新原因；InProgress 保留基线，Done/Dismissed 不重开。
+        for (var index = 0; index < tasks.Count; index++)
+        {
+            var task = tasks[index];
+            if (task.Status != RevisionTaskStatus.Open)
+                continue;
+            if (!latest.TryGetValue(task.ChapterId, out var item))
+                continue;
+            var reason = BuildReason(item);
+            if (string.Equals(task.Reason, reason, StringComparison.Ordinal))
+                continue;
+            tasks[index] = task with { Reason = reason, UpdatedAt = now };
+            updated++;
+        }
 
         foreach (
-            var item in feedback
-                .Where(item => item.Reads > 0 && chapterById.ContainsKey(item.ChapterId))
-                .Where(item => !existingChapterIds.Contains(item.ChapterId))
+            var item in latest
+                .Values.Where(item => !existingChapterIds.Contains(item.ChapterId))
                 .OrderBy(item => item.CompletionRate)
                 .ThenBy(item => item.ChapterOrder)
                 .Take(remaining)
@@ -74,8 +101,7 @@ public sealed class RevisionQueueTool(INovelStore store)
                 args.NovelId,
                 item.ChapterId,
                 chapter.Order,
-                $"留存 {item.CompletedReads}/{item.Reads}（{FormatRate(item.CompletionRate)}），"
-                    + $"流失 {item.DropOffReads}",
+                BuildReason(item),
                 "reader-feedback",
                 tasks.Count + added.Count + 1,
                 RevisionTaskStatus.Open,
@@ -86,29 +112,50 @@ public sealed class RevisionQueueTool(INovelStore store)
             existingChapterIds.Add(item.ChapterId);
         }
 
-        if (added.Count > 0)
+        if (added.Count > 0 || updated > 0)
         {
             tasks.AddRange(added);
             await store.SaveRevisionTasksAsync(args.NovelId, tasks, ct);
         }
 
-        var text =
-            added.Count == 0
-                ? "修订队列已同步：没有新的低留存章节任务。"
-                : "已加入修订队列：\n"
+        var sections = new List<string>();
+        if (added.Count > 0)
+        {
+            sections.Add(
+                "已加入修订队列：\n"
                     + string.Join(
                         "\n",
                         added.Select(task =>
                             $"- 第{task.ChapterOrder}章 {task.ChapterId} | {task.Reason}"
                         )
-                    );
+                    )
+            );
+        }
+        if (updated > 0)
+            sections.Add($"已刷新 {updated} 个 Open 任务的留存原因。");
+        if (reopenable.Count > 0)
+        {
+            sections.Add(
+                $"{reopenable.Count} 个 Done 任务有修订后的新观测，可显式 action=reopen：\n"
+                    + string.Join(
+                        "\n",
+                        reopenable.Select(task =>
+                            $"- #{task.Id} 第{task.ChapterOrder}章 {task.ChapterId}"
+                        )
+                    )
+            );
+        }
+        if (sections.Count == 0)
+            sections.Add("修订队列已同步：没有新的低留存章节任务。");
         return Ok(
-            text,
+            string.Join("\n", sections),
             new RevisionQueueDetails
             {
                 Action = "sync",
                 Count = tasks.Count,
                 Added = added.Count,
+                Updated = updated,
+                Reopenable = reopenable.Count,
             }
         );
     }
@@ -258,6 +305,34 @@ public sealed class RevisionQueueTool(INovelStore store)
         + (delta * 100).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
         + "%";
 
+    /// <summary>显式重开已完成/已放弃任务；不自动重开，不改正文。</summary>
+    private async Task<AgentToolResult<RevisionQueueDetails>> ReopenAsync(
+        RevisionQueueParams args,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrWhiteSpace(args.TaskId))
+            return Error("reopen 需要 task-id");
+        var tasks = await store.GetRevisionTasksAsync(args.NovelId, ct);
+        var index = tasks.FindIndex(task =>
+            string.Equals(task.Id, args.TaskId, StringComparison.Ordinal)
+        );
+        if (index < 0)
+            return Error($"修订任务 {args.TaskId} 不存在");
+        if (tasks[index].Status is not (RevisionTaskStatus.Done or RevisionTaskStatus.Dismissed))
+            return Error("只有 Done/Dismissed 任务可以 reopen");
+        tasks[index] = tasks[index] with
+        {
+            Status = RevisionTaskStatus.Open,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        };
+        await store.SaveRevisionTasksAsync(args.NovelId, tasks, ct);
+        return Ok(
+            $"修订任务 #{tasks[index].Id} 已重新打开；下次 start 会保存新的基线快照。",
+            new RevisionQueueDetails { Action = "reopen", Count = tasks.Count }
+        );
+    }
+
     private async Task<AgentToolResult<RevisionQueueDetails>> UpdateAsync(
         RevisionQueueParams args,
         CancellationToken ct
@@ -305,6 +380,10 @@ public sealed class RevisionQueueTool(INovelStore store)
         }
     }
 
+    private static string BuildReason(ChapterReaderFeedback item) =>
+        $"留存 {item.CompletedReads}/{item.Reads}（{FormatRate(item.CompletionRate)}），"
+        + $"流失 {item.DropOffReads}";
+
     private static string FormatRate(double rate) =>
         (rate * 100).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%";
 
@@ -319,7 +398,7 @@ public sealed class RevisionQueueTool(INovelStore store)
 
 public sealed record RevisionQueueParams
 {
-    [Description("操作: sync（从留存生成）/ list / update / start / complete")]
+    [Description("操作: sync（从留存生成）/ list / update / start / complete / reopen")]
     public string Action { get; init; } = "list";
 
     [Description("小说项目ID")]
@@ -340,5 +419,7 @@ public sealed record RevisionQueueDetails
     public string Action { get; init; } = "list";
     public int Count { get; init; }
     public int Added { get; init; }
+    public int Updated { get; init; }
+    public int Reopenable { get; init; }
     public double CompletionRate { get; init; }
 }

@@ -418,6 +418,38 @@ public sealed class FileNovelStore : INovelStore
         );
     }
 
+    /// <inheritdoc />
+    public async Task<string?> GetNovelArchiveReportAsync(
+        string novelId,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return null;
+        var path = Path.Combine(dir, "archive", "report.md");
+        return File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
+    }
+
+    /// <inheritdoc />
+    public async Task SaveNovelArchiveReportAsync(
+        string novelId,
+        string markdown,
+        string relativePath,
+        CancellationToken ct = default
+    )
+    {
+        var dir = FindNovelDirById(novelId);
+        if (dir is null)
+            return;
+        var archiveDir = Path.GetFullPath(Path.Combine(dir, "archive"));
+        var path = Path.GetFullPath(Path.Combine(dir, relativePath));
+        if (!path.StartsWith(archiveDir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            path = Path.Combine(archiveDir, "report.md");
+        Directory.CreateDirectory(archiveDir);
+        await AtomicFile.WriteAllTextAsync(path, markdown, ct);
+    }
+
     /// <summary>清单变化 → 丢弃 novelId→目录 索引，下次读取按新清单重建。</summary>
     private void InvalidateNovelDirIndex() => _novelDirIndex = null;
 

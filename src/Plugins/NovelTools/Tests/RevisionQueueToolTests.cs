@@ -155,6 +155,160 @@ public sealed class RevisionQueueToolTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Sync_RefreshesOpenTaskReasonFromLatestFeedback()
+    {
+        const string novelId = "nov-queue-refresh";
+        await _store.SaveNovel(new Novel { Id = novelId, Title = "刷新" });
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "c1",
+                NovelId = novelId,
+                Title = "第一章",
+                Order = 1,
+            }
+        );
+        await _store.SaveReaderFeedbackAsync(
+            novelId,
+            [
+                new ChapterReaderFeedback(
+                    "r1",
+                    novelId,
+                    "c1",
+                    1,
+                    100,
+                    40,
+                    0,
+                    0,
+                    "test",
+                    DateTimeOffset.UtcNow
+                ),
+            ]
+        );
+        await _store.SaveRevisionTasksAsync(
+            novelId,
+            [
+                new RevisionTask(
+                    "t1",
+                    novelId,
+                    "c1",
+                    1,
+                    "旧留存",
+                    "reader-feedback",
+                    1,
+                    RevisionTaskStatus.Open,
+                    DateTimeOffset.UtcNow,
+                    DateTimeOffset.UtcNow
+                ),
+            ]
+        );
+
+        var sync = await _tool.ExecuteAsync(
+            "sync",
+            new RevisionQueueParams
+            {
+                Action = "sync",
+                NovelId = novelId,
+                Limit = 1,
+            },
+            CancellationToken.None
+        );
+
+        Assert.False(sync.IsError);
+        Assert.Equal(1, sync.TypedDetails!.Updated);
+        Assert.Equal(0, sync.TypedDetails.Added);
+        var task = Assert.Single(await _store.GetRevisionTasksAsync(novelId));
+        Assert.Contains("40/100", task.Reason);
+        Assert.Equal(1, (await _store.GetRevisionTasksAsync(novelId)).Count);
+    }
+
+    [Fact]
+    public async Task Sync_ReportsDoneTaskWithNewerFeedback_AndReopenIsExplicit()
+    {
+        const string novelId = "nov-queue-reopen";
+        await _store.SaveNovel(new Novel { Id = novelId, Title = "重开" });
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "c1",
+                NovelId = novelId,
+                Title = "第一章",
+                Order = 1,
+            }
+        );
+        await _store.SaveReaderFeedbackAsync(
+            novelId,
+            [
+                new ChapterReaderFeedback(
+                    "r1",
+                    novelId,
+                    "c1",
+                    1,
+                    100,
+                    70,
+                    0,
+                    0,
+                    "test",
+                    DateTimeOffset.UtcNow
+                ),
+            ]
+        );
+        await _store.SaveRevisionTasksAsync(
+            novelId,
+            [
+                new RevisionTask(
+                    "t1",
+                    novelId,
+                    "c1",
+                    1,
+                    "旧结果",
+                    "reader-feedback",
+                    1,
+                    RevisionTaskStatus.Done,
+                    DateTimeOffset.UtcNow.AddHours(-2),
+                    DateTimeOffset.UtcNow.AddHours(-1)
+                )
+                {
+                    OutcomeAt = DateTimeOffset.UtcNow.AddHours(-1),
+                },
+            ]
+        );
+
+        var sync = await _tool.ExecuteAsync(
+            "sync",
+            new RevisionQueueParams
+            {
+                Action = "sync",
+                NovelId = novelId,
+                Limit = 1,
+            },
+            CancellationToken.None
+        );
+        Assert.Equal(1, sync.TypedDetails!.Reopenable);
+        Assert.Contains("reopen", Assert.Single(sync.Content.OfType<TextContent>()).Text);
+        Assert.Equal(
+            RevisionTaskStatus.Done,
+            Assert.Single(await _store.GetRevisionTasksAsync(novelId)).Status
+        );
+
+        var reopened = await _tool.ExecuteAsync(
+            "reopen",
+            new RevisionQueueParams
+            {
+                Action = "reopen",
+                NovelId = novelId,
+                TaskId = "t1",
+            },
+            CancellationToken.None
+        );
+        Assert.False(reopened.IsError);
+        Assert.Equal(
+            RevisionTaskStatus.Open,
+            Assert.Single(await _store.GetRevisionTasksAsync(novelId)).Status
+        );
+    }
+
+    [Fact]
     public async Task StartAndComplete_RecordsBaselineSnapshotAndOutcomeDelta()
     {
         const string novelId = "nov-queue-outcome";
