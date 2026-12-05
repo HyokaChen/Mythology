@@ -180,6 +180,100 @@ public sealed class CommandPaletteWindowTests
     }
 
     [Fact]
+    public void FuzzySubsequence_FindsCommand()
+    {
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new CommandPaletteWindow(Commands(new bool[3]));
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            window.SearchInput.Text = "tre";
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, window.CommandTable.Items.Count);
+            Assert.Equal("/tree", (window.CommandTable.Items[0] as PaletteCommand)?.Title);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void LongCommandList_VirtualizesRows()
+    {
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var commands = Enumerable
+                .Range(0, 500)
+                .Select(i => new PaletteCommand { Title = $"cmd-{i}", Execute = () => { } })
+                .ToArray();
+            var window = new CommandPaletteWindow(commands);
+            window.Show();
+            for (var i = 0; i < 20; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(10);
+            }
+
+            var realized = window
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Count(button => button.Classes.Contains("PaletteRow"));
+            Assert.InRange(realized, 1, 100);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void PageDown_MovesVirtualizedListCursor()
+    {
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var commands = Enumerable
+                .Range(0, 500)
+                .Select(i => new PaletteCommand { Title = $"cmd-{i}", Execute = () => { } })
+                .ToArray();
+            var window = new CommandPaletteWindow(commands);
+            window.Show();
+            for (var i = 0; i < 10; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(10);
+            }
+
+            window.KeyPress(Key.PageDown, RawInputModifiers.None, PhysicalKey.PageDown, null);
+            for (var i = 0; i < 10; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(10);
+            }
+
+            var current = window
+                .GetVisualDescendants()
+                .OfType<Button>()
+                .Single(button => button.Classes.Contains("current"));
+            Assert.Equal("cmd-10", AutomationProperties.GetName(current));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void RecentCommand_IsFirstOnEmptyQuery()
+    {
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new CommandPaletteWindow(Commands(new bool[3]), ["/tree"]);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("/tree", (window.CommandTable.Items[0] as PaletteCommand)?.Title);
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void Click_ExecutesRowCommand()
     {
         HeadlessUiHost.Instance.Run(() =>

@@ -13,7 +13,7 @@
   Background="{DynamicResource BrushLinen}"
   motion:Motion.Enter="True"
 >
-  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
     <!-- ── 头部：Eyebrow + 标题 + 元数据；右侧只留翻页 ── -->
     <Grid Grid.Row="0" Margin="24,20,24,0" ColumnDefinitions="*,Auto">
       <StackPanel Grid.Column="0" Spacing="1">
@@ -58,7 +58,13 @@
         VerticalAlignment="Top"
         Margin="16,2,0,0"
       >
-        <Button x:Name="PrevButton" Classes="NavPill" Padding="10,4" IsEnabled="False">
+        <Button
+          x:Name="PrevButton"
+          Classes="NavPill"
+          Padding="10,4"
+          IsEnabled="False"
+          ToolTip.Tip="上一章（Alt+←）"
+        >
           <StackPanel Orientation="Horizontal" Spacing="4">
             <lucide:LucideIcon
               Kind="ChevronLeft"
@@ -69,7 +75,13 @@
             <TextBlock Text="上一章" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button x:Name="NextButton" Classes="NavPill" Padding="10,4" IsEnabled="False">
+        <Button
+          x:Name="NextButton"
+          Classes="NavPill"
+          Padding="10,4"
+          IsEnabled="False"
+          ToolTip.Tip="下一章（Alt+→）"
+        >
           <StackPanel Orientation="Horizontal" Spacing="4">
             <TextBlock Text="下一章" VerticalAlignment="Center" />
             <lucide:LucideIcon
@@ -157,8 +169,73 @@
       </StackPanel>
     </Border>
 
+    <!-- ── 正文查找：Ctrl/⌘F 打开；Enter/Shift+Enter 上下一个，Esc 关闭 ── -->
+    <Border
+      x:Name="FindBar"
+      Grid.Row="3"
+      Classes="Card"
+      Margin="24,8,24,0"
+      Padding="10,8"
+      IsVisible="False"
+    >
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+        <TextBox
+          x:Name="FindBox"
+          Grid.Column="0"
+          Classes="Adaline"
+          PlaceholderText="在正文中查找…"
+          AutomationProperties.Name="在正文中查找"
+          TextChanged="FindBox_OnTextChanged"
+          KeyDown="FindBox_OnKeyDown"
+        />
+        <TextBlock
+          x:Name="FindCountText"
+          Grid.Column="1"
+          FontFamily="{StaticResource FontMono}"
+          FontSize="10"
+          Foreground="{DynamicResource BrushSageMist}"
+          VerticalAlignment="Center"
+          MinWidth="40"
+          TextAlignment="Center"
+        />
+        <Button
+          x:Name="FindPrevButton"
+          Grid.Column="2"
+          Classes="IconButton"
+          Padding="6,4"
+          ToolTip.Tip="上一个匹配（Shift+Enter）"
+          AutomationProperties.Name="上一个匹配"
+          Click="FindPrev_OnClick"
+        >
+          <lucide:LucideIcon Kind="ChevronUp" Size="13" StrokeWidth="1.8" />
+        </Button>
+        <Button
+          x:Name="FindNextButton"
+          Grid.Column="3"
+          Classes="IconButton"
+          Padding="6,4"
+          ToolTip.Tip="下一个匹配（Enter）"
+          AutomationProperties.Name="下一个匹配"
+          Click="FindNext_OnClick"
+        >
+          <lucide:LucideIcon Kind="ChevronDown" Size="13" StrokeWidth="1.8" />
+        </Button>
+        <Button
+          x:Name="FindCloseButton"
+          Grid.Column="4"
+          Classes="IconButton"
+          Padding="6,4"
+          ToolTip.Tip="关闭查找（Esc）"
+          AutomationProperties.Name="关闭查找"
+          Click="FindClose_OnClick"
+        >
+          <lucide:LucideIcon Kind="X" Size="13" StrokeWidth="1.8" />
+        </Button>
+      </Grid>
+    </Border>
+
     <!-- ── 正文：SurfaceGlow 稿纸卡；默认可直接编辑 ── -->
-    <Border Grid.Row="3" Classes="Card Glow" Margin="24,12,24,12" Padding="20,14">
+    <Border Grid.Row="4" Classes="Card Glow" Margin="24,12,24,12" Padding="20,14">
       <Grid RowDefinitions="Auto,*" RowSpacing="10">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="正文" Classes="Eyebrow" />
@@ -179,18 +256,19 @@
           VerticalContentAlignment="Top"
           TextAlignment="Justify"
           FontSize="15"
+          ClearSelectionOnLostFocus="False"
           VerticalAlignment="Stretch"
         />
       </Grid>
     </Border>
 
     <!-- ── 底栏：左说明，右取消 / 保存 ── -->
-    <StackPanel Grid.Row="4" Spacing="10" Margin="24,0,24,16">
+    <StackPanel Grid.Row="5" Spacing="10" Margin="24,0,24,16">
       <Border Height="1" Background="{DynamicResource BrushMist}" />
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock
           Grid.Column="0"
-          Text="切换章节会提示保存"
+          Text="关闭或切换章节会提示保存 · Ctrl/⌘F 查找 · Ctrl/⌘ +/− 字号"
           FontFamily="{StaticResource FontMono}"
           FontSize="10"
           Foreground="{DynamicResource BrushSageMist}"
@@ -202,7 +280,7 @@
           Spacing="12"
           HorizontalAlignment="Right"
         >
-          <Button x:Name="CloseButton" Classes="Ghost" Content="取消" />
+          <Button x:Name="CloseButton" Classes="Ghost" Content="关闭" />
           <Button x:Name="SaveButton" Classes="Primary" Content="保存" IsEnabled="False" />
         </StackPanel>
       </Grid>

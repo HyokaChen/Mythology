@@ -25,6 +25,8 @@ public partial class MessageBox : Window
         Title = title;
         MessageText.Text = message;
 
+        Opened += (_, _) => OkButton.Focus();
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)

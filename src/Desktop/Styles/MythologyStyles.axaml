@@ -645,15 +645,22 @@
     <Setter Property="Background" Value="{DynamicResource BrushSageGray}" />
   </Style>
 
-  <!-- ── 大纲行「刚创建」一次性高亮（Amber 包边；下次刷新即消失） ── -->
-  <Style Selector="Border.newly">
-    <Setter Property="BorderBrush" Value="{DynamicResource BrushAmberPin}" />
-    <Setter Property="BorderThickness" Value="1" />
+  <!-- ── 大纲树「刚创建」一次性高亮（Amber wash；下次刷新行重建后自然消失） ── -->
+  <Style Selector="Grid.OutlineNodeRow">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Grid.OutlineNodeRow.newly">
+    <Setter Property="Background" Value="{DynamicResource BrushAmberWash}" />
   </Style>
 
   <!-- ── 大纲行（卷头 / 章行）：可点击行，hover 提亮一级 ── -->
   <Style Selector="Border.OutlineRow:pointerover">
     <Setter Property="Background" Value="{DynamicResource BrushBone}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BrushLichen}" />
+  </Style>
+  <!-- 实体卡是 Tab 可达的行：键盘焦点与 hover 同源提亮，不额外画第二层焦点框。 -->
+  <Style Selector="Border.OutlineRow:focus-visible">
+    <Setter Property="Background" Value="{DynamicResource BrushSageMistWash}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BrushLichen}" />
   </Style>
   <!-- 章行本体已用 SurfaceGlow，hover 需再提一级到 Bone -->

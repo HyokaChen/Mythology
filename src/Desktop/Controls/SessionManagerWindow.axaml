@@ -20,10 +20,19 @@
     <StackPanel Grid.Row="0" Spacing="6">
       <TextBlock Text="会话" Classes="SectionHeading" />
       <TextBlock
-        Text="最近更新在前 · 双击或回车打开"
+        Text="最近更新在前 · 双击或回车打开 · Ctrl/⌘F 搜索"
         FontSize="14"
         LineHeight="20"
         Foreground="{DynamicResource BrushSageGray}"
+      />
+      <TextBox
+        x:Name="SearchBox"
+        Classes="Adaline"
+        PlaceholderText="搜索会话标题 / 时间…"
+        AutomationProperties.Name="搜索会话"
+        TextChanged="SearchBox_OnTextChanged"
+        KeyDown="SearchBox_OnKeyDown"
+        Margin="0,4,0,0"
       />
       <Border Height="1" Background="{DynamicResource BrushMist}" Margin="0,6,0,0" />
     </StackPanel>
@@ -116,6 +125,7 @@
             <Border x:Name="EmptyNote" IsVisible="False" Padding="16,12" motion:Motion.Fade="True">
               <StackPanel Spacing="6">
                 <TextBlock
+                  x:Name="EmptyTitle"
                   Text="还没有会话记录"
                   FontSize="18"
                   LineHeight="26"
@@ -123,6 +133,7 @@
                   Foreground="{DynamicResource BrushForestInk}"
                 />
                 <TextBlock
+                  x:Name="EmptyBody"
                   Text="点上面的「新建对话」就能开始写；主界面里的对话也会出现在这里。"
                   FontSize="14"
                   LineHeight="22"

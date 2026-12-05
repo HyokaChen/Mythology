@@ -48,6 +48,7 @@ public sealed class SettingsApiKeyListTests
                 .OfType<ItemsControl>()
                 .First(c => c.ItemsSource == vm.ApiKeys);
             Assert.Same(vm.ApiKeys[0], (list.ContainerFromIndex(0) as Control)?.DataContext);
+            ((SettingsView)window.Content!).ClearDirty();
             window.Close();
         });
     }

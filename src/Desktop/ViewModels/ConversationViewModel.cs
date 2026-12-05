@@ -243,7 +243,7 @@ public sealed class ConversationViewModel : ViewModelBase
     {
         get;
         set => this.RaiseAndSetIfChanged(ref field, value);
-    } = "输入指令，Enter 发送 · @ 引用文件 · # 引用任意设定 · Esc 中断";
+    } = "输入指令，Enter 发送 · @ 引用文件 · # 引用任意设定 · Esc 清空/中断";
 
     /// <summary>
     /// 可用斜杠命令列表（补全候选）。权威定义是 <see cref="TryExecuteCommand"/> 的 switch 分支——
@@ -1640,6 +1640,21 @@ public sealed class ConversationViewModel : ViewModelBase
         var current = InputText;
         var insert = current.Length > 0 && !current.EndsWith(' ') ? " " + text : text;
         InputText = current + insert + " ";
+    }
+
+    /// <summary>把消息/选中文本以 Markdown 引用块插入输入框（保留已有草稿，前后空行分隔）。</summary>
+    public void InsertQuote(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+            return;
+
+        var quoted = string.Join(
+            "\n",
+            trimmed.Split('\n').Select(line => line.Length == 0 ? ">" : "> " + line.TrimEnd())
+        );
+        var current = InputText.TrimEnd();
+        InputText = current.Length == 0 ? quoted + "\n\n" : current + "\n\n" + quoted + "\n\n";
     }
 
     /// <summary>追加一条系统提示气泡（压缩进度/decompress 提示等）。</summary>

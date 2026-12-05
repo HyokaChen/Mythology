@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
 
 namespace Desktop.Services;
@@ -31,6 +32,28 @@ public sealed class DesktopThemeService
 
     /// <summary>是否减少动态效果（去掉位移 / 缩放 / 错峰，保留淡入淡出）。</summary>
     public bool IsReducedMotion { get; private set; }
+
+    /// <summary>是否跟随系统浅/深色（手动切主题会关闭跟随）。</summary>
+    public bool IsFollowingSystem { get; private set; }
+
+    private IPlatformSettings? _platformSettings;
+
+    /// <summary>阅读器正文字号（12–24，持久化到 desktop-ui.json）。</summary>
+    public double ReaderFontSize { get; private set; } = DefaultReaderFontSize;
+
+    public const double DefaultReaderFontSize = 15;
+    public const double MinReaderFontSize = 12;
+    public const double MaxReaderFontSize = 24;
+
+    /// <summary>设置阅读器字号：夹紧到 12–24 并持久化。</summary>
+    public void SetReaderFontSize(double size)
+    {
+        var clamped = Math.Clamp(size, MinReaderFontSize, MaxReaderFontSize);
+        if (Math.Abs(ReaderFontSize - clamped) < 0.01)
+            return;
+        ReaderFontSize = clamped;
+        Persist();
+    }
 
     /// <summary>主题变更事件（供 ViewModel 刷新按钮文案等）。</summary>
     public event Action? ThemeChanged;
@@ -106,9 +129,22 @@ public sealed class DesktopThemeService
             // 动效偏好与主题相互独立：主题停在浅色时也必须恢复。
             IsReducedMotion = state?.ReduceMotion ?? false;
             Desktop.Styles.Motion.ReducedMotion = IsReducedMotion;
+            ReaderFontSize = Math.Clamp(
+                state?.ReaderFontSize ?? DefaultReaderFontSize,
+                MinReaderFontSize,
+                MaxReaderFontSize
+            );
 
-            if (state?.Theme == "dark")
+            IsFollowingSystem = state?.FollowSystem ?? false;
+            if (IsFollowingSystem)
+            {
+                AttachSystemTheme();
+                ApplySystemTheme();
+            }
+            else if (state?.Theme == "dark")
+            {
                 SetDark(true);
+            }
         }
         catch
         {
@@ -129,14 +165,37 @@ public sealed class DesktopThemeService
         Persist();
     }
 
-    /// <summary>设置主题（即时生效并持久化）。</summary>
+    /// <summary>设置主题（即时生效并持久化；手动切换会关闭系统跟随）。</summary>
     public void SetDark(bool dark)
     {
-        if (IsDark == dark)
+        IsFollowingSystem = false;
+        if (!ApplyDarkState(dark))
             return;
+        Persist();
+        ThemeChanged?.Invoke();
+    }
 
-        if (Avalonia.Application.Current is not { } app)
+    /// <summary>开启/关闭跟随系统浅深色。</summary>
+    public void SetFollowSystem(bool follow)
+    {
+        if (IsFollowingSystem == follow)
             return;
+        IsFollowingSystem = follow;
+        if (follow)
+        {
+            AttachSystemTheme();
+            ApplySystemTheme();
+        }
+        Persist();
+        ThemeChanged?.Invoke();
+    }
+
+    private bool ApplyDarkState(bool dark)
+    {
+        if (IsDark == dark)
+            return false;
+        if (Avalonia.Application.Current is not { } app)
+            return false;
 
         if (dark)
         {
@@ -166,8 +225,35 @@ public sealed class DesktopThemeService
             // Suki 主题不可用时忽略：自定义 token 已切换
         }
 
-        Persist();
-        ThemeChanged?.Invoke();
+        return true;
+    }
+
+    private void AttachSystemTheme()
+    {
+        var settings = Avalonia.Application.Current?.PlatformSettings;
+        if (ReferenceEquals(_platformSettings, settings))
+            return;
+        if (_platformSettings is not null)
+            _platformSettings.ColorValuesChanged -= OnSystemColorValuesChanged;
+        _platformSettings = settings;
+        if (settings is not null)
+            settings.ColorValuesChanged += OnSystemColorValuesChanged;
+    }
+
+    private void OnSystemColorValuesChanged(object? sender, PlatformColorValues e)
+    {
+        if (IsFollowingSystem)
+            ApplySystemTheme(e);
+    }
+
+    private void ApplySystemTheme(PlatformColorValues? values = null)
+    {
+        var settings = _platformSettings ?? Avalonia.Application.Current?.PlatformSettings;
+        if (settings is null)
+            return;
+        var colors = values ?? settings.GetColorValues();
+        if (ApplyDarkState(colors.ThemeVariant == PlatformThemeVariant.Dark))
+            ThemeChanged?.Invoke();
     }
 
     /// <summary>首次切深色前，记录浅色原值（避免硬编码两套表导致漂移）。</summary>
@@ -217,7 +303,13 @@ public sealed class DesktopThemeService
             if (dir is not null)
                 Directory.CreateDirectory(dir);
             var json = JsonSerializer.Serialize(
-                new UiState { Theme = IsDark ? "dark" : "light", ReduceMotion = IsReducedMotion }
+                new UiState
+                {
+                    Theme = IsDark ? "dark" : "light",
+                    ReduceMotion = IsReducedMotion,
+                    ReaderFontSize = ReaderFontSize,
+                    FollowSystem = IsFollowingSystem,
+                }
             );
             File.WriteAllText(StatePath, json);
         }
@@ -232,5 +324,9 @@ public sealed class DesktopThemeService
         public string Theme { get; set; } = "light";
 
         public bool ReduceMotion { get; set; }
+
+        public double ReaderFontSize { get; set; } = DefaultReaderFontSize;
+
+        public bool FollowSystem { get; set; }
     }
 }

@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Desktop.Controls;
 using Desktop.Models;
+using Desktop.Services;
 using Desktop.ViewModels;
 using ReactiveUI.Primitives;
 
@@ -55,6 +56,12 @@ public partial class ConversationView : UserControl
         // 否则 TextBox 会先插入换行、把 KeyDown 标记为已处理。
         AddHandler(KeyDownEvent, InputBox_OnPreviewKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, UserEditBox_OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        // 右键菜单打开前捕获正文选区：菜单一开焦点可能离开文本块，选区会被清空。
+        AddHandler(
+            InputElement.ContextRequestedEvent,
+            OnMessageContextRequested,
+            RoutingStrategies.Tunnel
+        );
         // 光标移动也会改变当前 @ / # token；只监听 TextChanged 会让
         // “先设置文本、后设置 CaretIndex”的路径停在旧建议上。
         InputBox.PropertyChanged += (_, e) =>
@@ -87,7 +94,10 @@ public partial class ConversationView : UserControl
                 return;
             Dispatcher.UIThread.Post(
                 () =>
-                    _ = Desktop.Styles.Motion.PlayPageEnter(this, Desktop.Styles.Motion.PageShift),
+                {
+                    InputBox.Focus();
+                    _ = Desktop.Styles.Motion.PlayPageEnter(this, Desktop.Styles.Motion.PageShift);
+                },
                 DispatcherPriority.Loaded
             );
         };
@@ -217,6 +227,7 @@ public partial class ConversationView : UserControl
 
     private void OnFollowChanged(object? sender, EventArgs e)
     {
+        JumpToLatestButton.IsVisible = !MessageList.IsFollowing;
         if (_syncingWindow)
             return;
         if (!MessageList.IsFollowing)
@@ -250,6 +261,13 @@ public partial class ConversationView : UserControl
     private readonly HashSet<ChatMessage> _subscribedMessages = [];
     private readonly HashSet<ChatMessage> _dirtyRowMessages = [];
     private readonly Dictionary<object, ChatMessage> _collectionOwners = [];
+
+    private readonly List<ConversationRow> _searchHits = [];
+    private int _searchHitIndex = -1;
+    private bool _searchWasFollowing;
+    private DispatcherTimer? _searchDebounce;
+    private string _contextQuoteText = "";
+    private bool _composerExpanded;
 
     /// <summary>已排队但尚未生成行容器的入场行（容器由可见窗口异步创建）。</summary>
     private readonly HashSet<ConversationRow> _pendingRowEnter = [];
@@ -1535,6 +1553,114 @@ public partial class ConversationView : UserControl
         }
     }
 
+    // ── 消息右键菜单：与 hover 动作条共用同一套入口 ─────────────────────
+
+    private void OnMessageContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        _contextQuoteText = e.Source switch
+        {
+            SelectableTextBlock text => text.SelectedText,
+            Visual visual => visual.FindAncestorOfType<SelectableTextBlock>()?.SelectedText ?? "",
+            _ => "",
+        };
+    }
+
+    private void MessageContextCopy_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: ConversationRow row })
+            _ = MessageCopy.CopyAsync(TopLevel.GetTopLevel(this), MessageCopy.Build(row));
+    }
+
+    private void MessageContextQuote_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: ConversationRow row } && Vm is { } vm)
+        {
+            var text = string.IsNullOrWhiteSpace(_contextQuoteText)
+                ? MessageCopy.BuildMessageOrSteps(row)
+                : _contextQuoteText;
+            vm.InsertQuote(text);
+            _contextQuoteText = "";
+            InputBox.Focus();
+        }
+    }
+
+    private void MessageContextEdit_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (
+            sender is MenuItem { DataContext: ConversationRow { Message: var message } }
+            && Vm is { } vm
+        )
+            BeginUserEdit(vm, message);
+    }
+
+    private void MessageContextRetry_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (
+            sender is MenuItem { DataContext: ConversationRow { Message: var message } }
+            && Vm is { } vm
+        )
+        {
+            MessageList.ResetFollow();
+            _editWasFollowing = false;
+            _ = RetryMessageAsync(vm, message);
+        }
+    }
+
+    private bool TryHandleMessageShortcut(KeyEventArgs e, ConversationViewModel vm)
+    {
+        var command = e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (command && shift && e.Key == Key.C)
+        {
+            if (e.Source is TextBox || e.Source is SelectableTextBlock { SelectedText.Length: > 0 })
+                return false;
+            if (LastRow(IsAssistantTurnRow) is { } row)
+            {
+                _ = MessageCopy.CopyAsync(TopLevel.GetTopLevel(this), MessageCopy.Build(row));
+                return true;
+            }
+            return false;
+        }
+
+        if (command && !shift && e.Key == Key.R)
+        {
+            if (LastRow(IsAssistantTurnRow) is { Message: var message })
+            {
+                MessageList.ResetFollow();
+                _editWasFollowing = false;
+                _ = RetryMessageAsync(vm, message);
+                return true;
+            }
+            return false;
+        }
+
+        if (!command && !shift && e.Key == Key.F2 && e.Source is not TextBox)
+        {
+            if (LastRow(row => row.Kind == ConversationRowKind.User) is { Message: var message })
+            {
+                BeginUserEdit(vm, message);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private ConversationRow? LastRow(Func<ConversationRow, bool> predicate)
+    {
+        for (var i = _rows.Count - 1; i >= 0; i--)
+        {
+            if (predicate(_rows[i]))
+                return _rows[i];
+        }
+        return null;
+    }
+
+    private static bool IsAssistantTurnRow(ConversationRow row) =>
+        row.Message.Sender == MessageSender.Agent
+        && row.Kind is ConversationRowKind.Content or ConversationRowKind.Actions;
+
     private void UserEditBox_OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Source is not TextBox { Name: "UserEditBox" } box || Vm is not { } vm)
@@ -1543,28 +1669,13 @@ public partial class ConversationView : UserControl
             return;
 
         // 中文输入法组合中（拼音未上屏）Enter 属于候选词确认，不能当成发送。
-        if (
-            box.GetVisualDescendants()
-                .OfType<TextPresenter>()
-                .Any(p => !string.IsNullOrEmpty(p.PreeditText))
-        )
+        if (ImeGuard.IsComposing(box))
             return;
-
-        // Ctrl+C（无选区）等同 Esc：取消这次行内编辑；有选区保留原生复制。
-        if (
-            e.Key == Key.C
-            && e.KeyModifiers == KeyModifiers.Control
-            && string.IsNullOrEmpty(box.SelectedText)
-        )
-        {
-            vm.CancelUserEdit(message);
-            e.Handled = true;
-            return;
-        }
 
         if (e.Key == Key.Escape)
         {
             vm.CancelUserEdit(message);
+            InputBox.Focus();
             e.Handled = true;
             return;
         }
@@ -1590,6 +1701,7 @@ public partial class ConversationView : UserControl
             if (_editWasFollowing)
                 MessageList.ResetFollow();
             _editWasFollowing = false;
+            InputBox.Focus();
         }
         e.Handled = true;
     }
@@ -1620,6 +1732,10 @@ public partial class ConversationView : UserControl
         catch (Exception ex)
         {
             vm.AddSystemNotice($"编辑发送失败：{ex.Message}");
+        }
+        finally
+        {
+            InputBox.Focus();
         }
     }
 
@@ -1881,20 +1997,6 @@ public partial class ConversationView : UserControl
         if (HasInputPreedit())
             return;
 
-        // Ctrl+C（无选区）与 Esc 同优先级：清空草稿 → 停止；
-        // 有选区时保留 TextBox 的原生复制。
-        if (
-            e.Key == Key.C
-            && e.KeyModifiers == KeyModifiers.Control
-            && InputBox.IsFocused
-            && string.IsNullOrEmpty(InputBox.SelectedText)
-        )
-        {
-            if (vm.HandleEscape())
-                e.Handled = true;
-            return;
-        }
-
         // 弹窗导航必须在 TextBox 自己的 KeyDown 之前消费；否则多行输入会把
         // Up/Down 当成光标移动，弹窗永远收不到。
         if (TryHandlePopupKey(vm, e))
@@ -2018,36 +2120,218 @@ public partial class ConversationView : UserControl
         if (e.Handled || Vm is not { } vm || HasInputPreedit())
             return;
 
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
         {
-            if (vm.HandleEscape())
-                e.Handled = true;
+            ToggleSearch();
+            e.Handled = true;
             return;
         }
 
-        // Ctrl+C 与 Esc 同一优先级；文本控件/已有选区保留原生复制。
-        if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control)
+        if (TryHandleMessageShortcut(e, vm))
         {
-            if (e.Source is TextBox)
-                return;
-            if (
-                e.Source is SelectableTextBlock selectable
-                && !string.IsNullOrEmpty(selectable.SelectedText)
-            )
-                return;
-            if (vm.HandleEscape())
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Escape)
+            return;
+
+        // 查找优先：Esc 先关查找条，再走“清空输入 → 停止”。
+        if (SearchBar.IsVisible)
+        {
+            CloseSearch();
+            e.Handled = true;
+            return;
+        }
+
+        if (vm.HandleEscape())
+            e.Handled = true;
+    }
+
+    // ── 会话内查找（Ctrl+F）────────────────────────────────────────────
+
+    private void ToggleSearch()
+    {
+        if (SearchBar.IsVisible)
+        {
+            CloseSearch();
+            return;
+        }
+
+        _searchWasFollowing = MessageList.IsFollowing;
+        SearchBar.IsVisible = true;
+        SearchBox.Text = "";
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+        RunSearch();
+    }
+
+    private void CloseSearch()
+    {
+        if (!SearchBar.IsVisible)
+            return;
+
+        _searchDebounce?.Stop();
+        SearchBar.IsVisible = false;
+        _searchHits.Clear();
+        _searchHitIndex = -1;
+        SearchCountText.Text = "";
+        SearchPrevButton.IsEnabled = false;
+        SearchNextButton.IsEnabled = false;
+
+        if (_searchWasFollowing)
+            MessageList.ResumeFollowing();
+        _searchWasFollowing = false;
+        InputBox.Focus();
+    }
+
+    private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        _searchDebounce ??= new DispatcherTimer(
+            TimeSpan.FromMilliseconds(120),
+            DispatcherPriority.Normal,
+            (_, _) =>
+            {
+                _searchDebounce!.Stop();
+                RunSearch();
+            }
+        );
+        _searchDebounce.Stop();
+        _searchDebounce.Start();
+    }
+
+    private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        // 输入法组合中 Enter/Esc 属于候选词操作。
+        if (ImeGuard.IsComposing(SearchBox))
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Escape:
+                CloseSearch();
                 e.Handled = true;
+                break;
+            case Key.Enter when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                MoveSearchHit(-1);
+                e.Handled = true;
+                break;
+            case Key.Enter:
+            case Key.Down:
+                MoveSearchHit(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSearchHit(-1);
+                e.Handled = true;
+                break;
         }
     }
 
+    private void SearchPrev_OnClick(object? sender, RoutedEventArgs e) => MoveSearchHit(-1);
+
+    private void SearchNext_OnClick(object? sender, RoutedEventArgs e) => MoveSearchHit(1);
+
+    private void SearchClose_OnClick(object? sender, RoutedEventArgs e) => CloseSearch();
+
+    private void RunSearch()
+    {
+        var query = SearchBox.Text?.Trim() ?? "";
+        _searchHits.Clear();
+        _searchHitIndex = -1;
+
+        if (query.Length > 0)
+        {
+            foreach (var row in _rows)
+            {
+                if (
+                    SearchTextFor(row) is { Length: > 0 } text
+                    && text.Contains(query, StringComparison.OrdinalIgnoreCase)
+                )
+                    _searchHits.Add(row);
+            }
+        }
+
+        if (_searchHits.Count > 0)
+        {
+            _searchHitIndex = 0;
+            RevealSearchHit();
+        }
+        else
+        {
+            UpdateSearchStatus();
+        }
+    }
+
+    private static string? SearchTextFor(ConversationRow row) =>
+        row.Message is { } message ? message.Content.ToString()
+        : row.Step is { } step
+            ? string.Join(
+                '\n',
+                step.Title,
+                step.ContentText,
+                step.ArgumentsSummary ?? "",
+                step.ResultSummary ?? ""
+            )
+        : null;
+
+    private void MoveSearchHit(int delta)
+    {
+        if (_searchHits.Count == 0)
+            return;
+        _searchHitIndex = (_searchHitIndex + delta + _searchHits.Count) % _searchHits.Count;
+        RevealSearchHit();
+    }
+
+    private void RevealSearchHit()
+    {
+        if ((uint)_searchHitIndex >= (uint)_searchHits.Count)
+            return;
+
+        var row = _searchHits[_searchHitIndex];
+        var index = _rows.IndexOf(row);
+        if (index < 0)
+            return;
+
+        // 查找结果必须能压住流式跟随，否则视口会被新 token 拉走。
+        MessageList.PauseFollow();
+        var start = Math.Max(0, index - 2);
+        var end = Math.Min(_rows.Count, start + GetMaxLiveRows());
+        SetWindow(start, end);
+
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (
+                    this.GetVisualDescendants()
+                        .OfType<ContentPresenter>()
+                        .FirstOrDefault(p => ReferenceEquals(p.DataContext, row)) is
+                    { } presenter
+                )
+                    presenter.BringIntoView();
+            },
+            DispatcherPriority.Loaded
+        );
+
+        UpdateSearchStatus();
+    }
+
+    private void UpdateSearchStatus()
+    {
+        var count = _searchHits.Count;
+        SearchCountText.Text =
+            count == 0
+                ? (SearchBox.Text?.Length > 0 ? "0/0" : "")
+                : $"{_searchHitIndex + 1}/{count}";
+        SearchPrevButton.IsEnabled = count > 1;
+        SearchNextButton.IsEnabled = count > 1;
+    }
+
     /// <summary>
-    /// 输入法组合中（拼音未上屏）：Esc 属于取消组合，不能当成清空/中断。
-    /// 扫描整个视图而不只是主输入框——用户消息的行内编辑器也可能正在组合。
+    /// 输入法组合中（拼音未上屏）：Esc/Enter 属于候选词操作，不能当成清空/发送/中断。
+    /// 只看当前焦点控件，避免每次按键遍历整棵视觉树。
     /// </summary>
-    private bool HasInputPreedit() =>
-        this.GetVisualDescendants()
-            .OfType<TextPresenter>()
-            .Any(p => !string.IsNullOrEmpty(p.PreeditText));
+    private bool HasInputPreedit() => ImeGuard.IsComposing(TopLevel.GetTopLevel(this));
 
     private void InputBox_OnKeyDown(object? sender, KeyEventArgs e)
     {
@@ -2211,10 +2495,38 @@ public partial class ConversationView : UserControl
 
     // ── 拖放：把文件/目录路径插入输入框（@ 路径语义，与补全插入格式一致） ──
 
-    /// <summary>点击发送按钮不经过 Enter 路径，这里补一次跟随重置（命令执行后由 Loaded 追底）。</summary>
+    /// <summary>点击发送按钮不经过 Enter 路径，这里补一次跟随重置并回焦输入框。</summary>
     private void SendButton_OnClick(object? sender, RoutedEventArgs e)
     {
         MessageList.ResetFollow();
+        InputBox.Focus();
+    }
+
+    /// <summary>点击停止后回焦输入框（停止按钮可能随后隐藏，焦点不能留在它上面）。</summary>
+    private void StopButton_OnClick(object? sender, RoutedEventArgs e) => InputBox.Focus();
+
+    /// <summary>展开/收起输入区：长 prompt 用 420px 编辑区，普通模式回到 150px。</summary>
+    private void ExpandComposer_OnClick(object? sender, RoutedEventArgs e)
+    {
+        _composerExpanded = !_composerExpanded;
+        InputBox.MinHeight = _composerExpanded ? 240 : 44;
+        InputBox.MaxHeight = _composerExpanded ? 420 : 150;
+        ExpandComposerLabel.Text = _composerExpanded ? "收起" : "展开";
+        ExpandComposerIcon.Kind = _composerExpanded
+            ? Lucide.Avalonia.LucideIconKind.Minimize2
+            : Lucide.Avalonia.LucideIconKind.Maximize2;
+        ToolTip.SetTip(
+            ExpandComposerButton,
+            _composerExpanded ? "收起输入区" : "展开输入区，长 prompt 更好写"
+        );
+        InputBox.Focus();
+    }
+
+    /// <summary>阅读历史后一键恢复跟随，并回焦输入框。</summary>
+    private void JumpToLatest_OnClick(object? sender, RoutedEventArgs e)
+    {
+        MessageList.ResetFollow();
+        InputBox.Focus();
     }
 
     private void InputBox_OnDragOver(object? sender, DragEventArgs e)

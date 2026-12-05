@@ -220,9 +220,9 @@ public sealed class ComposerBusyStateUiTests : IDisposable
         });
     }
 
-    /// <summary>Ctrl+C 与 Esc 同优先级：有草稿先清空，不中断。</summary>
+    /// <summary>Ctrl+C 只复制：无选区时不得清空草稿或中断。</summary>
     [Fact]
-    public void CtrlC_WithDraft_ClearsInputWithoutStopping()
+    public void CtrlC_WithDraft_KeepsInputAndDoesNotStop()
     {
         Ui.Run(() =>
         {
@@ -252,8 +252,8 @@ public sealed class ComposerBusyStateUiTests : IDisposable
                 );
                 Dispatcher.UIThread.RunJobs();
 
-                Assert.Equal("", _vm.InputText);
-                Assert.Equal("", input.Text);
+                Assert.Equal("草稿", _vm.InputText);
+                Assert.Equal("草稿", input.Text);
                 Assert.True(_vm.IsProcessing);
             }
             finally
@@ -308,9 +308,9 @@ public sealed class ComposerBusyStateUiTests : IDisposable
         });
     }
 
-    /// <summary>输入框失焦时 Ctrl+C 也走 Esc 优先级（视图级兜底）。</summary>
+    /// <summary>输入框失焦时 Ctrl+C 也不得走 Esc 优先级清空/中断。</summary>
     [Fact]
-    public void CtrlC_OnView_FallsBackToPriority()
+    public void CtrlC_OnView_DoesNotClearOrStop()
     {
         Ui.Run(() =>
         {
@@ -337,7 +337,7 @@ public sealed class ComposerBusyStateUiTests : IDisposable
                     }
                 );
 
-                Assert.Equal("", _vm.InputText);
+                Assert.Equal("草稿", _vm.InputText);
                 Assert.True(_vm.IsProcessing);
             }
             finally

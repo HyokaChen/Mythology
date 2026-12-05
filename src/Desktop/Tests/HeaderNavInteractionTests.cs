@@ -126,7 +126,7 @@ public sealed class HeaderNavInteractionTests
         Assert.Contains("{Binding NovelPillTip}", xaml, StringComparison.Ordinal);
         Assert.Contains("{Binding SessionPillTip}", xaml, StringComparison.Ordinal);
         Assert.Equal(2, xaml.Split("Kind=\"ChevronDown\"").Length - 1);
-        Assert.Contains("设置（Ctrl+P）", xaml, StringComparison.Ordinal);
+        Assert.Contains("设置（Ctrl/⌘P）", xaml, StringComparison.Ordinal);
         Assert.Contains("Padding=\"18,9,14,9\"", xaml, StringComparison.Ordinal);
     }
 
@@ -138,8 +138,8 @@ public sealed class HeaderNavInteractionTests
         Assert.Contains("nameof(SessionPillTip)", vm, StringComparison.Ordinal);
         Assert.Contains("当前小说：", vm, StringComparison.Ordinal);
         Assert.Contains("当前会话：", vm, StringComparison.Ordinal);
-        Assert.Contains("（Ctrl+O）", vm, StringComparison.Ordinal);
-        Assert.Contains("（Ctrl+E）", vm, StringComparison.Ordinal);
+        Assert.Contains("（Ctrl/⌘O）", vm, StringComparison.Ordinal);
+        Assert.Contains("（Ctrl/⌘E）", vm, StringComparison.Ordinal);
     }
 
     [Fact]

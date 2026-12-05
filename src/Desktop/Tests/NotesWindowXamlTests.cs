@@ -39,6 +39,7 @@ public sealed class NotesWindowXamlTests
         Assert.Contains("CountNote", names);
         Assert.Contains("EmptyNote", names);
         Assert.Contains("NoteList", names);
+        Assert.Contains("SearchBox", names);
 
         var cardBorders = root.Descendants()
             .Count(e => e.Name.LocalName == "Border" && e.Attribute("Classes")?.Value == "Card");

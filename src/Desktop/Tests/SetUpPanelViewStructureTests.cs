@@ -111,6 +111,29 @@ public sealed class SetUpPanelViewStructureTests
     }
 
     [Fact]
+    public void EntityCard_IsTabReachable_AndKeyboardActivatable()
+    {
+        var root = LoadSetUpPanelView();
+        var card = Descendants(root, "Border")
+            .Single(e => Attr(e, "Classes").Contains("OutlineRow", StringComparison.Ordinal));
+
+        Assert.Equal("True", Attr(card, "Focusable"));
+        Assert.Equal("True", Attr(card, "IsTabStop"));
+        Assert.Equal("EntityItem_OnKeyDown", Attr(card, "KeyDown"));
+        Assert.Contains("Name", Attr(card, "AutomationProperties.Name"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OutlineTree_EnterOpensSelectedChapter()
+    {
+        var root = LoadSetUpPanelView();
+        var tree = Descendants(root, "TreeView")
+            .Single(e => Attr(e, "ItemsSource").Contains("OutlineNodes", StringComparison.Ordinal));
+
+        Assert.Equal("OutlineTree_OnKeyDown", Attr(tree, "KeyDown"));
+    }
+
+    [Fact]
     public void EntityList_HasNoStackPanelBetweenScrollViewerAndItemsControl()
     {
         var root = LoadSetUpPanelView();
@@ -322,8 +345,8 @@ public sealed class SetUpPanelViewStructureTests
     }
 
     /// <summary>
-    /// 分区顺序（对齐 TUI SetUpPanel）：大纲在首位——VM 的 SectionTypes / Tabs 与视图默认
-    /// SelectedIndex=0 三处必须一致（顺序靠约定，翻车无编译期报错）。
+    /// 分区顺序（对齐 TUI SetUpPanel）：大纲在首位——VM 的 SectionTypes / Tabs 与视图
+    /// SelectedIndex 绑定到 ActiveSection，三处必须一致（顺序靠约定，翻车无编译期报错）。
     /// </summary>
     [Fact]
     public void SectionOrder_OutlineFirst_MatchesVmAndView()
@@ -341,7 +364,8 @@ public sealed class SetUpPanelViewStructureTests
 
         var root = LoadSetUpPanelView();
         var tab = Descendants(root, "TabControl").Single();
-        Assert.Equal("0", Attr(tab, "SelectedIndex"));
+        Assert.Contains("ActiveSection", Attr(tab, "SelectedIndex"), StringComparison.Ordinal);
+        Assert.Equal(0, vm.ActiveSection); // 默认仍是首 tab（大纲）
     }
 
     [Fact]

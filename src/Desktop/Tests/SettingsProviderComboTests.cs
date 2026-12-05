@@ -60,6 +60,7 @@ public sealed class SettingsProviderComboTests
             var selected = top.SelectedItem as ProviderOption;
             Assert.Equal("自定义: krb", selected?.Display ?? "<null>");
             Assert.Equal("自定义: krb", top.SelectedValue as string);
+            ((SettingsView)window.Content!).ClearDirty();
             window.Close();
         });
 
@@ -114,6 +115,7 @@ public sealed class SettingsProviderComboTests
                 "自定义: B",
                 top.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray()
             );
+            ((SettingsView)window.Content!).ClearDirty();
             window.Close();
         });
     }

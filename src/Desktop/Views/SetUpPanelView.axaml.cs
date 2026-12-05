@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Core.Data;
 using Core.Evolution;
@@ -17,20 +20,94 @@ public partial class SetUpPanelView : UserControl
     /// <summary>分区序号 → 实体类型（唯一真源 = VM.SectionTypes；Chapter = 大纲分区，卷/章在大纲内编辑）。</summary>
     private static EntityType[] SectionTypes => ViewModels.SetUpPanelViewModel.SectionTypes;
 
+    /// <summary>「新建行定位」已排队，合并连续 CollectionChanged。</summary>
+    private bool _scrollToNewlyCreatedScheduled;
+
+    private readonly Dictionary<int, double> _sectionScrollOffsets = [];
+    private readonly HashSet<int> _sectionSearchFocus = [];
+    private int _activeTabIndex;
+
     private EntityType CurrentTabType =>
         SectionTypes[Math.Clamp(MainTabControl.SelectedIndex, 0, SectionTypes.Length - 1)];
 
     public SetUpPanelView()
     {
         InitializeComponent();
-        // 分区切换 → 回写 VM（搜索框占位文案按分区切换）
+        // 分区切换 → 回写 VM（搜索框占位文案按分区切换），并恢复该分区上次的滚动位置。
         MainTabControl.SelectionChanged += (_, _) =>
         {
+            var selected = MainTabControl.SelectedIndex;
+            var changed = selected != _activeTabIndex;
+            _activeTabIndex = selected;
             if (DataContext is ViewModels.SetUpPanelViewModel vm)
-                vm.ActiveSection = MainTabControl.SelectedIndex;
+                vm.ActiveSection = selected;
+            if (changed)
+                Dispatcher.UIThread.Post(RestoreSectionView, DispatcherPriority.Loaded);
         };
+        AddHandler(
+            ScrollViewer.ScrollChangedEvent,
+            OnSectionScrollChanged,
+            RoutingStrategies.Bubble
+        );
+        AddHandler(InputElement.GotFocusEvent, OnSectionGotFocus, RoutingStrategies.Bubble);
         // 附加到可视化树即自加载：不依赖外部调用方时序，避免“永久空白”
         Loaded += OnLoaded;
+    }
+
+    /// <summary>滚动事件冒泡到面板：只记当前分区内容区（大纲树 / 实体列表）的偏移。</summary>
+    private void OnSectionScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (e.Source is not ScrollViewer scroller || !IsSectionScroller(scroller))
+            return;
+        _sectionScrollOffsets[_activeTabIndex] = scroller.Offset.Y;
+    }
+
+    /// <summary>搜索框获得焦点 → 记下“回来时把焦点还给搜索框”，而不是让 Tab 头拿走。</summary>
+    private void OnSectionGotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (e.Source is TextBox { Classes: var classes } && classes.Contains("SearchField"))
+            _sectionSearchFocus.Add(_activeTabIndex);
+    }
+
+    private bool IsSectionScroller(ScrollViewer scroller) =>
+        scroller.Name == "EntityScroll"
+        || scroller.FindAncestorOfType<TreeView>()?.Name == "OutlineTree";
+
+    private ScrollViewer? FindSectionScroller()
+    {
+        if (
+            MainTabControl
+                .GetVisualDescendants()
+                .OfType<ScrollViewer>()
+                .FirstOrDefault(s => s.Name == "EntityScroll") is
+            { } entityScroll
+        )
+            return entityScroll;
+        return MainTabControl
+            .GetVisualDescendants()
+            .OfType<TreeView>()
+            .FirstOrDefault(t => t.Name == "OutlineTree")
+            ?.GetVisualDescendants()
+            .OfType<ScrollViewer>()
+            .FirstOrDefault();
+    }
+
+    private void RestoreSectionView()
+    {
+        if (FindSectionScroller() is { } scroller)
+        {
+            if (_sectionScrollOffsets.TryGetValue(_activeTabIndex, out var offset))
+                scroller.Offset = new Vector(scroller.Offset.X, offset);
+        }
+
+        if (_sectionSearchFocus.Contains(_activeTabIndex))
+        {
+            MainTabControl
+                .GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(t => t.Classes.Contains("SearchField"))
+                ?.Focus();
+        }
     }
 
     /// <summary>附加后刷新面板（幂等：无当前小说时清空并返回）。</summary>
@@ -54,70 +131,52 @@ public partial class SetUpPanelView : UserControl
     ) => ScrollToNewlyCreatedRow();
 
     /// <summary>
-    /// 尽力滚动到刚创建的行（虚拟化容器可能未实现 → 静默跳过；
-    /// 保底 = 已展开所在分组 + Amber 包边高亮，新行至少在其结构位置可见）。
+    /// 尽力滚动到刚创建的行：TreeView 只实例化已展开的可见容器，
+    /// 因此先按 id 找到节点，再在已实现容器里按 DataContext 精确定位。
+    /// 多次 CollectionChanged 合并成一个 Loaded 任务。
     /// </summary>
     private void ScrollToNewlyCreatedRow()
     {
-        if (DataContext is not ViewModels.SetUpPanelViewModel { OutlineRows: { } rows })
+        if (_scrollToNewlyCreatedScheduled || DataContext is not ViewModels.SetUpPanelViewModel vm)
             return;
 
-        var index = -1;
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (!rows[i].IsNewlyCreated)
-                continue;
-            index = i;
-            break;
-        }
-        if (index < 0)
+        var row = vm.OutlineRows.FirstOrDefault(r =>
+            r.IsNewlyCreated && r.Kind == OutlineRowKind.Chapter
+        ) ?? vm.OutlineRows.FirstOrDefault(r => r.IsNewlyCreated);
+        if (row is null)
+            return;
+        var node = FindOutlineNode(vm.OutlineNodes, row.Id);
+        if (node is null)
             return;
 
+        _scrollToNewlyCreatedScheduled = true;
         Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => ScrollToRow(index),
-            Avalonia.Threading.DispatcherPriority.Background
+            () =>
+            {
+                _scrollToNewlyCreatedScheduled = false;
+                if (
+                    this.GetVisualDescendants()
+                        .OfType<TreeViewItem>()
+                        .FirstOrDefault(item => ReferenceEquals(item.DataContext, node)) is
+                    { } container
+                )
+                    container.BringIntoView();
+            },
+            Avalonia.Threading.DispatcherPriority.Loaded
         );
     }
 
-    /// <summary>
-    /// 定位到指定行（虚拟化下 <c>ContainerFromIndex</c> 对未实现行返回 null）：
-    /// 已实现 → 直接 <c>BringIntoView</c>；未实现 → 先按「已实现行高均值」粗估偏移滚到附近，
-    /// 下一帧该行被实现后再精确定位。两步都失败则静默放弃（保底仍有展开 + Amber 高亮）。
-    /// </summary>
-    private void ScrollToRow(int index)
+    /// <summary>在树节点（含子级）中按行 id 查找刚创建的节点。</summary>
+    private static OutlineNodeVm? FindOutlineNode(IEnumerable<OutlineNodeVm> nodes, string id)
     {
-        if (
-            this.GetVisualDescendants()
-                .OfType<ItemsControl>()
-                .FirstOrDefault(c => c.Name == "OutlineItems")
-            is not { } items
-        )
-            return;
-        if (items.ContainerFromIndex(index) is { } realized)
+        foreach (var node in nodes)
         {
-            realized.BringIntoView();
-            return;
+            if (string.Equals(node.Row.Id, id, StringComparison.Ordinal))
+                return node;
+            if (FindOutlineNode(node.Children, id) is { } found)
+                return found;
         }
-
-        var realizedHeight = 0.0;
-        var realizedCount = 0;
-        for (var i = 0; i < items.ItemCount; i++)
-        {
-            if (items.ContainerFromIndex(i) is not { } container)
-                break;
-            realizedHeight += container.Bounds.Height;
-            realizedCount++;
-        }
-        if (realizedCount == 0 || items.FindAncestorOfType<ScrollViewer>() is not { } viewer)
-            return;
-
-        var estimated = index * (realizedHeight / realizedCount);
-        viewer.Offset = new Avalonia.Vector(viewer.Offset.X, Math.Max(0, estimated));
-
-        Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => items.ContainerFromIndex(index)?.BringIntoView(),
-            Avalonia.Threading.DispatcherPriority.Background
-        );
+        return null;
     }
 
     private string? CurrentNovelId => (DataContext as ViewModels.SetUpPanelViewModel)?.NovelId;
@@ -145,6 +204,19 @@ public partial class SetUpPanelView : UserControl
         {
             OpenEditor(item.Id);
         }
+    }
+
+    /// <summary>键盘焦点落在实体卡时，Enter / Space 与鼠标点击同义：打开编辑窗口。</summary>
+    private void EntityItem_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Source is Button)
+            return;
+        if (e.Key is not (Key.Enter or Key.Space))
+            return;
+        if (sender is not Border { DataContext: EntityItem item })
+            return;
+        e.Handled = true;
+        OpenEditor(item.Id);
     }
 
     /// <summary>⋯ 按钮 → 打开上下文菜单（SukiUI 容器）。</summary>
@@ -411,32 +483,47 @@ public partial class SetUpPanelView : UserControl
         );
     }
 
-    /// <summary>行首折叠箭头 → 展开 / 折叠该行（卷/未分卷组/前言块）。</summary>
-    private void OutlineRowToggle_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    /// <summary>
+    /// 大纲键盘激活：章行没有子节点，TreeViewItem 不消费 Enter；这里补上
+    /// 与鼠标左键点击同义的开正文。卷/书行有子节点，Enter 已由 TreeViewItem
+    /// 展开/收起，事件被标记 Handled，不会走到这里。
+    /// </summary>
+    private void OutlineTree_OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Handled || e.Key != Key.Enter)
+            return;
+        if (sender is not TreeView { SelectedItem: OutlineNodeVm { IsChapter: true } node })
+            return;
         e.Handled = true;
-        if (
-            sender is Button { DataContext: OutlineRow row }
-            && DataContext is ViewModels.SetUpPanelViewModel vm
-        )
-            vm.ToggleOutlineRow(row);
+        OpenChapterReader(node.Row.Id);
     }
 
     /// <summary>
-    /// 行首（标题/卡片）点击：章行 → 打开只读正文（最高频行为）；卷 / 组头 / 前言块 → 切换展开。
-    /// 展开 / 折叠始终另有独立 caret 命中区，避免单击语义过载。
+    /// 大纲行标题点击：章行打开正文（最高频行为）；小说/卷/未分卷组切换展开。
+    /// 行内 ＋/⋯ 按钮不触发；只认左键。TreeView 的焦点/选中仍由控件自己处理。
     /// </summary>
-    private void OutlineRow_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    private void OutlineNode_OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (e.Source is Button)
+        if (e.InitialPressMouseButton != MouseButton.Left)
             return;
-        if (sender is not Border { DataContext: OutlineRow row })
+        if (e.Source is Avalonia.Visual source && source.FindAncestorOfType<Button>() is not null)
+            return;
+        if (sender is not Control { DataContext: OutlineNodeVm node })
             return;
 
-        if (row.Kind == OutlineRowKind.Chapter)
-            OpenChapterReader(row.Id);
-        else if (DataContext is ViewModels.SetUpPanelViewModel vm)
-            vm.ToggleOutlineRow(row);
+        if (node.IsChapter)
+        {
+            OpenChapterReader(node.Row.Id);
+            return;
+        }
+
+        if (
+            node.Kind
+            is OutlineRowKind.Novel
+                or OutlineRowKind.VolumeHeader
+                or OutlineRowKind.UnassignedHeader
+        )
+            node.IsExpanded = !node.IsExpanded;
     }
 
     /// <summary>打开章节内容窗（默认可编辑；列表永不渲染正文）。</summary>
@@ -736,7 +823,7 @@ public partial class SetUpPanelView : UserControl
 
     /// <summary>
     /// 行内输入条实例：模板内容里的 <c>x:Name</c> 不生成字段，
-    /// 按本文件既有约定从可视树按 Name 查找（同 <c>OutlineItems</c>）。
+    /// 按本文件既有约定从可视树按 Name 查找。
     /// </summary>
     private TextBox? FindInlineCreateBox() =>
         this.GetVisualDescendants()
@@ -964,6 +1051,15 @@ public partial class SetUpPanelView : UserControl
     /// </summary>
     private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (
+            e.Key == Key.Escape
+            && DataContext is ViewModels.SetUpPanelViewModel { HasSearchText: true } searchVm
+        )
+        {
+            searchVm.SearchText = "";
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Enter)
             return;
         if (sender is not Control { DataContext: ViewModels.EntityTab tab })

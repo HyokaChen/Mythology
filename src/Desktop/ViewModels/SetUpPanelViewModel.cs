@@ -40,6 +40,9 @@ public sealed class SetUpPanelViewModel : ViewModelBase
     /// <summary>UI 线程投递（默认 <c>Dispatcher.UIThread.Post</c>；单测可传同步执行）。</summary>
     private readonly Action<Action> _post;
 
+    /// <summary>Agent 连续工具事件合并成一次刷新，避免每个工具都 Clear/重建侧栏。</summary>
+    private Avalonia.Threading.DispatcherTimer? _refreshDebounce;
+
     /// <summary>默认 UI 投递实现（具名方法：避免批量文本替换把默认实现改写成自递归）。</summary>
     private static void PostToUi(Action action) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(action);
@@ -384,16 +387,58 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         _post(() => FillCollection(type, all));
     }
 
-    /// <summary>把（搜索 + 筛选后的）项填入集合，并记录命中数（占位文案「筛选中 N/M」）；须在 UI 线程调用。</summary>
+    /// <summary>
+    /// 把（搜索 + 筛选后的）项填入集合。Id/顺序不变时原位替换变化项，
+    /// 避免每次 Agent 工具刷新都 Clear/Add 把侧栏滚动位置打回顶部。
+    /// </summary>
     private void FillCollection(EntityType type, List<EntityItem> all)
     {
         var target = CollectionFor(type);
-        target.Clear();
         var filtered = FilterEntityItems(type, all);
+        _entityFilteredCounts[type] = filtered.Count;
+
+        if (SameIds(target, filtered))
+        {
+            for (var i = 0; i < filtered.Count; i++)
+            {
+                if (!SameItem(target[i], filtered[i]))
+                    target[i] = filtered[i];
+            }
+            return;
+        }
+
+        target.Clear();
         foreach (var item in filtered)
             target.Add(item);
-        _entityFilteredCounts[type] = filtered.Count;
     }
+
+    private static bool SameIds(IReadOnlyList<EntityItem> current, List<EntityItem> next)
+    {
+        if (current.Count != next.Count)
+            return false;
+        for (var i = 0; i < current.Count; i++)
+        {
+            if (!string.Equals(current[i].Id, next[i].Id, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>行展示字段是否一致；不一致才替换，减少容器重建。</summary>
+    private static bool SameItem(EntityItem current, EntityItem next) =>
+        current.Name == next.Name
+        && current.Summary == next.Summary
+        && current.IconKind == next.IconKind
+        && current.Marker == next.Marker
+        && current.MarkerIcon == next.MarkerIcon
+        && current.ReviewMarker == next.ReviewMarker
+        && current.ReferenceKind == next.ReferenceKind
+        && current.MetaLine == next.MetaLine
+        && current.FilterPrimary == next.FilterPrimary
+        && current.FilterSecondary == next.FilterSecondary
+        && current.Progress == next.Progress
+        && current.Chips.SequenceEqual(next.Chips)
+        && current.Details.SequenceEqual(next.Details);
 
     /// <summary>
     /// 实体过滤：筛选条件先于搜索应用（两者都在展示重建之前——被筛掉的条目不占位，
@@ -523,9 +568,25 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         {
             if (evt is Core.Agent.ToolExecutionEnd { IsError: false })
             {
-                _post(async () => await RefreshAsync());
+                _post(ScheduleRefresh);
             }
         };
+    }
+
+    /// <summary>250ms 合并连续工具事件；后台优先级让刷新让位给流式渲染。</summary>
+    private void ScheduleRefresh()
+    {
+        _refreshDebounce ??= new Avalonia.Threading.DispatcherTimer(
+            TimeSpan.FromMilliseconds(250),
+            Avalonia.Threading.DispatcherPriority.Background,
+            (_, _) =>
+            {
+                _refreshDebounce!.Stop();
+                _ = RefreshAsync();
+            }
+        );
+        _refreshDebounce.Stop();
+        _refreshDebounce.Start();
     }
 
     /// <summary>刷新全部 Tab（导航/实体变更时调用）。</summary>
@@ -2057,6 +2118,9 @@ public sealed class OutlineNodeVm(
 
     /// <summary>摘要行（卷纲 / 细纲首行）。</summary>
     public string Summary => Row.SummaryLine;
+
+    /// <summary>刚创建的一次性标记（视图据此高亮并按行定位）。</summary>
+    public bool IsNewlyCreated => Row.IsNewlyCreated;
 
     /// <summary>
     /// 是否渲染摘要行：小说节点的走向与上方书级摘要条重复（同一句话在 30% 宽的面板里出现两次），

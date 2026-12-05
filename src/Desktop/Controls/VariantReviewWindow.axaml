@@ -77,7 +77,7 @@
       Margin="0,14,0,0"
     >
       <TextBlock
-        Text="← → 切换变体 · Esc 稍后决定"
+        Text="← → 切换变体 · Ctrl/⌘Enter 采用 · Ctrl/⌘R 修改 · Esc 稍后决定"
         Classes="Tag"
         VerticalAlignment="Center"
         Foreground="{DynamicResource BrushSageMist}"

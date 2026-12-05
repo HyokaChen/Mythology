@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Core.Data;
 using Desktop.Controls;
+using Desktop.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Desktop.Controls;
@@ -19,6 +20,7 @@ public partial class SessionManagerWindow : Window
     private readonly Action? _onNewSession;
     private readonly string? _currentSessionId;
     private List<AgentSession> _items = [];
+    private List<SessionRow> _rows = [];
 
     /// <summary>
     /// 创建会话管理器。
@@ -43,19 +45,136 @@ public partial class SessionManagerWindow : Window
 
         SessionList.SelectionChanged += (_, _) => UpdateButtons();
         SessionList.DoubleTapped += (_, _) => OpenSelected();
+        SessionList.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Delete)
+            {
+                e.Handled = true;
+                _ = DeleteSelectedAsync();
+            }
+        };
         OpenButton.Click += (_, _) => OpenSelected();
         DeleteButton.Click += async (_, _) => await DeleteSelectedAsync();
         NewSessionButton.Click += (_, _) => StartNewSession();
 
         KeyDown += (_, e) =>
         {
+            if (ImeGuard.IsComposing(this))
+                return;
+            if (e.Key == Key.F && e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape)
-                Close();
+            {
+                if (!string.IsNullOrEmpty(SearchBox.Text))
+                {
+                    SearchBox.Text = "";
+                    SearchBox.Focus();
+                }
+                else
+                    Close();
+                e.Handled = true;
+            }
             else if (e.Key == Key.Enter)
+            {
                 OpenSelected();
+                e.Handled = true;
+            }
         };
+        Opened += (_, _) => SearchBox.Focus();
 
         _ = LoadAsync();
+    }
+
+    private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e) =>
+        ApplyFilter(SearchBox.Text ?? "");
+
+    private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(SearchBox))
+            return;
+        switch (e.Key)
+        {
+            case Key.Enter:
+                OpenSelected();
+                e.Handled = true;
+                break;
+            case Key.Down:
+                MoveSelection(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSelection(-1);
+                e.Handled = true;
+                break;
+            case Key.Escape when !string.IsNullOrEmpty(SearchBox.Text):
+                SearchBox.Text = "";
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MoveSelection(int delta)
+    {
+        if (SessionList.ItemCount == 0)
+            return;
+        var index = Math.Clamp(SessionList.SelectedIndex + delta, 0, SessionList.ItemCount - 1);
+        SessionList.SelectedIndex = index;
+        SessionList.ScrollIntoView(index);
+    }
+
+    /// <summary>标题 / 更新时间过滤；保留当前选中行，空查询回到全部会话。</summary>
+    private void ApplyFilter(string query)
+    {
+        var q = query.Trim();
+        var selectedId = (SessionList.SelectedItem as SessionRow)?.Id;
+        var filtered =
+            q.Length == 0
+                ? _rows
+                : _rows
+                    .Where(row =>
+                        row.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || row.Meta.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    )
+                    .ToList();
+
+        SessionList.ItemsSource = filtered;
+        SessionList.IsVisible = filtered.Count > 0;
+        CountNote.Text =
+            q.Length == 0 ? $"共 {_rows.Count} 条" : $"共 {_rows.Count} 条 · 命中 {filtered.Count}";
+
+        if (_rows.Count == 0)
+        {
+            EmptyNote.IsVisible = true;
+            EmptyTitle.Text = "还没有会话记录";
+            EmptyBody.Text = "点上面的「新建对话」就能开始写；主界面里的对话也会出现在这里。";
+            OpenButton.IsEnabled = false;
+            DeleteButton.IsEnabled = false;
+            return;
+        }
+
+        if (filtered.Count == 0)
+        {
+            EmptyNote.IsVisible = true;
+            EmptyTitle.Text = "没有匹配的会话";
+            EmptyBody.Text = $"没有标题或时间包含「{q}」。清空搜索或换个关键词。";
+            OpenButton.IsEnabled = false;
+            DeleteButton.IsEnabled = false;
+            return;
+        }
+
+        EmptyNote.IsVisible = false;
+        var index = filtered.FindIndex(row => row.Id == selectedId);
+        if (index < 0)
+            index = filtered.FindIndex(row => row.IsCurrent);
+        if (index < 0)
+            index = 0;
+        SessionList.SelectedIndex = index;
+        SessionList.ScrollIntoView(index);
     }
 
     /// <summary>「新建对话」：先关闭本窗，再切到新对话（防模态层叠加，与其他窗口同一时序）。</summary>
@@ -86,37 +205,27 @@ public partial class SessionManagerWindow : Window
         {
             _items = await _loader();
             // 行模板用 SessionRow：标题兜底 + 本地时间（Id 仅作选择映射，不直显）
-            var rows = _items
-                .Select(s => new SessionRow(
+            _rows =
+            [
+                .. _items.Select(s => new SessionRow(
                     s.Id,
                     string.IsNullOrWhiteSpace(s.Title) ? "未命名会话" : s.Title,
                     $"更新 {s.UpdatedAt.ToLocalTime():MM-dd HH:mm}",
                     s.Id == _currentSessionId
-                ))
-                .ToList();
-            SessionList.ItemsSource = rows;
-            CountNote.Text = $"共 {rows.Count} 条";
-            // 列表卡片始终可见：它的第一行是「新建对话」——没有会话时更需要这个入口
-            EmptyNote.IsVisible = rows.Count == 0;
+                )),
+            ];
             ListCard.IsVisible = true;
-            // 预选当前会话：打开按钮即时可用，回车即切回
-            var currentIdx = rows.FindIndex(r => r.IsCurrent);
-            if (currentIdx >= 0)
-            {
-                SessionList.SelectedIndex = currentIdx;
-                SessionList.ScrollIntoView(currentIdx);
-            }
-            UpdateButtons();
+            ApplyFilter(SearchBox.Text ?? "");
         }
         catch (Exception ex)
         {
             var log = (ILogger<SessionManagerWindow>?)
                 Program.Services?.GetService(typeof(ILogger<SessionManagerWindow>));
             log?.LogWarning(ex, "加载会话列表失败");
-            SessionList.ItemsSource = Array.Empty<SessionRow>();
-            CountNote.Text = "共 0 条";
-            EmptyNote.IsVisible = true;
+            _items = [];
+            _rows = [];
             ListCard.IsVisible = true;
+            ApplyFilter(SearchBox.Text ?? "");
         }
     }
 

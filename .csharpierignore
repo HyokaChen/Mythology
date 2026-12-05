@@ -1,0 +1,2 @@
+# 独立 git checkout；根目录的 `csharpier format .` 不应改写子模块。
+XenoAtom.Terminal.UI/

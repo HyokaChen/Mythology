@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Core.Data;
+using Desktop.Services;
 
 namespace Desktop.Controls;
 
@@ -24,6 +25,7 @@ public partial class TreeWindow : Window
 {
     private readonly Action<NavigationResult> _onNavigate;
     private readonly string? _activeLeafId;
+    private List<TreeRow> _allRows = [];
 
     /// <summary>
     /// 树行数据（UI 展示模型：缩进与颜色经计算属性，XAML 直接绑定）。
@@ -79,12 +81,87 @@ public partial class TreeWindow : Window
         DialogTheme.ApplyWindowStyle(this, "对话分支树", 640, 560);
 
         var rows = FlattenTree(tree);
+        _allRows = rows;
         TreeList.ItemsSource = rows;
         if (rows.Count > 0)
             TreeList.SelectedIndex = 0;
 
-        KeyDown += OnKeyDown;
+        AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         TreeList.DoubleTapped += (_, _) => TryNavigate(generateSummary: false);
+        LabelInput.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter)
+                return;
+            LabelConfirm_OnClick(LabelInput, new RoutedEventArgs());
+            e.Handled = true;
+        };
+    }
+
+    private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e) =>
+        ApplyFilter(SearchBox.Text ?? "");
+
+    private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(SearchBox))
+            return;
+        switch (e.Key)
+        {
+            case Key.Enter:
+                TryNavigate(generateSummary: false);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                MoveSelection(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSelection(-1);
+                e.Handled = true;
+                break;
+            case Key.Escape when !string.IsNullOrEmpty(SearchBox.Text):
+                SearchBox.Text = "";
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MoveSelection(int delta)
+    {
+        if (TreeList.ItemCount == 0)
+            return;
+        var index = Math.Clamp(TreeList.SelectedIndex + delta, 0, TreeList.ItemCount - 1);
+        TreeList.SelectedIndex = index;
+        TreeList.ScrollIntoView(index);
+    }
+
+    /// <summary>消息文本 / 标签子串过滤；保留当前选中节点，空查询恢复完整树。</summary>
+    private void ApplyFilter(string query)
+    {
+        var q = query.Trim();
+        var selectedId = SelectedRow?.EntryId;
+        var filtered =
+            q.Length == 0
+                ? _allRows
+                : _allRows
+                    .Where(row =>
+                        row.DisplayText.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || row.Labels.Any(label =>
+                            label.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        )
+                    )
+                    .ToList();
+
+        TreeList.ItemsSource = filtered;
+        TreeList.IsVisible = filtered.Count > 0;
+        EmptyNote.IsVisible = filtered.Count == 0;
+        var index = filtered.FindIndex(row => row.EntryId == selectedId);
+        if (index < 0)
+            index = filtered.FindIndex(row => row.IsActive);
+        if (index < 0)
+            index = 0;
+        TreeList.SelectedIndex = index;
+        if (index >= 0)
+            TreeList.ScrollIntoView(index);
     }
 
     /// <summary>
@@ -191,14 +268,51 @@ public partial class TreeWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeGuard.IsComposing(this))
+            return;
+
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            if (LabelPanel.IsVisible)
+            {
+                LabelPanel.IsVisible = false;
+                TreeList.Focus();
+            }
+            else if (!string.IsNullOrEmpty(SearchBox.Text))
+            {
+                SearchBox.Text = "";
+                SearchBox.Focus();
+            }
+            else
+                Close();
+            e.Handled = true;
+            return;
+        }
+
+        // 搜索框内输入 s / l 属于过滤文本，不触发分支/标签快捷键。
+        if (e.Source is TextBox)
+            return;
+
         switch (e.Key)
         {
-            case Key.Escape:
-                Close();
-                e.Handled = true;
-                break;
             case Key.Enter:
                 TryNavigate(generateSummary: false);
+                e.Handled = true;
+                break;
+            case Key.S:
+                TryNavigate(generateSummary: true);
+                e.Handled = true;
+                break;
+            case Key.L:
+                ToggleLabelPanel();
                 e.Handled = true;
                 break;
             default:
@@ -212,7 +326,9 @@ public partial class TreeWindow : Window
     private void SummaryButton_OnClick(object? sender, RoutedEventArgs e) =>
         TryNavigate(generateSummary: true);
 
-    private void LabelToggle_OnClick(object? sender, RoutedEventArgs e)
+    private void LabelToggle_OnClick(object? sender, RoutedEventArgs e) => ToggleLabelPanel();
+
+    private void ToggleLabelPanel()
     {
         LabelPanel.IsVisible = !LabelPanel.IsVisible;
         if (LabelPanel.IsVisible)

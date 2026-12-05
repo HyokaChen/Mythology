@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Channels.WeChat;
@@ -84,6 +85,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     private DispatcherTimer? _statusHintTimer;
     private readonly ContextTokenCalibrator _calibrator;
     private readonly ILogger _log;
+    private readonly List<string> _recentPaletteCommands = [];
 
     /// <summary>小说列表（Header 选择器）。</summary>
     public ObservableCollection<Novel> Novels { get; } = [];
@@ -114,8 +116,8 @@ public sealed class MainWindowViewModel : ViewModelBase
     /// <summary>Header 小说胶囊 tooltip：完整书名（列表截断时补全）+ 动作提示。</summary>
     public string NovelPillTip =>
         SelectedNovel is { } novel
-            ? $"当前小说：{novel.Title} · 切换 / 新建（Ctrl+O）"
-            : "未选择小说 · 点击选择或新建（Ctrl+O）";
+            ? $"当前小说：{novel.Title} · 切换 / 新建（Ctrl/⌘O）"
+            : "未选择小说 · 点击选择或新建（Ctrl/⌘O）";
 
     public Core.Data.AgentSession? SelectedRecentConversation
     {
@@ -207,7 +209,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     } = UntitledConversationTitle;
 
     /// <summary>Header 会话胶囊 tooltip：完整会话名（列表截断时补全）+ 动作提示。</summary>
-    public string SessionPillTip => $"当前会话：{ConversationTitle} · 切换 / 管理（Ctrl+E）";
+    public string SessionPillTip => $"当前会话：{ConversationTitle} · 切换 / 管理（Ctrl/⌘E）";
 
     public bool IsCloudLoggedIn
     {
@@ -287,7 +289,7 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     /// <summary>Header 主题按钮提示（指向切换目标，随主题状态翻转）。</summary>
     public string ThemeToggleTip =>
-        _theme.IsDark ? "切换到浅色主题（Ctrl+T）" : "切换到深色主题（Ctrl+T）";
+        _theme.IsDark ? "切换到浅色主题（Ctrl/⌘T）" : "切换到深色主题（Ctrl/⌘T）";
 
     /// <summary>切换主题（Ctrl+T / ⌘ Header 按钮 / /theme）。</summary>
     public void ToggleTheme() => _theme.Toggle();
@@ -1229,8 +1231,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Ctrl+K 面板入口：构建全局动作 + 斜杠命令列表并弹出。</summary>
-    public void ShowCommandPalette()
+    /// <summary>Ctrl+K 面板入口：构建全局动作 + 斜杠命令 + 章节/实体/会话导航，并弹出。</summary>
+    public async void ShowCommandPalette()
     {
         var owner = GetMainWindow();
         if (owner is null)
@@ -1242,19 +1244,19 @@ public sealed class MainWindowViewModel : ViewModelBase
             new()
             {
                 Title = "新建对话",
-                Shortcut = "Ctrl+N",
+                Shortcut = ShortcutFormatter.Format(Key.N),
                 Execute = () => NewConversationCommand.Execute().Subscribe(),
             },
             new()
             {
                 Title = "选择 / 新建小说",
-                Shortcut = "Ctrl+O",
+                Shortcut = ShortcutFormatter.Format(Key.O),
                 Execute = ShowNovelPicker,
             },
             new()
             {
                 Title = "切换会话",
-                Shortcut = "Ctrl+E",
+                Shortcut = ShortcutFormatter.Format(Key.E),
                 Execute = ShowSessionPicker,
             },
             .. (
@@ -1273,7 +1275,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             new()
             {
                 Title = "打开设置",
-                Shortcut = "Ctrl+P",
+                Shortcut = ShortcutFormatter.Format(Key.P),
                 Execute = () => OpenSettings(),
             },
             new()
@@ -1285,13 +1287,13 @@ public sealed class MainWindowViewModel : ViewModelBase
             new()
             {
                 Title = "帮助与关于",
-                Shortcut = "Ctrl+H",
+                Shortcut = "F1",
                 Execute = () => new AboutDialog().ShowDialog(owner),
             },
             new()
             {
                 Title = "切换深色 / 浅色主题",
-                Shortcut = "Ctrl+T",
+                Shortcut = ShortcutFormatter.Format(Key.T),
                 Execute = ToggleTheme,
             },
             new()
@@ -1399,7 +1401,162 @@ public sealed class MainWindowViewModel : ViewModelBase
             },
         ];
 
-        new CommandPaletteWindow(commands).ShowDialog(owner);
+        if (SelectedNovel is { } novel)
+            await AppendPaletteNavigationAsync(commands, novel);
+
+        _ = new CommandPaletteWindow(
+            commands,
+            _recentPaletteCommands,
+            RememberPaletteCommand
+        ).ShowDialog(owner);
+    }
+
+    /// <summary>最近执行项：命令面板下次打开时置顶（进程内记忆，最多 6 条）。</summary>
+    private void RememberPaletteCommand(string title)
+    {
+        _recentPaletteCommands.Remove(title);
+        _recentPaletteCommands.Insert(0, title);
+        if (_recentPaletteCommands.Count > 6)
+            _recentPaletteCommands.RemoveRange(6, _recentPaletteCommands.Count - 6);
+    }
+
+    /// <summary>
+    /// 章节 / 实体 / 会话导航项：一次并行读结构、实体、会话；失败只降级为无导航，不阻断面板。
+    /// 大量条目最多各取一段（命令面板不是全量浏览器，搜索定位优先）。
+    /// </summary>
+    private async Task AppendPaletteNavigationAsync(List<PaletteCommand> commands, Novel novel)
+    {
+        try
+        {
+            var structureTask = _store.GetStructure(novel.Id);
+            var sessionsTask = _sessionStore.GetSessions(novel.Id);
+            var charactersTask = _store.GetCharacters(novel.Id);
+            var factionsTask = _store.GetFactions(novel.Id);
+            var locationsTask = _store.GetLocations(novel.Id);
+            var plotlinesTask = _store.GetPlotlines(novel.Id);
+            var scenesTask = _store.GetScenesByNovel(novel.Id);
+            var itemsTask = _store.GetItems(novel.Id);
+            await Task.WhenAll(
+                structureTask,
+                sessionsTask,
+                charactersTask,
+                factionsTask,
+                locationsTask,
+                plotlinesTask,
+                scenesTask,
+                itemsTask
+            );
+
+            foreach (var session in (await sessionsTask).Take(8))
+            {
+                commands.Add(
+                    new PaletteCommand
+                    {
+                        Title = $"会话 · {session.Title}",
+                        Description = $"切换会话 · {session.UpdatedAt:MM-dd HH:mm}",
+                        Execute = () =>
+                        {
+                            _ = OpenConversationAsync(session);
+                            RefreshRecentConversations();
+                        },
+                    }
+                );
+            }
+
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Character,
+                "角色",
+                (await charactersTask).Select(c => (c.Id, c.Name))
+            );
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Faction,
+                "组织",
+                (await factionsTask).Select(f => (f.Id, f.Name))
+            );
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Location,
+                "地点",
+                (await locationsTask).Select(l => (l.Id, l.Name))
+            );
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Plotline,
+                "情节",
+                (await plotlinesTask).Select(p => (p.Id, p.Name))
+            );
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Scene,
+                "场景",
+                (await scenesTask).Select(s => (s.Id, s.Title))
+            );
+            AddEntityPaletteCommands(
+                commands,
+                EntityType.Item,
+                "道具",
+                (await itemsTask).Select(i => (i.Id, i.Name))
+            );
+
+            if (await structureTask is { } structure)
+            {
+                foreach (var chapter in structure.Chapters.Take(150))
+                {
+                    var title = string.IsNullOrWhiteSpace(chapter.Title)
+                        ? $"第 {chapter.Order} 章"
+                        : $"第 {chapter.Order} 章 · {chapter.Title}";
+                    commands.Add(
+                        new PaletteCommand
+                        {
+                            Title = title,
+                            Description = "打开章节",
+                            Execute = () => OpenChapterReader(chapter.Id),
+                        }
+                    );
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "命令面板导航项加载失败");
+        }
+    }
+
+    private void AddEntityPaletteCommands(
+        List<PaletteCommand> commands,
+        EntityType type,
+        string label,
+        IEnumerable<(string Id, string Name)> entities
+    )
+    {
+        var count = 0;
+        foreach (var (_, rawName) in entities)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+                continue;
+            var name = rawName;
+            commands.Add(
+                new PaletteCommand
+                {
+                    Title = $"{label} · {name}",
+                    Description = "定位到设定面板",
+                    Execute = () => RevealEntity(type, name),
+                }
+            );
+            if (++count >= 80)
+                break;
+        }
+    }
+
+    /// <summary>切到对应实体 Tab 并填入名字过滤，让目标项出现在面板顶部。</summary>
+    private void RevealEntity(EntityType type, string name)
+    {
+        var index = Array.IndexOf(SetUpPanelViewModel.SectionTypes, type);
+        if (index >= 0)
+            SetUpPanel.ActiveSection = index;
+        SetUpPanel.SearchText = name;
     }
 
     /// <summary>/commands → AboutDialog 命令 Tab（命令速查；不回指命令面板，杜绝递归弹窗）。</summary>

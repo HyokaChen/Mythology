@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Core.Data;
@@ -123,7 +124,7 @@ public sealed class ChapterReaderWindowUiTests : IDisposable
                 Assert.True(editor.AcceptsReturn);
                 Assert.False(save.IsEnabled);
                 Assert.False(dirty.IsVisible);
-                Assert.Equal("取消", close.Content);
+                Assert.Equal("关闭", close.Content);
 
                 // 一改就出现未保存标记，保存按钮可用
                 editor.Text = "修改后的正文";
@@ -319,6 +320,138 @@ public sealed class ChapterReaderWindowUiTests : IDisposable
                 Assert.False(details.IsVisible);
                 Assert.True(teaser.IsVisible);
                 Assert.Equal(LucideIconKind.ChevronRight, chevron.Kind);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task UnsavedContent_ClosePrompts_AndDiscardCloses()
+    {
+        await SeedAsync();
+
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new ChapterReaderWindow(_store, NovelId, ChapterId);
+            window.Show();
+            var editor = window.FindControl<TextBox>("ContentEditor")!;
+            try
+            {
+                PumpUntil(() => editor.Text == Original, "章节加载");
+                editor.Text = "关闭前未保存的修改";
+                var save = window.FindControl<Button>("SaveButton")!;
+                PumpUntil(() => save.IsEnabled, "脏状态");
+
+                // 第一层：Esc/关闭必须被拦截，先弹保存确认。
+                window.Close();
+                PumpUntil(() => window.OwnedWindows.Count > 0, "关闭提示");
+                var prompt = Assert.IsType<SaveChangesWindow>(window.OwnedWindows[0]);
+                prompt
+                    .FindControl<Button>("CancelButton")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => window.OwnedWindows.Count == 0, "提示关闭");
+                Assert.True(window.IsVisible);
+
+                // 第二层：放弃修改才真正关闭（退场动画结束后 IsVisible=false）。
+                window.Close();
+                PumpUntil(() => window.OwnedWindows.Count > 0, "第二次关闭提示");
+                var discard = Assert.IsType<SaveChangesWindow>(window.OwnedWindows[0]);
+                discard
+                    .FindControl<Button>("DiscardButton")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => !window.IsVisible, "放弃后关闭");
+            }
+            finally
+            {
+                if (window.IsVisible)
+                {
+                    editor.Text = Original;
+                    window.Close();
+                }
+            }
+        });
+
+        var saved = await _store.GetChapter(NovelId, ChapterId);
+        Assert.NotNull(saved);
+        Assert.Equal(Original, saved.Content);
+    }
+
+    [Fact]
+    public async Task FindBar_CtrlF_SelectsMatches_AndEscapeClosesFindOnly()
+    {
+        await SeedAsync();
+
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new ChapterReaderWindow(_store, NovelId, ChapterId);
+            window.Show();
+            try
+            {
+                var editor = window.FindControl<TextBox>("ContentEditor")!;
+                PumpUntil(() => editor.Text == Original, "章节加载");
+
+                var modifiers = OperatingSystem.IsMacOS()
+                    ? RawInputModifiers.Meta
+                    : RawInputModifiers.Control;
+                window.KeyPress(Key.F, modifiers, PhysicalKey.F, null);
+                Dispatcher.UIThread.RunJobs();
+
+                var findBar = window.FindControl<Border>("FindBar")!;
+                var findBox = window.FindControl<TextBox>("FindBox")!;
+                var count = window.FindControl<TextBlock>("FindCountText")!;
+                Assert.True(findBar.IsVisible);
+                Assert.True(findBox.IsFocused);
+
+                findBox.Text = "原始正文";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("0/2", count.Text);
+
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("1/2", count.Text);
+                Assert.Equal("原始正文", editor.SelectedText);
+                var firstStart = editor.SelectionStart;
+
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(editor.SelectionStart > firstStart);
+                Assert.Equal("2/2", count.Text);
+
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(findBar.IsVisible);
+                Assert.True(window.IsVisible, "Esc 只关查找，不应关窗");
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task AltRight_NavigatesToNextChapter()
+    {
+        await SeedAsync();
+
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new ChapterReaderWindow(_store, NovelId, ChapterId);
+            window.Show();
+            try
+            {
+                var editor = window.FindControl<TextBox>("ContentEditor")!;
+                var title = window.FindControl<TextBlock>("TitleBlock")!;
+                PumpUntil(() => editor.Text == Original, "章节加载");
+
+                window.KeyPress(Key.Right, RawInputModifiers.Alt, PhysicalKey.ArrowRight, null);
+                PumpUntil(
+                    () => title.Text?.Contains("第二章", StringComparison.Ordinal) == true,
+                    "Alt+→ 翻章"
+                );
             }
             finally
             {

@@ -1,5 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Desktop.Controls;
 using Desktop.ViewModels;
 
@@ -13,9 +17,30 @@ public partial class SettingsView : UserControl
     /// <summary>初始选中 Tab 索引（顺序：连接器0 / 嵌入1 / 上下文2 / MCP3 / 工具4 / 外观5 / 账号6 / 关于7）。</summary>
     public int InitialTab { get; set; }
 
+    /// <summary>用户是否改过表单（主题即时开关不算；保存成功会复位）。</summary>
+    public bool IsDirty { get; private set; }
+
+    private bool _trackDirty;
+    private string _settingQuery = "";
+    private int _settingHitIndex = -1;
+    private readonly List<(int TabIndex, Control Target)> _settingHits = [];
+
     public SettingsView()
     {
         InitializeComponent();
+
+        // 只看用户正在操作的控件：程序化回填 / 发现模型 / 用量刷新不应弹“未保存”。
+        AddHandler(TextBox.TextChangedEvent, OnSettingsInput, RoutingStrategies.Bubble);
+        AddHandler(
+            SelectingItemsControl.SelectionChangedEvent,
+            OnSettingsInput,
+            RoutingStrategies.Bubble
+        );
+        AddHandler(ToggleButton.IsCheckedChangedEvent, OnSettingsInput, RoutingStrategies.Bubble);
+        AddHandler(KeyDownEvent, OnSettingsKeyDown, RoutingStrategies.Tunnel);
+        Loaded += (_, _) =>
+            Dispatcher.UIThread.Post(() => _trackDirty = true, DispatcherPriority.Loaded);
+
         DataContextChanged += (_, _) =>
         {
             if (_vm is not null)
@@ -33,8 +58,154 @@ public partial class SettingsView : UserControl
 
     private SettingsViewModel? Vm => _vm;
 
-    /// <summary>保存成功 → 关闭设置窗口（与 TUI SettingsDialog 保存后关闭一致）。</summary>
-    private void OnSaved() => Avalonia.Threading.Dispatcher.UIThread.Post(() => CloseWindow());
+    private void OnSettingsInput(object? sender, RoutedEventArgs e)
+    {
+        if (!_trackDirty || IsDirty)
+            return;
+        // TabControl 也发 SelectionChanged；切 Tab 不是表单修改。
+        if (e.Source is TabControl or TabItem)
+            return;
+        // 下拉选择在 Popup 里完成，ComboBox 本身可能不是焦点；它仍是表单修改。
+        if (e.Source is SelectingItemsControl)
+        {
+            IsDirty = true;
+            return;
+        }
+        // 主题/减少动效即时生效，不参与「保存并生效」的脏判断。
+        if (
+            e.Source is ToggleSwitch
+            {
+                Name: "ThemeSwitch" or "ReducedMotionSwitch" or "FollowSystemSwitch"
+            }
+        )
+            return;
+        if (e.Source is TextBox { Name: "SettingsSearchBox" })
+            return;
+        if (e.Source is InputElement { IsFocused: true })
+            IsDirty = true;
+    }
+
+    /// <summary>新增/删除卡片本身没有输入事件，但属于未保存修改。</summary>
+    private void MarkDirty()
+    {
+        if (_trackDirty)
+            IsDirty = true;
+    }
+
+    /// <summary>测试缝：程序化构造窗口后无需走用户输入，可直接清脏再关闭。</summary>
+    internal void ClearDirty() => IsDirty = false;
+
+    private void OnSettingsKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled)
+            return;
+        if (e.Key == Key.F && (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0)
+        {
+            FocusSearch();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>Ctrl/⌘+F / 搜索框：聚焦并全选，方便直接替换查询。</summary>
+    internal void FocusSearch()
+    {
+        SettingsSearchBox.Focus();
+        SettingsSearchBox.SelectAll();
+    }
+
+    private void SettingsSearchBox_OnTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        _settingQuery = "";
+        _settingHitIndex = -1;
+        _settingHits.Clear();
+        SettingsSearchCount.Text = "";
+    }
+
+    private void SettingsSearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(SettingsSearchBox))
+            return;
+        switch (e.Key)
+        {
+            case Key.Enter:
+            case Key.Down:
+                SearchSettings(next: true);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                SearchSettings(next: false);
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                SettingsSearchBox.Text = "";
+                SettingsSearchBox.Focus();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void SearchSettings(bool next)
+    {
+        var query = SettingsSearchBox.Text?.Trim() ?? "";
+        if (query.Length == 0)
+        {
+            SettingsSearchCount.Text = "";
+            return;
+        }
+
+        if (!string.Equals(query, _settingQuery, StringComparison.Ordinal))
+        {
+            _settingQuery = query;
+            _settingHits.Clear();
+            BuildSettingHits(query);
+            _settingHitIndex = _settingHits.Count == 0 ? -1 : (next ? 0 : _settingHits.Count - 1);
+        }
+        else if (_settingHits.Count > 0)
+        {
+            _settingHitIndex =
+                (_settingHitIndex + (next ? 1 : -1) + _settingHits.Count) % _settingHits.Count;
+        }
+
+        if (_settingHits.Count == 0)
+        {
+            SettingsSearchCount.Text = "无匹配";
+            return;
+        }
+
+        SettingsSearchCount.Text = $"{_settingHitIndex + 1}/{_settingHits.Count}";
+        var hit = _settingHits[_settingHitIndex];
+        SettingsTabControl.SelectedIndex = hit.TabIndex;
+        // 切换 Tab 后内容在下一帧完成布局，再滚动到具体设置项。
+        Dispatcher.UIThread.Post(() => hit.Target.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>逐 Tab 展开并收集可见文本匹配项；找不到时恢复原来的 Tab。</summary>
+    private void BuildSettingHits(string query)
+    {
+        var original = SettingsTabControl.SelectedIndex;
+        for (var i = 0; i < SettingsTabControl.Items.Count; i++)
+        {
+            SettingsTabControl.SelectedIndex = i;
+            UpdateLayout();
+            if (SettingsTabControl.Items[i] is not TabItem { Content: Control content })
+                continue;
+            foreach (var text in content.GetVisualDescendants().OfType<TextBlock>())
+            {
+                if (!text.IsVisible || string.IsNullOrWhiteSpace(text.Text))
+                    continue;
+                if (text.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    _settingHits.Add((i, text));
+            }
+        }
+        SettingsTabControl.SelectedIndex = original;
+    }
+
+    /// <summary>保存成功 → 清脏并关闭设置窗口（与 TUI SettingsDialog 保存后关闭一致）。</summary>
+    private void OnSaved()
+    {
+        IsDirty = false;
+        Dispatcher.UIThread.Post(CloseWindow);
+    }
 
     private void CloseWindow() => (TopLevel.GetTopLevel(this) as Window)?.Close();
 
@@ -47,6 +218,7 @@ public partial class SettingsView : UserControl
         var row = vm.NewApiKeyRow();
         row.IsEditing = true;
         vm.ApiKeys.Insert(0, row);
+        MarkDirty();
     }
 
     /// <summary>卡片「修改」：切到编辑态（同一时刻只展开一张）。</summary>
@@ -93,8 +265,8 @@ public partial class SettingsView : UserControl
 
     private void RemoveApiKey_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ApiKeyRow row })
-            Vm?.ApiKeys.Remove(row);
+        if (sender is Button { DataContext: ApiKeyRow row } && Vm?.ApiKeys.Remove(row) == true)
+            MarkDirty();
     }
 
     private void AddEmbeddingApiKey_OnClick(object? sender, RoutedEventArgs e)
@@ -105,12 +277,16 @@ public partial class SettingsView : UserControl
         var row = vm.NewApiKeyRow();
         row.IsEditing = true;
         vm.EmbeddingApiKeys.Insert(0, row);
+        MarkDirty();
     }
 
     private void RemoveEmbeddingApiKey_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ApiKeyRow row })
-            Vm?.EmbeddingApiKeys.Remove(row);
+        if (
+            sender is Button { DataContext: ApiKeyRow row }
+            && Vm?.EmbeddingApiKeys.Remove(row) == true
+        )
+            MarkDirty();
     }
 
     private void AddMcp_OnClick(object? sender, RoutedEventArgs e)
@@ -120,12 +296,16 @@ public partial class SettingsView : UserControl
             0,
             new McpServerRow("", "stdio", "", "", "", true) { IsEditing = true }
         );
+        MarkDirty();
     }
 
     private void RemoveMcp_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: McpServerRow row })
-            Vm?.McpServers.Remove(row);
+        if (
+            sender is Button { DataContext: McpServerRow row }
+            && Vm?.McpServers.Remove(row) == true
+        )
+            MarkDirty();
     }
 
     /// <summary>「去登录」→ 打开独立 CloudLoginWindow（OAuth / 设备码 / 手动 Key）。</summary>

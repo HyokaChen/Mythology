@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Core.Data;
 using Desktop.Models;
@@ -23,6 +24,13 @@ public partial class SetupCheckWindow : Window
         DataContext = vm;
 
         CloseButton.Click += (_, _) => Close();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape)
+                return;
+            Close();
+            e.Handled = true;
+        };
 
         RunCheckButton.Click += async (_, _) =>
         {

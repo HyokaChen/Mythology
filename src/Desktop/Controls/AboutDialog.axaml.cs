@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Desktop.Services;
 
 namespace Desktop.Controls;
 
@@ -16,14 +17,18 @@ public partial class AboutDialog : Window
     /// <summary>快捷键表（顺序即显示顺序）。</summary>
     public static IReadOnlyList<Entry> Shortcuts { get; } =
     [
-        new("Ctrl+P", "系统设置"),
-        new("Ctrl+N", "新建对话"),
-        new("Ctrl+O", "切换小说项目"),
-        new("Ctrl+E", "会话切换"),
-        new("Ctrl+H", "帮助与关于"),
-        new("Ctrl+T", "切换深色/浅色主题"),
-        new("Ctrl+K", "命令面板"),
-        new("Ctrl+S / Esc", "中断 Agent"),
+        new(ShortcutFormatter.Format(Key.P), "系统设置"),
+        new(ShortcutFormatter.Format(Key.N), "新建对话"),
+        new(ShortcutFormatter.Format(Key.O), "切换小说项目"),
+        new(ShortcutFormatter.Format(Key.E), "会话切换"),
+        new("F1 / Ctrl+H", "帮助与关于"),
+        new(ShortcutFormatter.Format(Key.T), "切换深色/浅色主题"),
+        new(ShortcutFormatter.Format(Key.K), "命令面板"),
+        new(ShortcutFormatter.Format(Key.F), "在对话中查找"),
+        new(ShortcutFormatter.Format(Key.C, KeyModifiers.Shift), "复制最后一条助手消息"),
+        new(ShortcutFormatter.Format(Key.R), "重试最后一条回复"),
+        new("F2", "编辑最后一条用户消息"),
+        new("Esc", "清空输入 / 中断 Agent"),
         new("Enter", "发送消息"),
         new("Shift+Enter", "换行"),
         new("↑/↓", "输入历史 / 补全导航"),

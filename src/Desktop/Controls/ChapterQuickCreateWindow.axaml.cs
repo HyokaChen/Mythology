@@ -36,7 +36,7 @@ public partial class ChapterQuickCreateWindow : Window
 
         TitleBox.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter)
+            if (e.Key == Key.Enter && !ImeGuard.IsComposing(this))
             {
                 Submit();
                 e.Handled = true;
@@ -44,6 +44,9 @@ public partial class ChapterQuickCreateWindow : Window
         };
         KeyDown += (_, e) =>
         {
+            if (ImeGuard.IsComposing(this))
+                return;
+
             if (e.Key == Key.Escape)
             {
                 Close();

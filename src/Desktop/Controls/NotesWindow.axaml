@@ -30,14 +30,23 @@
 
     <!-- ═══════ 主体：左列表（320） + 右详情 ═══════ -->
     <Grid Grid.Row="1" ColumnDefinitions="320,*" ColumnSpacing="20">
-      <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="10">
+      <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="10">
         <ComboBox
           x:Name="FilterBox"
           Grid.Row="0"
           Theme="{StaticResource AdalineComboBox}"
           HorizontalAlignment="Stretch"
         />
-        <Grid Grid.Row="1">
+        <TextBox
+          x:Name="SearchBox"
+          Grid.Row="1"
+          Classes="Adaline"
+          PlaceholderText="搜索标题 / 正文…（Ctrl/⌘F）"
+          AutomationProperties.Name="搜索笔记"
+          TextChanged="SearchBox_OnTextChanged"
+          KeyDown="SearchBox_OnKeyDown"
+        />
+        <Grid Grid.Row="2">
           <Border x:Name="ListCard" Classes="Card" Padding="0">
             <ListBox
               x:Name="NoteList"
@@ -83,6 +92,7 @@
           >
             <StackPanel Spacing="6">
               <TextBlock
+                x:Name="EmptyTitle"
                 Text="还没有笔记"
                 FontSize="18"
                 LineHeight="26"
@@ -90,6 +100,7 @@
                 Foreground="{DynamicResource BrushForestInk}"
               />
               <TextBlock
+                x:Name="EmptyBody"
                 Text="点「新建」记下设定 / 桥段 / 伏笔；对话里说「记一下：…」也会自动落候选。"
                 FontSize="16"
                 LineHeight="24"

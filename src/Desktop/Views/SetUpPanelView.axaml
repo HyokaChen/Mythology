@@ -25,6 +25,11 @@
         CornerRadius="{StaticResource RadiusCardsSm}"
         Margin="0,0,0,4"
         Cursor="Hand"
+        Focusable="True"
+        IsTabStop="True"
+        FocusAdorner="{x:Null}"
+        KeyDown="EntityItem_OnKeyDown"
+        AutomationProperties.Name="{Binding Name}"
       >
         <Grid ColumnDefinitions="Auto,6,*,Auto">
           <lucide:LucideIcon
@@ -169,7 +174,7 @@
       Padding="0"
       Background="Transparent"
       ItemsSource="{Binding Tabs}"
-      SelectedIndex="0"
+      SelectedIndex="{Binding ActiveSection, Mode=TwoWay}"
       motion:Motion.TabSwitch="True"
     >
       <!-- 单行 pill 带（内容宽度、放不下自动折行）：DESIGN.md「Pill Tab / Segment」——
@@ -361,6 +366,7 @@
 
             <!-- ═══ 通用实体列表（非大纲 Tab）：VSP 直挂 ScrollViewer → 真正虚拟化 ═══ -->
             <ScrollViewer
+              x:Name="EntityScroll"
               Grid.Row="3"
               HorizontalScrollBarVisibility="Disabled"
               IsVisible="{Binding HasNoProgress}"
@@ -500,6 +506,7 @@
                 SelectionMode="Single"
                 Background="Transparent"
                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                KeyDown="OutlineTree_OnKeyDown"
               >
                 <!-- TreeViewItem.IsExpanded ↔ 节点 VM：程序化 reveal 能展开、用户展开能回写状态集合 -->
                 <TreeView.Styles>
@@ -509,7 +516,15 @@
                 </TreeView.Styles>
                 <TreeView.ItemTemplate>
                   <TreeDataTemplate x:DataType="vm:OutlineNodeVm" ItemsSource="{Binding Children}">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,1,0,1">
+                    <Grid
+                      Classes="OutlineNodeRow"
+                      Classes.newly="{Binding IsNewlyCreated}"
+                      ColumnDefinitions="*,Auto"
+                      ColumnSpacing="6"
+                      Margin="0,1,0,1"
+                      Cursor="Hand"
+                      PointerReleased="OutlineNode_OnPointerReleased"
+                    >
                       <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
                         <!-- 标题 + Meta 合成一条 TextBlock：整行首字形是标题，超宽时在行尾
                              统一省略。拆成两列时 Meta 会拿走自然宽度、把标题挤成 0 宽并

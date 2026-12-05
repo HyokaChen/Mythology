@@ -20,7 +20,7 @@
       <Border Height="1" Background="{DynamicResource BrushMist}" />
       <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
         <Button x:Name="ClearButton" Classes="Ghost" Content="清除" />
-        <Button x:Name="ApplyButton" Classes="Primary" Content="应用" />
+        <Button x:Name="ApplyButton" Classes="Primary" Content="应用" IsDefault="True" />
       </StackPanel>
     </StackPanel>
   </Grid>

@@ -237,6 +237,12 @@ public class AutoScrollItemsControl : ItemsControl
             handledEventsToo: true
         );
         _scrollViewer.AddHandler(
+            InputElement.PointerMovedEvent,
+            OnScrollViewerPointerMoved,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true
+        );
+        _scrollViewer.AddHandler(
             InputElement.PointerReleasedEvent,
             OnScrollViewerPointerReleased,
             RoutingStrategies.Tunnel,
@@ -255,6 +261,7 @@ public class AutoScrollItemsControl : ItemsControl
         );
         _scrollViewer.RemoveHandler(InputElement.KeyDownEvent, OnScrollViewerKeyDown);
         _scrollViewer.RemoveHandler(InputElement.PointerPressedEvent, OnScrollViewerPointerPressed);
+        _scrollViewer.RemoveHandler(InputElement.PointerMovedEvent, OnScrollViewerPointerMoved);
         _scrollViewer.RemoveHandler(
             InputElement.PointerReleasedEvent,
             OnScrollViewerPointerReleased
@@ -308,9 +315,17 @@ public class AutoScrollItemsControl : ItemsControl
                 {
                     SetFollow(true);
                     ScheduleFollowTail();
+                    return;
                 }
+
+                // 在底部空转（delta≈0）也必须补一次追底：否则流式内容在
+                // pending 期间继续增长、流结束后又没有新事件，会永久停在旧 offset。
+                if (delta >= -0.01 && IsFollowing && IsNearBottom())
+                    ScheduleFollowTail();
             },
-            DispatcherPriority.Background
+            // Background 在流式输出期间会被渲染/输入任务长期抢占；
+            // 输入落地后用 Normal 及时解除 pending，避免自动跟随停摆。
+            DispatcherPriority.Normal
         );
     }
 
@@ -331,6 +346,21 @@ public class AutoScrollItemsControl : ItemsControl
                 ScheduleFollowTail();
             }
         }
+    }
+
+    /// <summary>
+    /// 拖动选择正文时暂停跟随：流式内容继续增长会把选中区域从指针下滑走，
+    /// 用户根本选不中。只在选区真正非空时暂停；单击（collapsed selection）不改变跟随。
+    /// </summary>
+    private void OnScrollViewerPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_windowActive || !IsFollowing)
+            return;
+        if (
+            e.Pointer.Captured is SelectableTextBlock text
+            && text.SelectionStart != text.SelectionEnd
+        )
+            PauseFollow();
     }
 
     /// <summary>滚动条拖动属于明确用户手势；程序化 reveal/锚点恢复不算。</summary>

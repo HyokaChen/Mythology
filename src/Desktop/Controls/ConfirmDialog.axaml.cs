@@ -19,6 +19,9 @@ public partial class ConfirmDialog : Window
         ConfirmText.Text = message;
         OkButton.Content = confirmText;
 
+        // 破坏性确认默认落在取消上；Enter 不隐式执行危险操作。
+        Opened += (_, _) => CancelButton.Focus();
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)

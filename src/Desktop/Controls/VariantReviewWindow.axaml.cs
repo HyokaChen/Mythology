@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Core.Tools;
+using Desktop.Services;
 using Desktop.Styles;
 using LiveMarkdown.Avalonia;
 
@@ -104,6 +105,23 @@ public partial class VariantReviewWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeGuard.IsComposing(this))
+            return;
+
+        var command = e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers);
+        if (command && e.Key == Key.Enter)
+        {
+            Confirm(VariantReviewAction.Apply);
+            e.Handled = true;
+            return;
+        }
+        if (command && e.Key == Key.R)
+        {
+            Confirm(VariantReviewAction.Refine);
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Left:

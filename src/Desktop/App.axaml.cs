@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Desktop.Controls;
 using Desktop.Styles;
 using Desktop.ViewModels;
 using Desktop.Views;
@@ -123,6 +124,28 @@ public class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>macOS 应用菜单：关于。</summary>
+    private void AboutMenuItem_OnClick(object? sender, EventArgs e)
+    {
+        if (GetMainWindow() is { } owner)
+            new AboutDialog().ShowDialog(owner);
+    }
+
+    /// <summary>macOS 应用菜单：设置（⌘,）。</summary>
+    private void PreferencesMenuItem_OnClick(object? sender, EventArgs e)
+    {
+        if (Program.Services?.GetService<SettingsViewModel>() is not { } vm)
+            return;
+        var window = new SettingsWindow { DataContext = vm.Refresh() };
+        if (GetMainWindow() is { } owner)
+            window.ShowDialog(owner);
+        else
+            window.Show();
+    }
+
+    private Window? GetMainWindow() =>
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
     /// <summary>
     /// 主窗口构造完成后立即把运行期装配投递到后台；await 让出 UI 线程，窗口得以显示

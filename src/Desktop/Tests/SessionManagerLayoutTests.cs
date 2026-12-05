@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Core.Data;
@@ -160,6 +162,52 @@ public sealed class SessionManagerLayoutTests
             Assert.True(newRow!.IsEffectivelyVisible, "空列表时「新建对话」必须仍可见");
             Assert.NotNull(empty);
             Assert.True(empty!.IsVisible, "空列表应显示空态提示");
+        });
+    }
+
+    [Fact]
+    public void Search_FiltersSessions_AndEscapeClearsBeforeClose()
+    {
+        Ui.Run(() =>
+        {
+            var window = new SessionManagerWindow(
+                loader: () =>
+                    Task.FromResult(
+                        new List<AgentSession>
+                        {
+                            new() { Id = "s1", Title = "云端设定分析" },
+                            new() { Id = "s2", Title = "本地情节梳理" },
+                        }
+                    ),
+                onOpen: _ => { },
+                onDelete: _ => Task.CompletedTask
+            );
+            window.Show();
+            try
+            {
+                var list = window.FindControl<ListBox>("SessionList")!;
+                var search = window.FindControl<TextBox>("SearchBox")!;
+                for (var i = 0; i < 100 && list.ItemCount != 2; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                Assert.Equal(2, list.ItemCount);
+
+                search.Text = "云端";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, list.ItemCount);
+                Assert.Contains("云端", list.SelectedItem!.ToString(), StringComparison.Ordinal);
+
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("", search.Text);
+                Assert.True(window.IsVisible, "第一次 Esc 只清空搜索，不应关窗");
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 

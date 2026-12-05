@@ -216,6 +216,12 @@ public class Motion
                         or WindowCloseReason.OwnerWindowClosing
             )
                 return;
+
+            // 窗口自己的 Closing（未保存保护等，注册在构造函数里、早于本处理器）
+            // 已经 veto：不再播退场，更不能在 175ms 后强行 Close 掉确认框。
+            if (e.Cancel)
+                return;
+
             e.Cancel = true;
             exiting = true;
             try

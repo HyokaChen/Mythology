@@ -100,6 +100,55 @@ public sealed class ProjectPickerLayoutTests : IDisposable
         });
     }
 
+    [Fact]
+    public async Task SearchFiltersByTitle_AndShowsNoMatchState()
+    {
+        var novels = Path.Combine(_root, "novels");
+        var store = new FileNovelStore(novels, Path.Combine(_root, "mythology"));
+        await store.SaveNovel(new Novel { Id = "n1", Title = "二进制恋人" });
+        await store.SaveNovel(new Novel { Id = "n2", Title = "山海遗闻" });
+
+        HeadlessUiHost.Instance.Run(() =>
+        {
+            var window = new ProjectPickerWindow(store, _ => { }, NovelWorkspace.Single(novels));
+            window.Show();
+            try
+            {
+                var list = window.FindControl<ListBox>("NovelList")!;
+                var search = window.FindControl<TextBox>("SearchBox")!;
+                PumpUntil(() => list.ItemCount == 2, "项目加载");
+
+                search.Text = "二进制";
+                PumpUntil(() => list.ItemCount == 1, "标题过滤");
+                Assert.Contains("二进制", list.SelectedItem!.ToString(), StringComparison.Ordinal);
+
+                search.Text = "不存在";
+                PumpUntil(() => list.ItemCount == 0, "无匹配过滤");
+                Assert.True(window.FindControl<Border>("EmptyNote")!.IsVisible);
+                Assert.Equal("没有匹配的小说", window.FindControl<TextBlock>("EmptyTitle")!.Text);
+
+                search.Text = "";
+                PumpUntil(() => list.ItemCount == 2, "清空过滤");
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    private static void PumpUntil(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (condition())
+                return;
+            Thread.Sleep(10);
+        }
+        Assert.Fail($"等待超时：{what}");
+    }
+
     private static void Pump()
     {
         for (var i = 0; i < 20; i++)

@@ -6,29 +6,41 @@
   x:Name="ConfirmDialogWindow"
   Title="确认操作"
   Width="420"
-  Height="200"
   MinWidth="400"
   MinHeight="150"
+  MaxHeight="520"
+  SizeToContent="Height"
   CanResize="False"
   WindowStartupLocation="CenterOwner"
   Background="{DynamicResource BrushLinen}"
   motion:Motion.Enter="True"
 >
-  <!-- 文本顶置 · 动作条钉在右下（StackPanel 根会让按钮随内容上浮，底部留空） -->
+  <!-- 文本顶置 · 动作条钉在右下；长文案可滚动/可复制，不再固定 200 高。 -->
   <Grid RowDefinitions="*,Auto" Margin="24,20,24,20">
-    <TextBlock
-      x:Name="ConfirmText"
+    <ScrollViewer
       Grid.Row="0"
-      VerticalAlignment="Top"
-      FontSize="14"
-      Foreground="{DynamicResource BrushForestInk}"
-      TextWrapping="Wrap"
-      LineHeight="21"
-    />
-    <StackPanel Grid.Row="1" Spacing="16">
+      MaxHeight="360"
+      HorizontalScrollBarVisibility="Disabled"
+      VerticalScrollBarVisibility="Auto"
+    >
+      <SelectableTextBlock
+        x:Name="ConfirmText"
+        FontSize="14"
+        Foreground="{DynamicResource BrushForestInk}"
+        TextWrapping="Wrap"
+        LineHeight="21"
+      />
+    </ScrollViewer>
+    <StackPanel Grid.Row="1" Spacing="16" Margin="0,12,0,0">
       <Border Height="1" Background="{DynamicResource BrushMist}" />
       <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
-        <Button x:Name="CancelButton" Classes="Ghost" Content="取消" Click="CancelButton_OnClick" />
+        <Button
+          x:Name="CancelButton"
+          Classes="Ghost"
+          Content="取消"
+          IsCancel="True"
+          Click="CancelButton_OnClick"
+        />
         <Button x:Name="OkButton" Classes="Danger" Content="确认删除" Click="OkButton_OnClick" />
       </StackPanel>
     </StackPanel>

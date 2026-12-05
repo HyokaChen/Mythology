@@ -34,4 +34,13 @@
     <!-- Adaline 代码面：必须在第三方样式之后覆盖深色终端皮肤 -->
     <StyleInclude Source="avares://MythDesktop/Styles/MarkdownStyles.axaml" />
   </Application.Styles>
+
+  <!-- macOS 原生应用菜单：替换 Avalonia 默认的 “About Avalonia”，
+       提供标准的关于 / 设置（⌘,）入口；其他平台忽略。 -->
+  <NativeMenu.Menu>
+    <NativeMenu>
+      <NativeMenuItem Header="关于 Mythology" Click="AboutMenuItem_OnClick" />
+      <NativeMenuItem Header="设置…" Gesture="Meta+OemComma" Click="PreferencesMenuItem_OnClick" />
+    </NativeMenu>
+  </NativeMenu.Menu>
 </Application>

@@ -59,9 +59,12 @@ public partial class EntityFilterDialog : Window
         };
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
-                Close();
+            if (e.Key != Key.Escape)
+                return;
+            Close();
+            e.Handled = true;
         };
+        Opened += (_, _) => _primaryBox.Focus();
     }
 
     /// <summary>一行维度：Eyebrow 标签 + Adaline 下拉（预选当前值）。</summary>

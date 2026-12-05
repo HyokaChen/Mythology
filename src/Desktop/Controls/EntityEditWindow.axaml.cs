@@ -57,6 +57,15 @@ public partial class EntityEditWindow : Window
 
     private Entity? _entity;
 
+    /// <summary>表单是否被用户改过（关闭时用于未保存保护）。</summary>
+    private bool _isDirty;
+
+    /// <summary>初始回填/候选加载期间不把程序化赋值算成用户修改。</summary>
+    private bool _suppressDirty = true;
+
+    private bool _closeConfirmed;
+    private bool _closePromptActive;
+
     /// <summary>manual 状态变更的生效章(来自当前章检查目标;null = 不指定)。</summary>
     private readonly string? _effectiveChapterId;
 
@@ -126,20 +135,87 @@ public partial class EntityEditWindow : Window
                 ChapterEditScope.Content => "编辑章节内容",
                 _ => Title,
             };
-        FooterLabel.Text = $"编辑{EntityFieldRegistry.Label(_type)}";
+        FooterLabel.Text = $"编辑{EntityFieldRegistry.Label(_type)} · Ctrl/⌘S 保存";
         if (_relationsSection is not null)
-            _relationsSection.PendingChanged += UpdateFooterLabel;
+            _relationsSection.PendingChanged += MarkDirty;
 
         BuildWindow();
 
         CancelButton.Click += (_, _) => Close();
         SaveButton.Click += async (_, _) => await SaveAsync();
-        // Esc 关闭（与其余对话框 / TUI EntityEditDialog 同口径）
-        KeyDown += (_, e) =>
+        // Esc 关闭；Ctrl/⌘S 保存（与其余编辑窗同口径）
+        KeyDown += async (_, e) =>
         {
-            if (e.Key == Key.Escape)
-                Close();
+            if (ImeGuard.IsComposing(this))
+                return;
+            if (e.Key == Key.S && e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
+            {
+                e.Handled = true;
+                await SaveAsync();
+                return;
+            }
+            if (e.Key != Key.Escape)
+                return;
+            Close();
+            e.Handled = true;
         };
+        Closing += OnClosing;
+    }
+
+    /// <summary>
+    /// 表单/关联有未保存修改时，关闭（Esc / 红绿灯 / 取消）先确认保存。
+    /// 确认后置 _closeConfirmed 再 Close，让 Motion 的全局退场动画正常接管第二次关闭。
+    /// </summary>
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (
+            e.CloseReason
+            is WindowCloseReason.ApplicationShutdown
+                or WindowCloseReason.OSShutdown
+                or WindowCloseReason.OwnerWindowClosing
+        )
+            return;
+
+        if (_closeConfirmed || !_isDirty)
+            return;
+
+        e.Cancel = true;
+        if (_closePromptActive)
+            return;
+
+        _closePromptActive = true;
+        try
+        {
+            var choice = await new SaveChangesWindow(
+                $"「{Title}」有未保存的修改",
+                "关闭前是否保存？",
+                "保存并关闭"
+            ).ShowAsync(this);
+
+            switch (choice)
+            {
+                case SaveChangesChoice.Save:
+                    await SaveAsync();
+                    break;
+                case SaveChangesChoice.Discard:
+                    _closeConfirmed = true;
+                    Close();
+                    break;
+            }
+        }
+        finally
+        {
+            _closePromptActive = false;
+        }
+    }
+
+    /// <summary>用户修改任一表单控件：置脏并刷新底部状态。</summary>
+    private void MarkDirty()
+    {
+        if (_suppressDirty)
+            return;
+        _isDirty = true;
+        UpdateFooterLabel();
     }
 
     /// <summary>构建窗口内容（TabControl + 字段表单 + 底部按钮）。</summary>
@@ -263,6 +339,23 @@ public partial class EntityEditWindow : Window
         };
         _fields[def.Prop] = editor;
 
+        // 所有可编辑控件变更都置脏；初始回填由 _suppressDirty 屏蔽。
+        switch (editor)
+        {
+            case TextBox textBox:
+                textBox.TextChanged += (_, _) => MarkDirty();
+                break;
+            case ComboBox comboBox:
+                comboBox.SelectionChanged += (_, _) => MarkDirty();
+                break;
+            case CheckBox checkBox:
+                checkBox.IsCheckedChanged += (_, _) => MarkDirty();
+                break;
+            case GenrePicker picker:
+                picker.SelectionChanged += (_, _) => MarkDirty();
+                break;
+        }
+
         var wrapper = new StackPanel { Spacing = 6 };
         wrapper.Children.Add(label);
         wrapper.Children.Add(editor);
@@ -340,6 +433,7 @@ public partial class EntityEditWindow : Window
                 {
                     if (e.Property == ToggleButton.IsCheckedProperty)
                         UpdateMultiSelectSummary(def.Prop);
+                    MarkDirty();
                 };
                 boxes.Add((id, box));
                 panel.Children.Add(box);
@@ -692,6 +786,12 @@ public partial class EntityEditWindow : Window
         {
             await new MessageBox("加载失败", ex.Message).ShowDialogAsync(this);
         }
+        finally
+        {
+            // 初始回填/候选勾选完成后，用户改动才开始置脏。
+            _suppressDirty = false;
+            UpdateFooterLabel();
+        }
     }
 
     /// <summary>
@@ -752,8 +852,12 @@ public partial class EntityEditWindow : Window
     private void UpdateFooterLabel()
     {
         var count = _relationsSection?.PendingEdits.Count ?? 0;
+        var dirty = _isDirty ? " · 未保存" : "";
+        var hint = " · Ctrl/⌘S 保存";
         FooterLabel.Text =
-            count > 0 ? $"关联改动 {count} 项" : $"编辑{EntityFieldRegistry.Label(_type)}";
+            count > 0
+                ? $"关联改动 {count} 项{dirty}{hint}"
+                : $"编辑{EntityFieldRegistry.Label(_type)}{dirty}{hint}";
     }
 
     /// <summary>按类型加载实体。</summary>
@@ -938,6 +1042,8 @@ public partial class EntityEditWindow : Window
 
             if (!await SaveEntityAsync(_entity))
                 return; // 生命周期对话框取消：窗口保留，用户可继续编辑或关闭
+            _isDirty = false;
+            _closeConfirmed = true;
             Close();
         }
         catch (Exception ex)

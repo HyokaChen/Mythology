@@ -343,6 +343,34 @@ public sealed class UiConfig
     /// <summary>设定面板列宽（px；280–720，默认 320）。</summary>
     public double OutlinePanelWidth { get; set; } = DefaultOutlinePanelWidth;
 
+    /// <summary>主窗正常态宽度/高度（px，启动恢复）。</summary>
+    public double WindowWidth { get; set; } = DefaultWindowWidth;
+
+    public double WindowHeight { get; set; } = DefaultWindowHeight;
+
+    /// <summary>主窗正常态位置（int.MinValue = 未记录，交给系统居中）。</summary>
+    public int WindowX { get; set; } = int.MinValue;
+
+    public int WindowY { get; set; } = int.MinValue;
+
+    /// <summary>上次关闭时是否最大化。</summary>
+    public bool WindowMaximized { get; set; } = true;
+
+    public const double DefaultWindowWidth = 1280;
+    public const double DefaultWindowHeight = 820;
+    public const double MinWindowWidth = 1080;
+    public const double MinWindowHeight = 680;
+
+    public static double ClampWindowWidth(double width) =>
+        double.IsFinite(width) && width > 0
+            ? Math.Clamp(width, MinWindowWidth, 10000)
+            : DefaultWindowWidth;
+
+    public static double ClampWindowHeight(double height) =>
+        double.IsFinite(height) && height > 0
+            ? Math.Clamp(height, MinWindowHeight, 10000)
+            : DefaultWindowHeight;
+
     /// <summary>默认列宽（与 MainWindow.axaml 的初始列宽一致）。</summary>
     public const double DefaultOutlinePanelWidth = 320;
 
@@ -373,12 +401,71 @@ public sealed class UiConfig
             )
         )
             config.OutlinePanelWidth = ClampWidth(width);
+
+        config.WindowWidth = ParseDouble(
+            dict,
+            "window-width",
+            ClampWindowWidth,
+            DefaultWindowWidth
+        );
+        config.WindowHeight = ParseDouble(
+            dict,
+            "window-height",
+            ClampWindowHeight,
+            DefaultWindowHeight
+        );
+        config.WindowX = ParseInt(dict, "window-x", int.MinValue);
+        config.WindowY = ParseInt(dict, "window-y", int.MinValue);
+        if (
+            dict.TryGetValue("window-maximized", out var maximizedVal)
+            && bool.TryParse(
+                Convert.ToString(maximizedVal, System.Globalization.CultureInfo.InvariantCulture),
+                out var maximized
+            )
+        )
+            config.WindowMaximized = maximized;
+
         return config;
     }
 
+    private static double ParseDouble(
+        Dictionary<string, object?> dict,
+        string key,
+        Func<double, double> clamp,
+        double fallback
+    ) =>
+        dict.TryGetValue(key, out var value)
+        && double.TryParse(
+            Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var parsed
+        )
+            ? clamp(parsed)
+            : fallback;
+
+    private static int ParseInt(Dictionary<string, object?> dict, string key, int fallback) =>
+        dict.TryGetValue(key, out var value)
+        && int.TryParse(
+            Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var parsed
+        )
+            ? parsed
+            : fallback;
+
     /// <summary>转换为字典。</summary>
     public Dictionary<string, object?> ToDict() =>
-        new() { ["outline-panel-width"] = OutlinePanelWidth };
+        new()
+        {
+            ["outline-panel-width"] = OutlinePanelWidth,
+            ["window-width"] = WindowWidth,
+            ["window-height"] = WindowHeight,
+            ["window-x"] = WindowX,
+            ["window-y"] = WindowY,
+            ["window-maximized"] = WindowMaximized,
+        };
 }
 
 public sealed class ContextManagementConfig

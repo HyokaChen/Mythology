@@ -11,6 +11,7 @@ namespace Desktop.Controls;
 public partial class ConfirmDeleteWindow : Window
 {
     private readonly Func<Task> _onConfirm;
+    private bool _submitting;
 
     public ConfirmDeleteWindow(string label, string entityName, Func<Task> onConfirm)
     {
@@ -19,6 +20,8 @@ public partial class ConfirmDeleteWindow : Window
 
         Title = $"删除{label}";
         ConfirmText.Text = $"确定要删除{label}「{entityName}」吗？\n此操作不可撤销。";
+
+        Opened += (_, _) => CancelButton.Focus();
 
         KeyDown += (_, e) =>
         {
@@ -40,7 +43,23 @@ public partial class ConfirmDeleteWindow : Window
         Avalonia.Interactivity.RoutedEventArgs e
     )
     {
-        Close();
-        await _onConfirm();
+        if (_submitting)
+            return;
+        _submitting = true;
+        DeleteButton.IsEnabled = false;
+        try
+        {
+            await _onConfirm();
+            Close();
+        }
+        catch (Exception ex)
+        {
+            await new MessageBox("删除失败", ex.Message).ShowDialogAsync(this);
+        }
+        finally
+        {
+            _submitting = false;
+            DeleteButton.IsEnabled = true;
+        }
     }
 }

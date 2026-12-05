@@ -52,6 +52,7 @@
       Grid.Row="0"
       Classes="Adaline"
       PlaceholderText="搜索命令…"
+      AutomationProperties.Name="搜索命令"
       FontSize="14"
       Padding="12,8"
       TextChanged="SearchInput_OnTextChanged"
@@ -66,7 +67,7 @@
           <Border
             Padding="12,9"
             HorizontalAlignment="Left"
-            Width="{Binding #CommandTable.Bounds.Width}"
+            Width="{Binding #CommandScroll.Bounds.Width}"
           >
             <Grid ColumnDefinitions="18,170,*,84">
               <TextBlock Grid.Column="1" Text="命令" Classes="Eyebrow" />
@@ -83,11 +84,17 @@
         </StackPanel>
 
         <ScrollViewer
+          x:Name="CommandScroll"
           Grid.Row="1"
           HorizontalScrollBarVisibility="Disabled"
           VerticalScrollBarVisibility="Auto"
         >
           <ItemsControl x:Name="CommandTable" motion:Motion.Stagger="True">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="controls:PaletteCommand">
                 <Button
@@ -162,7 +169,7 @@
     <!-- 底部提示 -->
     <TextBlock
       Grid.Row="2"
-      Text="↑↓ 移动 · Enter 执行 · 单击行执行 · Esc 关闭"
+      Text="↑↓ / PgUp PgDn 移动 · Enter 执行 · Esc 关闭"
       Classes="Tag"
       Foreground="{DynamicResource BrushSageMist}"
       Margin="2,8,0,0"

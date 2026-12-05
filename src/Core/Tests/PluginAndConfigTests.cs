@@ -41,16 +41,30 @@ public class PluginAndConfigTests : IAsyncDisposable
         var config = store.Load();
         config.Providers.Default = "custom:商汤";
         config.Ui.OutlinePanelWidth = 480;
+        config.Ui.WindowWidth = 1440;
+        config.Ui.WindowHeight = 900;
+        config.Ui.WindowX = -120;
+        config.Ui.WindowY = 40;
+        config.Ui.WindowMaximized = false;
         await store.SaveAsync(config);
 
         var reloaded = store.Load();
         Assert.Equal(480, reloaded.Ui.OutlinePanelWidth);
+        Assert.Equal(1440, reloaded.Ui.WindowWidth);
+        Assert.Equal(900, reloaded.Ui.WindowHeight);
+        Assert.Equal(-120, reloaded.Ui.WindowX);
+        Assert.Equal(40, reloaded.Ui.WindowY);
+        Assert.False(reloaded.Ui.WindowMaximized);
         Assert.Equal("custom:商汤", reloaded.Providers.Default); // 其它节未被覆盖
 
         // 越界值归一（1000 → 720；100 → 280）
         Assert.Equal(720, UiConfig.ClampWidth(1000));
         Assert.Equal(280, UiConfig.ClampWidth(100));
         Assert.Equal(320, UiConfig.ClampWidth(double.NaN));
+        Assert.Equal(1080, UiConfig.ClampWindowWidth(100));
+        Assert.Equal(1280, UiConfig.ClampWindowWidth(double.NaN));
+        Assert.Equal(680, UiConfig.ClampWindowHeight(100));
+        Assert.Equal(820, UiConfig.ClampWindowHeight(double.NaN));
     }
 
     // ══════════════════════════════════════════════════════

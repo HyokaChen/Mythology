@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Core.Data;
 using Core.Vector;
+using Desktop.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Desktop.Controls;
@@ -59,19 +60,74 @@ public partial class NotesWindow : Window
 
         KeyDown += (_, e) =>
         {
+            if (ImeGuard.IsComposing(this))
+                return;
+            if (e.Key == Key.F && e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape)
-                Close();
+            {
+                if (!string.IsNullOrEmpty(SearchBox.Text))
+                {
+                    SearchBox.Text = "";
+                    SearchBox.Focus();
+                }
+                else
+                    Close();
+                e.Handled = true;
+            }
             else if (e.Key == Key.Enter && SelectedNoteId is { } id)
             {
                 _ = OpenEditorAsync(selectedId: id);
                 e.Handled = true;
             }
         };
+        Opened += (_, _) => SearchBox.Focus();
 
         _store.OnEntityChanged += OnEntityChangedAsync;
         Closed += OnClosed;
 
         _ = ReloadAsync();
+    }
+
+    private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e) => Render();
+
+    private void SearchBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(SearchBox))
+            return;
+        switch (e.Key)
+        {
+            case Key.Enter when SelectedNoteId is { } id:
+                _ = OpenEditorAsync(selectedId: id);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                MoveSelection(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSelection(-1);
+                e.Handled = true;
+                break;
+            case Key.Escape when !string.IsNullOrEmpty(SearchBox.Text):
+                SearchBox.Text = "";
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MoveSelection(int delta)
+    {
+        if (NoteList.ItemCount == 0)
+            return;
+        var index = Math.Clamp(NoteList.SelectedIndex + delta, 0, NoteList.ItemCount - 1);
+        NoteList.SelectedIndex = index;
+        NoteList.ScrollIntoView(index);
     }
 
     private string? SelectedNoteId => NoteList.SelectedItem is NoteRow row ? row.Id : null;
@@ -98,14 +154,21 @@ public partial class NotesWindow : Window
         }
     }
 
-    /// <summary>按当前过滤/排序重建列表与详情（Inbox 优先，其后 UpdatedAt 倒序）。</summary>
+    /// <summary>按当前状态/搜索词/排序重建列表与详情（Inbox 优先，其后 UpdatedAt 倒序）。</summary>
     private void Render(string? selectId = null)
     {
         var filterIndex = Math.Max(0, FilterBox.SelectedIndex);
         var filter = Filters[filterIndex].Status;
+        var query = SearchBox.Text?.Trim() ?? "";
+        var previousId = SelectedNoteId;
 
         var visible = _notes
             .Where(n => filter is null || n.Status == filter)
+            .Where(n =>
+                query.Length == 0
+                || n.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || n.Body.Contains(query, StringComparison.OrdinalIgnoreCase)
+            )
             .OrderBy(n => n.Status == NoteStatus.Inbox ? 0 : 1)
             .ThenByDescending(n => n.UpdatedAt)
             .ToList();
@@ -118,7 +181,27 @@ public partial class NotesWindow : Window
         EmptyNote.IsVisible = rows.Count == 0;
         ListCard.IsVisible = rows.Count > 0;
 
-        var targetId = selectId ?? SelectedNoteId;
+        if (rows.Count == 0)
+        {
+            if (_notes.Count == 0)
+            {
+                EmptyTitle.Text = "还没有笔记";
+                EmptyBody.Text =
+                    "点「新建」记下设定 / 桥段 / 伏笔；对话里说「记一下：…」也会自动落候选。";
+            }
+            else if (query.Length > 0)
+            {
+                EmptyTitle.Text = "没有匹配的笔记";
+                EmptyBody.Text = $"没有标题或正文包含「{query}」。清空搜索或换个关键词。";
+            }
+            else
+            {
+                EmptyTitle.Text = "当前状态下没有笔记";
+                EmptyBody.Text = "切换到「全部」或换个状态查看。";
+            }
+        }
+
+        var targetId = selectId ?? previousId;
         var index = targetId is null ? -1 : rows.FindIndex(r => r.Id == targetId);
         if (index < 0 && rows.Count > 0)
             index = 0;

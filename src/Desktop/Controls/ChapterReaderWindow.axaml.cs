@@ -4,8 +4,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Core.Data;
 using Core.Evolution;
+using Desktop.Services;
 using Desktop.Styles;
 using Lucide.Avalonia;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Desktop.Controls;
@@ -74,14 +76,83 @@ public partial class ChapterReaderWindow : Window
         MinWidth = 640;
         MinHeight = 540;
 
+        _readerFontSize = Program.Services?.GetService<DesktopThemeService>()?.ReaderFontSize
+            ?? DesktopThemeService.DefaultReaderFontSize;
+        ApplyReaderFont();
+
         SaveButton.Click += async (_, _) => await SaveAsync();
         CloseButton.Click += (_, _) => Close();
         PrevButton.Click += async (_, _) => await NavigateAsync(-1);
         NextButton.Click += async (_, _) => await NavigateAsync(1);
-        ContentEditor.TextChanged += (_, _) => UpdateDirtyState();
-        KeyDown += OnWindowKeyDown;
+        ContentEditor.TextChanged += (_, _) =>
+        {
+            UpdateDirtyState();
+            _findIndex = -1;
+            if (FindBar.IsVisible)
+                UpdateFindCount();
+        };
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        Closing += OnClosing;
 
         _ = LoadAsync();
+    }
+
+    private bool _closeConfirmed;
+    private bool _closePromptActive;
+    private double _readerFontSize = DesktopThemeService.DefaultReaderFontSize;
+    private int _findIndex = -1;
+    private string _findQuery = "";
+
+    /// <summary>
+    /// 有未保存正文时，关闭（Esc / 红绿灯 / 关闭按钮）先确认保存。
+    /// 第一层 Closing 只负责 veto 并弹确认；确认后置 _closeConfirmed 再 Close，
+    /// 让 Motion 的全局退场动画正常接管第二次关闭。
+    /// </summary>
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (
+            e.CloseReason
+            is WindowCloseReason.ApplicationShutdown
+                or WindowCloseReason.OSShutdown
+                or WindowCloseReason.OwnerWindowClosing
+        )
+            return;
+
+        if (_closeConfirmed || !IsDirty)
+            return;
+
+        // 确认期间再次触发 Close（例如用户连按 Esc）也只保留一个确认框。
+        e.Cancel = true;
+        if (_closePromptActive)
+            return;
+
+        _closePromptActive = true;
+        try
+        {
+            var choice = await new SaveChangesWindow(
+                $"「{_chapter!.Title}」有未保存的修改",
+                "关闭前是否保存？",
+                "保存并关闭"
+            ).ShowAsync(this);
+
+            switch (choice)
+            {
+                case SaveChangesChoice.Save:
+                    if (!await SaveAsync())
+                        return;
+                    _closeConfirmed = true;
+                    Close();
+                    break;
+                case SaveChangesChoice.Discard:
+                    _closeConfirmed = true;
+                    Close();
+                    break;
+            }
+        }
+        finally
+        {
+            _closePromptActive = false;
+        }
     }
 
     /// <summary>正文是否有未落盘修改（与当前章快照逐字比较）。</summary>
@@ -89,20 +160,237 @@ public partial class ChapterReaderWindow : Window
         _chapter is not null
         && !string.Equals(ContentEditor.Text ?? "", _chapter.Content, StringComparison.Ordinal);
 
-    /// <summary>Esc 关闭窗口；Cmd/Ctrl+S 保存。</summary>
+    /// <summary>Esc 关闭查找（优先）或窗口；Alt+←/→ 翻章；Cmd/Ctrl+S 保存；Cmd/Ctrl+F 查找；Cmd/Ctrl +/-/0 字号。</summary>
     private async void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeGuard.IsComposing(this))
+            return;
+
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            Close();
+            if (FindBar.IsVisible)
+                CloseFind();
+            else
+                Close();
             return;
         }
-        if (e.Key == Key.S && (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0)
+
+        if (
+            e.Key == Key.Enter
+            && FindBar.IsVisible
+            && (FindBox.IsFocused || ReferenceEquals(e.Source, this))
+        )
         {
+            Find(forward: !e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             e.Handled = true;
-            await SaveAsync();
+            return;
         }
+
+        var command = e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers);
+        if (!command && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            if (e.Key == Key.Left)
+            {
+                e.Handled = true;
+                await NavigateAsync(-1);
+            }
+            else if (e.Key == Key.Right)
+            {
+                e.Handled = true;
+                await NavigateAsync(1);
+            }
+            return;
+        }
+
+        if (!command)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.F:
+                OpenFind();
+                e.Handled = true;
+                break;
+            case Key.S:
+                e.Handled = true;
+                await SaveAsync();
+                break;
+            case Key.OemPlus:
+            case Key.Add:
+                SetReaderFont(_readerFontSize + 1);
+                e.Handled = true;
+                break;
+            case Key.OemMinus:
+            case Key.Subtract:
+                SetReaderFont(_readerFontSize - 1);
+                e.Handled = true;
+                break;
+            case Key.D0:
+            case Key.NumPad0:
+                SetReaderFont(DesktopThemeService.DefaultReaderFontSize);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void OpenFind()
+    {
+        FindBar.IsVisible = true;
+        FindBox.Focus();
+        FindBox.SelectAll();
+        UpdateFindCount();
+    }
+
+    private void CloseFind()
+    {
+        FindBar.IsVisible = false;
+        FindCountText.Text = "";
+        _findIndex = -1;
+        ContentEditor.Focus();
+    }
+
+    private void FindBox_OnTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        _findQuery = FindBox.Text?.Trim() ?? "";
+        _findIndex = -1;
+        UpdateFindCount();
+    }
+
+    private void FindBox_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(FindBox))
+            return;
+        switch (e.Key)
+        {
+            case Key.Escape:
+                CloseFind();
+                e.Handled = true;
+                break;
+            case Key.Enter when e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+                Find(forward: false);
+                e.Handled = true;
+                break;
+            case Key.Enter:
+                Find(forward: true);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void FindPrev_OnClick(object? sender, RoutedEventArgs e) => Find(forward: false);
+
+    private void FindNext_OnClick(object? sender, RoutedEventArgs e) => Find(forward: true);
+
+    private void FindClose_OnClick(object? sender, RoutedEventArgs e) => CloseFind();
+
+    /// <summary>查找下一个/上一个（循环）；选中匹配但把焦点留在查找框，Enter 可连续跳。</summary>
+    private void Find(bool forward)
+    {
+        var text = ContentEditor.Text ?? "";
+        var query = _findQuery;
+        if (query.Length == 0 || text.Length == 0)
+        {
+            UpdateFindCount();
+            return;
+        }
+
+        var step = Math.Max(1, query.Length);
+        int index;
+        if (forward)
+        {
+            var start = _findIndex < 0 ? 0 : Math.Min(_findIndex + step, text.Length);
+            index = text.IndexOf(query, start, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                index = text.IndexOf(query, 0, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            var before = _findIndex <= 0 ? text.Length : _findIndex;
+            index = FindPreviousIndex(text, query, before);
+            if (index < 0)
+                index = FindPreviousIndex(text, query, text.Length);
+        }
+
+        if (index < 0)
+        {
+            _findIndex = -1;
+            UpdateFindCount();
+            return;
+        }
+
+        _findIndex = index;
+        ContentEditor.Focus();
+        ContentEditor.SelectionStart = index;
+        ContentEditor.SelectionEnd = index + query.Length;
+        FindBox.Focus();
+        FindBox.SelectAll();
+        UpdateFindCount();
+    }
+
+    private static int FindPreviousIndex(string text, string query, int before)
+    {
+        var previous = -1;
+        var position = 0;
+        while (position <= text.Length - query.Length)
+        {
+            var index = text.IndexOf(query, position, StringComparison.OrdinalIgnoreCase);
+            if (index < 0 || index >= before)
+                break;
+            previous = index;
+            position = index + Math.Max(1, query.Length);
+        }
+        return previous;
+    }
+
+    private void UpdateFindCount()
+    {
+        var query = _findQuery;
+        if (query.Length == 0)
+        {
+            FindCountText.Text = "";
+            return;
+        }
+
+        var text = ContentEditor.Text ?? "";
+        var total = 0;
+        var current = 0;
+        var position = 0;
+        while (position <= text.Length - query.Length)
+        {
+            var index = text.IndexOf(query, position, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                break;
+            total++;
+            if (index == _findIndex)
+                current = total;
+            position = index + Math.Max(1, query.Length);
+        }
+
+        FindCountText.Text =
+            total == 0 ? "无匹配"
+            : _findIndex < 0 ? $"0/{total}"
+            : $"{current}/{total}";
+    }
+
+    private void ApplyReaderFont()
+    {
+        ContentEditor.FontSize = _readerFontSize;
+        ContentEditor.LineHeight = Math.Round(_readerFontSize * 1.6, 1);
+    }
+
+    private void SetReaderFont(double size)
+    {
+        var clamped = Math.Clamp(
+            size,
+            DesktopThemeService.MinReaderFontSize,
+            DesktopThemeService.MaxReaderFontSize
+        );
+        if (Math.Abs(clamped - _readerFontSize) < 0.01)
+            return;
+        _readerFontSize = clamped;
+        ApplyReaderFont();
+        Program.Services?.GetService<DesktopThemeService>()?.SetReaderFontSize(clamped);
     }
 
     /// <summary>

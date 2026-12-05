@@ -449,6 +449,21 @@ public sealed class SettingsViewModel : ViewModelBase
                 return;
             svc.SetDark(value);
             this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(FollowSystemTheme));
+        }
+    }
+
+    /// <summary>跟随系统浅/深色（手动切主题会自动关闭跟随）。</summary>
+    public bool FollowSystemTheme
+    {
+        get => ThemeService?.IsFollowingSystem ?? false;
+        set
+        {
+            if (ThemeService is not { } svc || svc.IsFollowingSystem == value)
+                return;
+            svc.SetFollowSystem(value);
+            this.RaisePropertyChanged();
+            this.RaisePropertyChanged(nameof(IsDarkTheme));
         }
     }
 

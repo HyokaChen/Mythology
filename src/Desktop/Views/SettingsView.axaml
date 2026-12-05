@@ -970,6 +970,26 @@
             <Border Classes="Card" Padding="16,14">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="跟随系统" FontSize="14" />
+                  <TextBlock
+                    Text="系统切到深色时自动使用 Slate Hollow；手动切主题会关闭跟随"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageGray}"
+                    TextWrapping="Wrap"
+                  />
+                </StackPanel>
+                <ToggleSwitch
+                  x:Name="FollowSystemSwitch"
+                  Grid.Column="1"
+                  IsChecked="{Binding FollowSystemTheme}"
+                  VerticalAlignment="Center"
+                />
+              </Grid>
+            </Border>
+
+            <Border Classes="Card" Padding="16,14">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
                   <TextBlock Text="深色主题" FontSize="14" />
                   <TextBlock
                     Text="夜空墨绿（Slate Hollow）深色变体 · 浅色为 Adaline 纸感"
@@ -979,8 +999,10 @@
                   />
                 </StackPanel>
                 <ToggleSwitch
+                  x:Name="ThemeSwitch"
                   Grid.Column="1"
                   IsChecked="{Binding IsDarkTheme}"
+                  IsEnabled="{Binding !FollowSystemTheme}"
                   VerticalAlignment="Center"
                 />
               </Grid>
@@ -998,6 +1020,7 @@
                   />
                 </StackPanel>
                 <ToggleSwitch
+                  x:Name="ReducedMotionSwitch"
                   Grid.Column="1"
                   IsChecked="{Binding IsReducedMotion}"
                   VerticalAlignment="Center"
@@ -1006,7 +1029,7 @@
             </Border>
 
             <TextBlock
-              Text="快捷键 Ctrl+T · /theme dark|light|toggle 亦可切换"
+              Text="快捷键 Ctrl/⌘T · /theme dark|light|toggle 亦可切换"
               FontSize="11"
               Foreground="{DynamicResource BrushSageMist}"
             />
@@ -1446,9 +1469,29 @@
       Padding="20,12"
       Background="{DynamicResource BrushBone}"
     >
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBox
+            x:Name="SettingsSearchBox"
+            Width="220"
+            Height="32"
+            FontSize="12"
+            PlaceholderText="搜索设置项… Enter 定位"
+            TextChanged="SettingsSearchBox_OnTextChanged"
+            KeyDown="SettingsSearchBox_OnKeyDown"
+            AutomationProperties.Name="搜索设置项"
+          />
+          <TextBlock
+            x:Name="SettingsSearchCount"
+            FontFamily="{StaticResource FontMono}"
+            FontSize="10"
+            Foreground="{DynamicResource BrushSageGray}"
+            VerticalAlignment="Center"
+          />
+        </StackPanel>
         <TextBlock
-          Grid.Column="0"
+          Grid.Column="1"
+          Margin="16,0,0,0"
           FontFamily="{StaticResource FontMono}"
           FontSize="11"
           Foreground="{DynamicResource BrushSageGray}"
@@ -1459,11 +1502,12 @@
           motion:Motion.Fade="True"
         />
         <Button
-          Grid.Column="1"
+          Grid.Column="2"
           Classes="Primary"
           Margin="16,0,0,0"
           Command="{Binding SaveCommand}"
           Content="保存并生效"
+          ToolTip.Tip="保存并生效（Ctrl/⌘S）"
         />
       </Grid>
     </Border>

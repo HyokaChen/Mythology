@@ -63,6 +63,10 @@ public partial class AskUserWindow : Window
         Opened += (_, _) => _editors.FirstOrDefault()?.Focus();
         KeyDown += (_, e) =>
         {
+            // 组合串未上屏时 Enter/Esc 属于输入法候选词操作，不能提交/取消整组问题。
+            if (ImeGuard.IsComposing(this))
+                return;
+
             switch (e.Key)
             {
                 case Key.Escape:

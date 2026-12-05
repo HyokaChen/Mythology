@@ -1,10 +1,13 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Core.Data;
+using Desktop.Services;
 using Microsoft.Extensions.Logging;
 
 namespace Desktop.Controls;
@@ -72,6 +75,7 @@ public partial class WorldRulePanel : UserControl
         _store = store;
         _novelId = novelId;
         InitializeComponent();
+        KeyDown += OnFormKeyDown;
 
         _ruleFilter = RuleCategoryFilter;
         _settingFilter = SettingCategoryFilter;
@@ -200,6 +204,7 @@ public partial class WorldRulePanel : UserControl
                 "行动/状态 token 只匹配结构化字段（角色 Tags/Abilities/Status、组织 Type/Goal、地点 Type/Atmosphere、道具 Type/Description）；数值指标来自各实体的 Metrics。不从正文猜。"
             )
         );
+        host.Children.Add(Hint("Esc 取消 · Ctrl/⌘Enter 保存"));
         host.Children.Add(
             Buttons(("取消", CancelRule_OnClick, false), ("保存", SaveRule_OnClick, true))
         );
@@ -235,6 +240,7 @@ public partial class WorldRulePanel : UserControl
         AddRow(host, "领域", _settingCategory);
         AddRow(host, "标题", _settingTitle);
         AddRow(host, "正文", _settingContent);
+        host.Children.Add(Hint("Esc 取消 · Ctrl/⌘Enter 保存"));
         host.Children.Add(
             Buttons(("取消", CancelSetting_OnClick, false), ("保存", SaveSetting_OnClick, true))
         );
@@ -441,6 +447,7 @@ public partial class WorldRulePanel : UserControl
             PopulateRuleForm(rule);
             RuleFormScroll.IsVisible = true;
             ViewTabs.SelectedIndex = 0;
+            FocusRuleForm();
         }
         else
         {
@@ -448,6 +455,7 @@ public partial class WorldRulePanel : UserControl
             PopulateSettingForm(rule);
             SettingFormScroll.IsVisible = true;
             ViewTabs.SelectedIndex = 1;
+            FocusSettingForm();
         }
     }
 
@@ -456,6 +464,7 @@ public partial class WorldRulePanel : UserControl
         ResetRuleForm();
         RuleFormScroll.IsVisible = true;
         ViewTabs.SelectedIndex = 0;
+        FocusRuleForm();
     }
 
     private void NewSetting_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -463,21 +472,79 @@ public partial class WorldRulePanel : UserControl
         ResetSettingForm();
         SettingFormScroll.IsVisible = true;
         ViewTabs.SelectedIndex = 1;
+        FocusSettingForm();
     }
 
-    private void CancelRule_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void CancelRule_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        CancelRuleEditing();
+
+    private void CancelSetting_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        CancelSettingEditing();
+
+    private void CancelRuleEditing()
     {
         _editingRule = null;
         RuleFormScroll.IsVisible = false;
     }
 
-    private void CancelSetting_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void CancelSettingEditing()
     {
         _editingSetting = null;
         SettingFormScroll.IsVisible = false;
     }
 
-    private async void SaveRule_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    /// <summary>
+    /// 表单键盘：Esc 只关当前 Tab 的表单（未打开表单时让设置窗处理 Esc）；
+    /// Ctrl/⌘+Enter 保存当前表单，避免长正文里误触 Enter。
+    /// </summary>
+    private async void OnFormKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ImeGuard.IsComposing(this))
+            return;
+
+        var ruleActive = ViewTabs.SelectedIndex == 0 && RuleFormScroll.IsVisible;
+        var settingActive = ViewTabs.SelectedIndex == 1 && SettingFormScroll.IsVisible;
+
+        if (e.Key == Key.Escape)
+        {
+            if (ruleActive)
+            {
+                CancelRuleEditing();
+                e.Handled = true;
+            }
+            else if (settingActive)
+            {
+                CancelSettingEditing();
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (e.Key != Key.Enter || !e.KeyModifiers.HasFlag(ShortcutFormatter.CommandModifiers))
+            return;
+
+        if (ruleActive)
+        {
+            e.Handled = true;
+            await SaveRuleAsync();
+        }
+        else if (settingActive)
+        {
+            e.Handled = true;
+            await SaveSettingAsync();
+        }
+    }
+
+    private void FocusRuleForm() =>
+        Dispatcher.UIThread.Post(() => _ruleDescription.Focus(), DispatcherPriority.Loaded);
+
+    private void FocusSettingForm() =>
+        Dispatcher.UIThread.Post(() => _settingTitle.Focus(), DispatcherPriority.Loaded);
+
+    private async void SaveRule_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        await SaveRuleAsync();
+
+    private async Task SaveRuleAsync()
     {
         using var _ = Core.Evolution.OntologyWriteContext.BeginUser();
         var presetIndex = _preset.SelectedIndex;
@@ -568,7 +635,12 @@ public partial class WorldRulePanel : UserControl
         }
     }
 
-    private async void SaveSetting_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void SaveSetting_OnClick(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e
+    ) => await SaveSettingAsync();
+
+    private async Task SaveSettingAsync()
     {
         using var _ = Core.Evolution.OntologyWriteContext.BeginUser();
         var rule = new WorldRule

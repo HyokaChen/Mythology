@@ -114,6 +114,9 @@ public partial class ModelQuickSwitchWindow : Window
 
     private void SearchInput_OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeGuard.IsComposing(this))
+            return;
+
         if (e.Key is Key.Down or Key.Up or Key.Enter or Key.Escape)
             HandleNavigation(e); // 输入框内也响应导航/执行/关闭
     }
@@ -139,6 +142,9 @@ public partial class ModelQuickSwitchWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeGuard.IsComposing(this))
+            return;
+
         if (e.Key == Key.Escape)
         {
             Close();
