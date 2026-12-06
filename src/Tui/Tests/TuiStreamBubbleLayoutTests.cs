@@ -1,6 +1,7 @@
 using Tui.Controls;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;
+using XenoAtom.Terminal.UI.Geometry;
 using Xunit;
 
 namespace Tui.Tests;
@@ -52,4 +53,41 @@ public sealed class TuiStreamBubbleLayoutTests : TerminalUiFixture
         var afterContent = await OnUiAsync(() => _flow.Items[0].Content);
         Assert.Same(content, afterContent);
     }
+
+    [Fact]
+    public async Task ReplacingOneItem_KeepsOtherDocumentsAndUpdatesExtent()
+    {
+        await OnUiAsync(() =>
+        {
+            for (var i = 0; i < 3; i++)
+                _flow.Items.Add(MakeItem($"history {i}"));
+            return true;
+        });
+        await WaitUntilAsync(
+            async () =>
+                await OnUiAsync(() => _flow.Items.Count == 3 && _flow.Scroll.ExtentHeight > 0),
+            "三条历史完成布局"
+        );
+
+        var before = await OnUiAsync(() => _flow.Scroll.ExtentHeight);
+        await OnUiAsync(() =>
+        {
+            _flow.Items[1] = MakeItem(new string('x', 1200));
+            return true;
+        });
+        await WaitUntilAsync(
+            async () => await OnUiAsync(() => _flow.Scroll.ExtentHeight > before),
+            "替换中间项后布局扩展"
+        );
+
+        Assert.Equal(3, await OnUiAsync(() => _flow.Items.Count));
+    }
+
+    private static DocumentFlowItem MakeItem(string text) =>
+        new()
+        {
+            Content = new FlowDocument().Add(new Markup(text).Wrap(true)),
+            Alignment = DocumentFlowAlignment.Stretch,
+            Padding = new Thickness(3, 1, 3, 1),
+        };
 }
