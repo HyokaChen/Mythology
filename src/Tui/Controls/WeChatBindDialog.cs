@@ -74,8 +74,7 @@ public sealed class WeChatBindDialog(WeChatChannelService channel)
         );
 
         // 状态事件来自后台线程：经 UiDispatch 回 UI 线程再改 State（State 有线程亲和）
-        void OnStatusChanged() =>
-            UiDispatch.PostIfAttached(() =>
+        void OnStatusChanged() => UiDispatch.PostIfAttached(dialog, () =>
             {
                 var snapshot = channel.Status.Snapshot;
                 qrState.Value = RenderQr(snapshot);
@@ -120,7 +119,7 @@ public sealed class WeChatBindDialog(WeChatChannelService channel)
             statusState.Value = "✅ 绑定成功";
             // 让"成功"可见一瞬再关框（与 CloudLoginDialog 同节奏）
             await Task.Delay(800, CancellationToken.None).ConfigureAwait(false);
-            UiDispatch.PostIfAttached(dialog.Close);
+            UiDispatch.PostIfAttached(dialog, dialog.Close);
         }
         catch (OperationCanceledException)
         {
@@ -128,7 +127,7 @@ public sealed class WeChatBindDialog(WeChatChannelService channel)
         }
         catch (Exception ex)
         {
-            UiDispatch.PostIfAttached(() => statusState.Value = $"❗ {ex.Message}");
+            UiDispatch.PostIfAttached(dialog, () => statusState.Value = $"❗ {ex.Message}");
         }
     }
 

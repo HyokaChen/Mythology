@@ -49,6 +49,9 @@ public abstract class TerminalUiFixture : IAsyncLifetime
     /// <summary>裸 <see cref="TerminalApp"/> 形状下由基类创建的应用（自带应用的类保持 null）。</summary>
     protected TerminalApp? App { get; private set; }
 
+    /// <summary>当前运行的应用；自带应用的夹具覆写此属性以暴露它。</summary>
+    protected virtual TerminalApp? RunningApp => App;
+
     /// <summary>
     /// 构造根视觉（「裸 <see cref="TerminalApp"/>」形状）。与 <see cref="CreateAppRunner"/> 二选一覆盖。
     /// </summary>
@@ -200,6 +203,8 @@ public abstract class TerminalUiFixture : IAsyncLifetime
         var ct = _cts.Token;
         _runTask = Task.Run(() => runApp(ct));
 
+        await WaitUntilAsync(() => RunningApp is not null, "TerminalApp 已暴露", 20_000);
+        await WaitForAppStartedAsync(RunningApp!);
         await WaitUntilAsync(DispatcherAttached, "TerminalApp 启动（Dispatcher 已附加）");
         // 已绑定 != 已开始泵消息：再等一次「能往返投递」，否则首个 OnUiAsync 会落到测试线程上执行
         await WaitUntilAsync(DispatcherReadyAsync, "TerminalApp 就绪（Dispatcher 可往返投递）");
@@ -228,12 +233,36 @@ public abstract class TerminalUiFixture : IAsyncLifetime
         }
     }
 
+    private static Dispatcher? s_uiDispatcher;
+
+    /// <summary>测试线程使用的 UI dispatcher；3.12 起每个 app 一个，不能依赖线程本地 Current。</summary>
+    internal static Dispatcher Ui => s_uiDispatcher ?? Dispatcher.Current;
+
+    private static readonly PropertyInfo? DispatcherAttachedAppProperty =
+        typeof(Dispatcher).GetProperty(
+            "AttachedApp",
+            BindingFlags.Instance | BindingFlags.NonPublic
+        );
+
+    private static bool DispatcherAttached(Dispatcher dispatcher) =>
+        DispatcherAttachedAppProperty?.GetValue(dispatcher) is not null;
+
     /// <summary>Dispatcher 当前是否附加着运行中的 TerminalApp（反射读 internal AttachedApp）。</summary>
-    internal static bool DispatcherAttached() =>
-        typeof(Dispatcher)
-            .GetProperty("AttachedApp", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?.GetValue(Dispatcher.Current)
-            is not null;
+    internal static bool DispatcherAttached() => DispatcherAttached(Ui);
+
+    /// <summary>把测试线程的操作指向当前被测 app 的 dispatcher。</summary>
+    internal static void UseAppDispatcher(TerminalApp app) => s_uiDispatcher = app.Dispatcher;
+
+    /// <summary>等 app 的 Dispatcher 真正可用后，把测试线程的操作指向它。</summary>
+    internal static async Task WaitForAppStartedAsync(TerminalApp app)
+    {
+        await WaitUntilAsync(
+            () => DispatcherAttached(app.Dispatcher),
+            "TerminalApp 启动（Dispatcher 已附加）",
+            20_000
+        );
+        UseAppDispatcher(app);
+    }
 
     /// <summary>
     /// 在 UI 线程上执行并取回结果（视觉对象线程亲和）。
@@ -248,7 +277,7 @@ public abstract class TerminalUiFixture : IAsyncLifetime
         {
             try
             {
-                return await Dispatcher.Current.InvokeAsync(action);
+                return await Ui.InvokeAsync(action);
             }
             catch (InvalidOperationException) when (attempt < attempts)
             {
@@ -262,7 +291,7 @@ public abstract class TerminalUiFixture : IAsyncLifetime
     {
         try
         {
-            await Dispatcher.Current.InvokeAsync(static () => 0);
+            await Ui.InvokeAsync(static () => 0);
             return true;
         }
         catch (InvalidOperationException)

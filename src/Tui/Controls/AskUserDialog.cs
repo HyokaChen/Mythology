@@ -197,7 +197,7 @@ public static class AskUserDialog
         void FocusEditor(QuestionEditor editor)
         {
             dialog.App?.Focus(editor.FocusTarget);
-            UiDispatch.PostIfAttached(() => RevealEditor(editor));
+            UiDispatch.PostIfAttached(dialog, () => RevealEditor(editor));
         }
 
         void RevealEditor(QuestionEditor editor)

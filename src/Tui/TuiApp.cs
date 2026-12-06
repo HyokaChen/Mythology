@@ -190,6 +190,9 @@ public sealed partial class TuiApp : IDisposable
     /// <summary>实体变更刷新防抖 CTS。</summary>
     private CancellationTokenSource? _refreshCts;
 
+    /// <summary>当前运行的 TerminalApp；后台线程投递 UI 更新时使用它的 Dispatcher（3.12 起 Dispatcher 按 app 隔离）。</summary>
+    private TerminalApp? _terminalApp;
+
     /// <summary>终端标签页标题转圈：agent loop 运行期间在标签页标题前滚动 loading 动画。</summary>
     private readonly TerminalTitleSpinner _titleSpinner = new();
 
@@ -787,6 +790,7 @@ public sealed partial class TuiApp : IDisposable
             _rootVisual,
             onUpdate: (TerminalRunningContext _ctx) =>
             {
+                _terminalApp = _ctx.App;
                 // 对话框开/关/边界变化是脏区边界：旧边界不再参与布局，框架脏区只按新边界重画，
                 // 旧边界外紧邻的格子可能保留上一帧的对话框底色（用户实机：输入框右上角残留 1 格）。
                 // 只补「旧边界 ∪ 新边界」并各向外扩 1 格（相邻格），不整屏重发。

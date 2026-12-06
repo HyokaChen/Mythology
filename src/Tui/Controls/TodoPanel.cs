@@ -126,7 +126,7 @@ public sealed class TodoPanel : IDisposable
         // Store 变更可能来自 Agent 工具执行线程，调度回 UI 线程刷新。
         try
         {
-            Dispatcher.Current.Post(Refresh);
+            _panel.Dispatcher.Post(Refresh);
         }
         catch (InvalidOperationException)
         {

@@ -21,6 +21,8 @@ public sealed class SidebarRegionRepairTests : TerminalUiFixture
 
     protected override TerminalSize Size => new(140, 30);
 
+    protected override TerminalApp? RunningApp => _harness.PromptEditor.App;
+
     protected override Func<CancellationToken, Task> CreateAppRunner()
     {
         _harness = new TuiSlashTestHarness(novelId: null, sessionId: null);
@@ -52,7 +54,7 @@ public sealed class SidebarRegionRepairTests : TerminalUiFixture
 
         var before = Backend.GetOutText().Length;
 
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             terminalApp.RequestRegionRender(rightColumn.Bounds);
             return 0;
@@ -62,12 +64,12 @@ public sealed class SidebarRegionRepairTests : TerminalUiFixture
         var delta = Backend.GetOutText().Substring(before);
         Assert.False(string.IsNullOrEmpty(delta), "区域重发应有输出");
 
-        var sidebarLeft = await Dispatcher.Current.InvokeAsync(() => rightColumn.Bounds.X);
+        var sidebarLeft = await TerminalUiFixture.Ui.InvokeAsync(() => rightColumn.Bounds.X);
         // 允许写入的下界 = 右侧栏左界 − 2（左右分栏的分隔条本身就是 2 列）− 1（宽字形脏矩形会
         // 扩展到字形边界，最多再向左侧连带 1 格）。区域重发覆盖分隔条属正常，仍禁止写进对话区。
         var minColumn = sidebarLeft - 2;
         // 诊断用数据必须在 UI 线程上取（Visual.Bounds 经 BindingManager，有线程亲和）
-        var sidebarBounds = await Dispatcher.Current.InvokeAsync(() => rightColumn.Bounds);
+        var sidebarBounds = await TerminalUiFixture.Ui.InvokeAsync(() => rightColumn.Bounds);
         var themeName =
             ReferenceEquals(PanelThemes.Current, PanelThemes.Dark) ? "dark"
             : ReferenceEquals(PanelThemes.Current, PanelThemes.Light) ? "light"
@@ -109,7 +111,7 @@ public sealed class SidebarRegionRepairTests : TerminalUiFixture
         var terminalApp = rootVisual.App!;
 
         var before = Backend.GetOutText().Length;
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             terminalApp.RequestRegionRender(rightColumn.Bounds);
             return 0;

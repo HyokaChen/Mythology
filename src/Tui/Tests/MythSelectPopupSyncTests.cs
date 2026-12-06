@@ -24,7 +24,7 @@ namespace Tui.Tests;
 /// </list>
 /// 修法：MythSelect.OpenMyPopup 在 Open 之后把 List.SelectedIndex 同步到自身 SelectedIndex。
 ///
-/// 注意：Terminal.Instance / Dispatcher.Current 是全局单例，本类测试串行执行。
+/// 注意：Terminal.Instance 仍是进程级；UI dispatcher 由夹具指向当前 app，本类测试串行执行。
 /// </summary>
 [Collection(TerminalUiCollection.Name)]
 public sealed class MythSelectPopupSyncTests : TerminalUiFixture

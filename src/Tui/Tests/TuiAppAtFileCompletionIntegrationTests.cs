@@ -1,4 +1,5 @@
 using XenoAtom.Terminal;
+using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Threading;
 using Xunit;
 
@@ -25,6 +26,8 @@ public sealed class TuiAppAtFileCompletionIntegrationTests : TerminalUiFixture
     );
 
     protected override TerminalSize Size => new(140, 44);
+
+    protected override TerminalApp? RunningApp => _harness.PromptEditor.App;
 
     protected override Func<CancellationToken, Task> CreateAppRunner()
     {
@@ -65,7 +68,7 @@ public sealed class TuiAppAtFileCompletionIntegrationTests : TerminalUiFixture
     [Fact]
     public async Task BareAt_ListsCwdEntries_AndOpensPopup()
     {
-        await Dispatcher.Current.InvokeAsync(() => _harness.SetInputText("@"));
+        await TerminalUiFixture.Ui.InvokeAsync(() => _harness.SetInputText("@"));
         await WaitUntilAsync(() => _harness.PromptEditor.IsMyPopupOpen, "裸 @ 未开补全弹层");
 
         var text = await TerminalUiFixture.OnUiAsync(() => _harness.PromptEditor.Text);
@@ -75,7 +78,9 @@ public sealed class TuiAppAtFileCompletionIntegrationTests : TerminalUiFixture
     [Fact]
     public async Task AbsolutePath_Slash_ListsEntries()
     {
-        await Dispatcher.Current.InvokeAsync(() => _harness.SetInputText("@" + _fixtureDir + "/"));
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
+            _harness.SetInputText("@" + _fixtureDir + "/")
+        );
         await WaitUntilAsync(() => _harness.PromptEditor.IsMyPopupOpen, "绝对路径未开补全弹层");
 
         // Enter 应用第一个候选（按名排序：序章.txt 在 卷一 风起/ 之前？不保证 → 只断言插入了 @ 路径）
@@ -92,7 +97,7 @@ public sealed class TuiAppAtFileCompletionIntegrationTests : TerminalUiFixture
     public async Task DirectoryWithSpace_Slash_NavigatesNextLevel()
     {
         // B2 回归：含空格目录名 + 尾 / → 列子目录内容
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
             _harness.SetInputText("@" + _fixtureDir + "/卷一 风起/")
         );
         await WaitUntilAsync(() => _harness.PromptEditor.IsMyPopupOpen, "含空格目录未开补全弹层");
@@ -111,7 +116,7 @@ public sealed class TuiAppAtFileCompletionIntegrationTests : TerminalUiFixture
     public async Task NonPathText_NoFallbackToEntityMention()
     {
         // 语义契约：@实体提及回退已删——无文件匹配 → 不开弹层（引用实体请用 #）
-        await Dispatcher.Current.InvokeAsync(() => _harness.SetInputText("@不存在的纯词xyz"));
+        await TerminalUiFixture.Ui.InvokeAsync(() => _harness.SetInputText("@不存在的纯词xyz"));
         await WaitUntilAsync(
             async () =>
                 await TerminalUiFixture.OnUiAsync(() => !_harness.PromptEditor.IsMyPopupOpen),

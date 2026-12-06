@@ -26,7 +26,7 @@ namespace Tui.Tests;
 ///    修法：分区宿主改为「全子面板常驻 + 仅切 IsVisible」。
 /// 2. 展开项后鼠标移过边缘出现的黑块（无背景格）。
 ///
-/// 注意：Terminal.Instance / Dispatcher.Current 是全局单例 —— 本类测试串行执行。
+/// 注意：Terminal.Instance / TerminalUiFixture.Ui 是全局单例 —— 本类测试串行执行。
 /// </summary>
 [Collection(TerminalUiCollection.Name)]
 public sealed class SetUpPanelLivePointerTests : IAsyncLifetime
@@ -164,6 +164,7 @@ public sealed class SetUpPanelLivePointerTests : IAsyncLifetime
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _app.RunAsync(_cts.Token));
 
+        await TerminalUiFixture.WaitForAppStartedAsync(_app);
         await WaitUntilAsync(
             async () => await OnUiAsync(() => _panel.Visual.Bounds.Width) > 0,
             "首帧渲染完成（面板获得布局）"

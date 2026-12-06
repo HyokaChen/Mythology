@@ -4,6 +4,7 @@ using Core.Tools;
 using LlmTornado.Code;
 using XenoAtom.Terminal;
 using XenoAtom.Terminal.Backends;
+using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Threading;
 using Xunit;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
@@ -21,6 +22,8 @@ public sealed class ContextContinuationHidingTests : TerminalUiFixture
     private TuiSlashTestHarness _harness = null!;
 
     protected override TerminalSize Size => new(140, 44);
+
+    protected override TerminalApp? RunningApp => _harness.PromptEditor.App;
 
     protected override Func<CancellationToken, Task> CreateAppRunner()
     {
@@ -102,7 +105,7 @@ public sealed class ContextContinuationHidingTests : TerminalUiFixture
     }
 
     private Task DispatchAsync(string input) =>
-        Dispatcher.Current.InvokeAsync(() => _harness.SubmitInput(input));
+        TerminalUiFixture.Ui.InvokeAsync(() => _harness.SubmitInput(input));
 
     private async Task WaitForOutputAsync(params string[] substrings)
     {

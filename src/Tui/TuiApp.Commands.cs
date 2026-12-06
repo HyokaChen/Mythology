@@ -1030,8 +1030,14 @@ public sealed partial class TuiApp
     /// 避免 fire-and-forget 吞掉异常导致状态栏永远停在「登录中」。
     /// 状态（ConnectionState/store/heartbeat CTS）更新线程安全，不编组。
     /// </summary>
-    private static void PostToUi(Action action)
+    private void PostToUi(Action action)
     {
+        if (_terminalApp is { } app)
+        {
+            app.Dispatcher.Post(action);
+            return;
+        }
+
         var dispatcher = XenoAtom.Terminal.UI.Threading.Dispatcher.Current;
         try
         {

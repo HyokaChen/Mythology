@@ -237,6 +237,7 @@ public sealed class TerminalOutputFidelityTests : IAsyncLifetime
         );
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _app.RunAsync(_cts.Token));
+        await TerminalUiFixture.WaitForAppStartedAsync(_app);
         await Task.Delay(700);
         Terminal.Instance.CursorStyle(AnsiCursorStyle.SteadyBar);
     }

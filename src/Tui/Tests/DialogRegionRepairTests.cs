@@ -25,6 +25,8 @@ public sealed class DialogRegionRepairTests : TerminalUiFixture
 
     protected override TerminalSize Size => new(140, 44);
 
+    protected override TerminalApp? RunningApp => _harness.PromptEditor.App;
+
     protected override Func<CancellationToken, Task> CreateAppRunner()
     {
         _harness = new TuiSlashTestHarness(

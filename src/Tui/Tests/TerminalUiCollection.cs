@@ -3,8 +3,8 @@ using Xunit;
 namespace Tui.Tests;
 
 /// <summary>
-/// 终端 UI 测试集合：<c>Terminal.Instance</c> / <c>Dispatcher.Current</c> / <c>TerminalApp</c> 都是
-/// 进程级单例，凡是要起真实终端的测试类都必须落进这个集合，保证严格串行。
+/// 终端 UI 测试集合：<c>Terminal.Instance</c> 与真实终端后端仍是进程级资源；UI dispatcher
+/// 由 <see cref="TerminalUiFixture.Ui"/> 指向当前 app。凡是要起真实终端的测试类都必须落进这个集合，保证严格串行。
 ///
 /// <para>
 /// 为什么显式声明：串行目前靠 <c>xunit.runner.json</c> 的全局 <c>parallelizeTestCollections:false</c>；

@@ -221,7 +221,7 @@ public sealed class CloudLoginDialog
             if (tcs.TrySetResult(true))
             {
                 statusText.Value = "✅ 授权成功！";
-                RunAfterDelay(800, dialog.Close);
+                RunAfterDelay(dialog, 800, dialog.Close);
             }
         }
         catch (OAuthLoopbackException ex)
@@ -231,7 +231,7 @@ public sealed class CloudLoginDialog
             if (tcs.TrySetResult(false))
             {
                 statusText.Value = $"❗ {ex.Message}";
-                RunAfterDelay(1500, () =>
+                RunAfterDelay(dialog, 1500, () =>
                 {
                     dialog.Close();
 
@@ -247,14 +247,14 @@ public sealed class CloudLoginDialog
             // OAuthLoopbackException 分支处理并回退设备流，此处只负责 OCE 兜底）；
             // 关框经 PostIfAttached——会话终止（退出窗口）时续体不撞已脱离的 Dispatcher
             if (tcs.TrySetResult(false))
-                PostIfAttached(dialog.Close);
+                PostIfAttached(dialog, dialog.Close);
         }
         catch (Exception ex)
         {
             if (tcs.TrySetResult(false))
             {
                 statusText.Value = $"❗ 本地回调失败: {ex.Message}";
-                RunAfterDelay(1500, () =>
+                RunAfterDelay(dialog, 1500, () =>
                 {
                     dialog.Close();
 
@@ -487,7 +487,7 @@ public sealed class CloudLoginDialog
                     )
                 );
                 statusText.Value = "✅ 授权成功！";
-                RunAfterDelay(800, dialog.Close);
+                RunAfterDelay(dialog, 800, dialog.Close);
             }
             else if (tcs.TrySetResult(false))
             {
@@ -564,19 +564,19 @@ public sealed class CloudLoginDialog
     /// 线程池未处理异常 → 进程中止）。本方法让等待停在线程池（ConfigureAwait(false) 不再回投），
     /// 再由 <see cref="PostIfAttached"/> 守卫回投。
     /// </summary>
-    private static void RunAfterDelay(int milliseconds, Action action) =>
+    private static void RunAfterDelay(Dialog dialog, int milliseconds, Action action) =>
         _ = Task.Run(async () =>
         {
             await Task.Delay(milliseconds).ConfigureAwait(false);
-            PostIfAttached(action);
+            PostIfAttached(dialog, action);
         });
 
     /// <summary>向 UI Dispatcher 投递操作；未附着运行中的 TerminalApp（应用关闭/未启动）时丢弃。</summary>
-    private static void PostIfAttached(Action action)
+    private static void PostIfAttached(Dialog dialog, Action action)
     {
         try
         {
-            XenoAtom.Terminal.UI.Threading.Dispatcher.Current.Post(action);
+            dialog.Dispatcher.Post(action);
         }
         catch (InvalidOperationException)
         {

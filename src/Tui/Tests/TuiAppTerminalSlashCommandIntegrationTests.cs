@@ -39,6 +39,8 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
 
     protected override TerminalSize Size => new(140, 44);
 
+    protected override TerminalApp? RunningApp => _harness.PromptEditor.App;
+
     protected override ValueTask OnPreparingAsync()
     {
         _previousCloudUrl = Environment.GetEnvironmentVariable("MYTHOLOGY_CLOUD_URL");
@@ -82,11 +84,11 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
 
     /// <summary>真实输入路径：在 UI 线程设置输入文本并回车（SubmitInput → HandleSlashCommand）。</summary>
     private Task DispatchAsync(string input) =>
-        Dispatcher.Current.InvokeAsync(() => _harness.SubmitInput(input));
+        TerminalUiFixture.Ui.InvokeAsync(() => _harness.SubmitInput(input));
 
     /// <summary>在 UI 线程读输入框文本（State.get 有线程亲和性）。</summary>
     private async Task<string?> ReadComposerAsync() =>
-        await Dispatcher.Current.InvokeAsync(() => _harness.ComposerTextValue);
+        await TerminalUiFixture.Ui.InvokeAsync(() => _harness.ComposerTextValue);
 
     private async Task WaitForComposerEmptyAsync()
     {
@@ -149,7 +151,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     [Fact]
     public async Task Escape_RealKeyPath_ClearsComposer()
     {
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             _harness.FocusPromptEditor();
             _harness.SetInputText("草稿");
@@ -167,13 +169,13 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         var search = _harness.GetSetUpSearchBox();
         try
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.FocusPromptEditor();
                 _harness.SetInputText("草稿");
                 _harness.FocusVisual(search);
             });
-            Assert.True(await Dispatcher.Current.InvokeAsync(() => search.HasFocus));
+            Assert.True(await TerminalUiFixture.Ui.InvokeAsync(() => search.HasFocus));
 
             Backend.PushEvent(new TerminalKeyEvent { Key = TerminalKey.Escape });
 
@@ -181,7 +183,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() => _harness.FocusPromptEditor());
+            await TerminalUiFixture.Ui.InvokeAsync(() => _harness.FocusPromptEditor());
         }
     }
 
@@ -190,7 +192,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     {
         try
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Running);
                 _harness.FocusPromptEditor();
@@ -222,7 +224,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Idle);
                 _harness.SetInputText("");
@@ -236,7 +238,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     {
         try
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Running);
                 _harness.FocusPromptEditor();
@@ -256,7 +258,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Idle);
                 _harness.SetInputText("");
@@ -270,7 +272,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     {
         try
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Running);
                 _harness.FocusPromptEditor();
@@ -286,7 +288,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
             );
             await Task.Delay(100);
             Assert.True(
-                await Dispatcher.Current.InvokeAsync(() => _harness.PromptEditor.HasSelection)
+                await TerminalUiFixture.Ui.InvokeAsync(() => _harness.PromptEditor.HasSelection)
             );
 
             await Task.Run(() => _harness.App.RequestEscapeFromHost());
@@ -297,7 +299,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Idle);
                 _harness.SetInputText("");
@@ -311,7 +313,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     {
         try
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Running);
                 _harness.FocusPromptEditor();
@@ -329,7 +331,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.SetAgentState(AgentStateEnum.Idle);
                 _harness.SetInputText("");
@@ -347,7 +349,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
                 .GetValue(_harness.App)!;
         var app = promptEditor.App!;
 
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             _harness.ThemeService.SetTheme(ThemeRegistry.Desert.Id);
             new EntityEditDialog(
@@ -358,7 +360,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         });
         await WaitForOutputAsync("角色新建");
         await Task.Delay(100);
-        var focusRemainsInsideDialog = await Dispatcher.Current.InvokeAsync(() =>
+        var focusRemainsInsideDialog = await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var dialog = app.Root.EnumerateVisualsDepthFirst().OfType<Dialog>().Single();
             var focused = app.FocusedElement;
@@ -373,7 +375,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         );
 
         var (dialogBounds, inputBounds, dialogSurface, input) =
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 var dialog = app.Root.EnumerateVisualsDepthFirst().OfType<Dialog>().Single();
                 var input = dialog
@@ -419,7 +421,9 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         );
         await Task.Delay(100);
         Assert.True(
-            await Dispatcher.Current.InvokeAsync(() => ReferenceEquals(app.FocusedElement, input)),
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
+                ReferenceEquals(app.FocusedElement, input)
+            ),
             "点击覆盖 SetUpPanel 的输入框后没有获得焦点"
         );
         Backend.PushEvent(
@@ -433,9 +437,9 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         );
         await Task.Delay(50);
 
-        await Dispatcher.Current.InvokeAsync(() => app.RequestFullRender());
+        await TerminalUiFixture.Ui.InvokeAsync(() => app.RequestFullRender());
         await Task.Delay(100);
-        var edgeCells = await Dispatcher.Current.InvokeAsync(() =>
+        var edgeCells = await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var buffer = (CellBuffer)
                 typeof(TerminalApp)
@@ -472,7 +476,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
                 .GetField("_promptEditor", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(_harness.App)!;
         var app = promptEditor.App!;
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             _harness.ThemeService.SetTheme(ThemeRegistry.Desert.Id);
             new EntityEditDialog(
@@ -483,7 +487,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         });
         await WaitForOutputAsync("地点新建");
 
-        var selectBounds = await Dispatcher.Current.InvokeAsync(() =>
+        var selectBounds = await TerminalUiFixture.Ui.InvokeAsync(() =>
             app.Root.EnumerateVisualsDepthFirst().OfType<MythSelect>().First().Bounds
         );
         Assert.True(
@@ -513,7 +517,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         );
         await WaitForOutputAsync("乡村");
 
-        var (dialogBounds, popupBounds, popupList) = await Dispatcher.Current.InvokeAsync(() =>
+        var (dialogBounds, popupBounds, popupList) = await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var dialog = app.Root.EnumerateVisualsDepthFirst().OfType<Dialog>().Single();
             var list = app
@@ -531,7 +535,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
             popupBounds.Width > 1 && popupBounds.Height > 0,
             $"地点类型选项弹层未布局：{popupBounds}"
         );
-        Assert.Same(popupList, await Dispatcher.Current.InvokeAsync(() => app.FocusedElement));
+        Assert.Same(popupList, await TerminalUiFixture.Ui.InvokeAsync(() => app.FocusedElement));
 
         foreach (var y in Enumerable.Range(popupBounds.Y, popupBounds.Height))
         {
@@ -549,9 +553,9 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
                 await Task.Delay(25);
                 Assert.Same(
                     popupList,
-                    await Dispatcher.Current.InvokeAsync(() => app.FocusedElement)
+                    await TerminalUiFixture.Ui.InvokeAsync(() => app.FocusedElement)
                 );
-                var lines = await Dispatcher.Current.InvokeAsync(() =>
+                var lines = await TerminalUiFixture.Ui.InvokeAsync(() =>
                     (
                         (CellBuffer)
                             typeof(TerminalApp)
@@ -579,8 +583,8 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
             }
         );
         await Task.Delay(25);
-        Assert.Same(popupList, await Dispatcher.Current.InvokeAsync(() => app.FocusedElement));
-        var outsideLines = await Dispatcher.Current.InvokeAsync(() =>
+        Assert.Same(popupList, await TerminalUiFixture.Ui.InvokeAsync(() => app.FocusedElement));
+        var outsideLines = await TerminalUiFixture.Ui.InvokeAsync(() =>
             (
                 (CellBuffer)
                     typeof(TerminalApp)
@@ -613,7 +617,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         const string outline = "全书走向：主角寻找失踪的师父";
         string? openedNovelId = null;
 
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             _harness.Store.Novels.Clear();
             new NovelProjectDialog(_harness.Store, _harness.SessionStore, (id, _) =>
@@ -622,7 +626,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         });
         await WaitForOutputAsync("新建小说项目", "总纲");
 
-        var createBounds = await Dispatcher.Current.InvokeAsync(() =>
+        var createBounds = await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var dialog = app.Root.EnumerateVisualsDepthFirst().OfType<Dialog>().Single();
             var titleInput = dialog
@@ -672,14 +676,14 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         );
         await WaitForOutputAsync($"已创建：{title}");
 
-        var created = await Dispatcher.Current.InvokeAsync(() =>
+        var created = await TerminalUiFixture.Ui.InvokeAsync(() =>
             _harness.Store.Novels.Values.Single(novel => novel.Title == title)
         );
         Assert.Equal(outline, created.Outline);
         Assert.False(string.IsNullOrWhiteSpace(created.Genre));
         Assert.False(string.IsNullOrWhiteSpace(created.GenreParent));
         Assert.Equal(GenreCatalog.Local.Resolve(null, created.Genre).Parent, created.GenreParent);
-        Assert.Equal(created.Id, await Dispatcher.Current.InvokeAsync(() => openedNovelId));
+        Assert.Equal(created.Id, await TerminalUiFixture.Ui.InvokeAsync(() => openedNovelId));
     }
 
     [Fact]
@@ -692,7 +696,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         var app = promptEditor.App!;
         var novelId = TuiSlashTestHarness.NovelId;
 
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var novel = _harness.Store.Novels[novelId];
             novel.Genre = "原生幻想";
@@ -707,7 +711,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
         });
         await WaitForOutputAsync("小说编辑", "保存");
 
-        var saveBounds = await Dispatcher.Current.InvokeAsync(() =>
+        var saveBounds = await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             var dialog = app.Root.EnumerateVisualsDepthFirst().OfType<Dialog>().Single();
             return dialog
@@ -744,7 +748,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
 
         await WaitForOutputAsync("小说已保存");
 
-        var saved = await Dispatcher.Current.InvokeAsync(() => _harness.Store.Novels[novelId]);
+        var saved = await TerminalUiFixture.Ui.InvokeAsync(() => _harness.Store.Novels[novelId]);
         Assert.Equal("原生幻想", saved.Genre);
         Assert.Equal("轻小说", saved.GenreParent);
         Assert.Equal(
@@ -1129,7 +1133,7 @@ public sealed class TuiAppTerminalSlashCommandIntegrationTests : TerminalUiFixtu
     {
         var pluginId = _harness.Registry.GetPluginIds().First();
 
-        await Dispatcher.Current.InvokeAsync(() => _harness.SetInputText("/tools"));
+        await TerminalUiFixture.Ui.InvokeAsync(() => _harness.SetInputText("/tools"));
         await WaitUntilAsync(() => _harness.PromptEditor.IsMyPopupOpen, "一级斜杠补全弹层");
 
         // 第一个候选 = /tools；Enter 应用

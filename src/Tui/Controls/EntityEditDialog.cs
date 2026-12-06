@@ -1676,7 +1676,7 @@ public sealed class EntityEditDialog(
         );
         dlg.Show();
         if (_genreCatalog is not null && genreStates.Count > 0)
-            _ = RefreshCatalogAsync(_genreCatalog, genreStates);
+            _ = RefreshCatalogAsync(_genreCatalog, genreStates, dlg);
         return;
 
         // UI event handler (button click): 异常处理收敛到 TuiSafeFire（Toast），
@@ -1943,7 +1943,8 @@ public sealed class EntityEditDialog(
     /// <summary>后台刷新云端题材目录；失败保留缓存/内置目录。</summary>
     private static async Task RefreshCatalogAsync(
         GenreCatalogService service,
-        Dictionary<string, GenreFieldState> genreStates
+        Dictionary<string, GenreFieldState> genreStates,
+        Visual owner
     )
     {
         try
@@ -1951,7 +1952,7 @@ public sealed class EntityEditDialog(
             var catalog = await service.RefreshAsync();
             if (catalog.Categories.Count == 0)
                 return;
-            UiDispatch.PostIfAttached(() =>
+            UiDispatch.PostIfAttached(owner, () =>
             {
                 foreach (var state in genreStates.Values)
                     state.ApplyCatalog(catalog);

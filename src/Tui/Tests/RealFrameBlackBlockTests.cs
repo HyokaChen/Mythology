@@ -189,6 +189,7 @@ public sealed class RealFrameBlackBlockTests : IAsyncLifetime
         );
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _app.RunAsync(_cts.Token));
+        await TerminalUiFixture.WaitForAppStartedAsync(_app);
         await WaitUntilAsync(async () => await OnUiAsync(() => _main.Bounds.Width) > 0, "app 启动");
         await Task.Delay(200);
     }

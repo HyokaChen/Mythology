@@ -6,6 +6,7 @@
 //
 // 与 CloudLoginDialog 的同名私有方法同语义；那边是私有实现，本类供新对话框使用，不改动既有代码。
 
+using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Threading;
 
 namespace Tui.Controls;
@@ -18,6 +19,19 @@ internal static class UiDispatch
         try
         {
             Dispatcher.Current.Post(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // 没有运行中的 TerminalApp：没有 UI 需要刷新，直接丢弃
+        }
+    }
+
+    /// <summary>使用 owner 所属 app 的 dispatcher；后台线程调用时必须走这个重载。</summary>
+    public static void PostIfAttached(Visual owner, Action action)
+    {
+        try
+        {
+            owner.Dispatcher.Post(action);
         }
         catch (InvalidOperationException)
         {

@@ -339,8 +339,9 @@ public sealed partial class SetUpPanel
             if (e.OriginalSource is { } source && _actions.TryGetValue(source, out var action))
             {
                 e.Handled = true; // prevent Collapsible from capturing
-                // Defer action to next dispatcher frame — firing during event routing
-                Dispatcher.Current.Post(() => action());
+                // Defer action to next dispatcher frame — firing during event routing.
+                // 3.12 Dispatcher is app-scoped; use this panel's owner instead of thread-local Current.
+                Dispatcher.Post(() => action());
             }
         }
     }

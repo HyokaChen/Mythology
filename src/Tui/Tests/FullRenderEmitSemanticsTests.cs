@@ -51,6 +51,12 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         _harness = new TuiSlashTestHarness(novelId: null, sessionId: null);
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _harness.App.RunAsync(_cts.Token));
+        await TuiSlashTestHarness.WaitUntilAsync(
+            () => _harness.PromptEditor.App is not null,
+            "TerminalApp 启动",
+            20000
+        );
+        await TerminalUiFixture.WaitForAppStartedAsync(_harness.PromptEditor.App!);
         await Task.Delay(1200);
 
         // 拉宽 + 拉高（用户现场：终端很宽）
@@ -164,7 +170,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         var novelId = TuiSlashTestHarness.NovelId;
 
         // 两卷各两章：全局 Order 1..4，卷内序号各自 1..2
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             _harness.Store.Volumes.Add(
                 new Volume
@@ -233,7 +239,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
             return true;
         });
 
-        var frame = await Dispatcher.Current.InvokeAsync(async () =>
+        var frame = await TerminalUiFixture.Ui.InvokeAsync(async () =>
         {
             new EntityEditDialog(
                 _harness.Store,
@@ -290,10 +296,11 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _harness.App.RunAsync(_cts.Token));
         await TuiSlashTestHarness.WaitUntilAsync(
-            () => Dispatcher.Current is not null,
+            () => _harness.PromptEditor.App is not null,
             "TerminalApp 启动",
             20000
         );
+        await TerminalUiFixture.WaitForAppStartedAsync(_harness.PromptEditor.App!);
         await Task.Delay(800);
     }
 
@@ -381,7 +388,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         var flags = BindingFlags.NonPublic | BindingFlags.Instance;
         try
         {
-            var expectedBackground = await Dispatcher.Current.InvokeAsync(() =>
+            var expectedBackground = await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.ThemeService.SetTheme("gruvbox");
                 new EntityEditDialog(
@@ -398,7 +405,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (!dialogVisible && DateTime.UtcNow < deadline)
             {
-                dialogVisible = await Dispatcher.Current.InvokeAsync(() =>
+                dialogVisible = await TerminalUiFixture.Ui.InvokeAsync(() =>
                 {
                     root.App?.RequestFullRender();
                     var app = root.App!;
@@ -427,7 +434,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         }
         finally
         {
-            await Dispatcher.Current.InvokeAsync(() =>
+            await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 _harness.ThemeService.SetTheme(originalThemeId);
                 return 0;
@@ -441,7 +448,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         var flags = BindingFlags.NonPublic | BindingFlags.Instance;
         var novelId = TuiSlashTestHarness.NovelId;
 
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             new EntityEditDialog(
                 _harness.Store,
@@ -458,7 +465,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < deadline)
         {
-            frame = await Dispatcher.Current.InvokeAsync(() =>
+            frame = await TerminalUiFixture.Ui.InvokeAsync(() =>
             {
                 root.App?.RequestFullRender();
                 var buffer = (CellBuffer)
@@ -489,7 +496,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
                 .GetValue(_harness.App)!;
 
         // 先做一次，让「本次输出」只包含这一次全量重发的效果
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             root.App?.RequestFullRender();
             return 0;
@@ -497,7 +504,7 @@ public sealed class FullRenderEmitSemanticsTests : IAsyncLifetime
         await Task.Delay(600);
 
         var before = _backend.GetOutText().Length;
-        await Dispatcher.Current.InvokeAsync(() =>
+        await TerminalUiFixture.Ui.InvokeAsync(() =>
         {
             root.App?.RequestFullRender();
             return 0;

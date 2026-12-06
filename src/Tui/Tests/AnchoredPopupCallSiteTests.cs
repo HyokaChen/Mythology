@@ -27,7 +27,7 @@ namespace Tui.Tests;
 ///       直接派发，与任何宿主状态无关。</item>
 /// </list>
 ///
-/// 注意：Terminal.Instance / Dispatcher.Current 是全局单例，本文件测试串行执行。
+/// 注意：Terminal.Instance 仍是进程级；UI dispatcher 由夹具指向当前 app，本文件测试串行执行。
 /// </summary>
 [Collection(TerminalUiCollection.Name)]
 public sealed class CompletionPopupCallSiteTests : IAsyncLifetime
@@ -71,6 +71,7 @@ public sealed class CompletionPopupCallSiteTests : IAsyncLifetime
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _app.RunAsync(_cts.Token));
 
+        await TerminalUiFixture.WaitForAppStartedAsync(_app);
         await WaitUntilAsync(
             async () => await OnUiAsync(() => _editor.Bounds.Width) > 0,
             "首帧布局"
@@ -279,6 +280,7 @@ public sealed class RowMenuPopupCallSiteTests : IAsyncLifetime
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => _app.RunAsync(_cts.Token));
 
+        await TerminalUiFixture.WaitForAppStartedAsync(_app);
         await WaitUntilAsync(
             async () => await OnUiAsync(() => _panel.Visual.Bounds.Width) > 0,
             "首帧渲染完成（面板获得布局）"
