@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Core.Agent;
 using LlmTornado.Code;
 using XenoAtom.Terminal.UI.Threading;
@@ -20,6 +21,16 @@ public sealed class AgentEventAdapter
     /// 本地先画一条后，只吞掉紧接着的一条 Agent 回显，避免同一句话出现两次。
     /// </summary>
     private int _suppressedUserEchoes;
+
+    /// <summary>
+    /// 同一帧内的流式 delta 合并为一次 UI 回调。LLM 每个 token 一个事件，
+    /// 逐个入队会让长会话每帧重建多次流式气泡。
+    /// </summary>
+    private readonly StringBuilder _pendingAssistantDelta = new();
+    private readonly object _deltaGate = new();
+    private string? _pendingThinking;
+    private bool _assistantDeltaScheduled;
+    private bool _thinkingScheduled;
 
     /// <summary>
     /// 处理 Agent 事件，转换为 UI 回调并加入队列。
@@ -55,13 +66,13 @@ public sealed class AgentEventAdapter
                 switch (chunk.ContentType)
                 {
                     case StreamContentType.Thinking:
-                        Enqueue(() => OnThinkingUpdate?.Invoke(chunk.AccumulatedText));
+                        QueueThinking(chunk.AccumulatedText);
                         break;
                     case StreamContentType.ThinkingEnd:
                         Enqueue(() => OnThinkingEnd?.Invoke());
                         break;
                     case StreamContentType.Text:
-                        Enqueue(() => OnAssistantDelta?.Invoke(chunk.Delta));
+                        QueueAssistantDelta(chunk.Delta);
                         break;
                 }
                 break;
@@ -164,6 +175,65 @@ public sealed class AgentEventAdapter
     public void Cancel()
     {
         while (_uiActions.TryDequeue(out _)) { }
+        lock (_deltaGate)
+        {
+            _pendingAssistantDelta.Clear();
+            _pendingThinking = null;
+            _assistantDeltaScheduled = false;
+            _thinkingScheduled = false;
+        }
+    }
+
+    /// <summary>把同一帧内的文本增量合并成一个回调。</summary>
+    private void QueueAssistantDelta(string delta)
+    {
+        lock (_deltaGate)
+        {
+            _pendingAssistantDelta.Append(delta);
+            if (_assistantDeltaScheduled)
+                return;
+            _assistantDeltaScheduled = true;
+        }
+        Enqueue(DrainAssistantDelta);
+    }
+
+    /// <summary>把同一帧内的思考累积文本合并成一个回调。</summary>
+    private void QueueThinking(string accumulatedText)
+    {
+        lock (_deltaGate)
+        {
+            _pendingThinking = accumulatedText;
+            if (_thinkingScheduled)
+                return;
+            _thinkingScheduled = true;
+        }
+        Enqueue(DrainThinking);
+    }
+
+    private void DrainAssistantDelta()
+    {
+        string delta;
+        lock (_deltaGate)
+        {
+            _assistantDeltaScheduled = false;
+            delta = _pendingAssistantDelta.ToString();
+            _pendingAssistantDelta.Clear();
+        }
+        if (delta.Length > 0)
+            OnAssistantDelta?.Invoke(delta);
+    }
+
+    private void DrainThinking()
+    {
+        string? text;
+        lock (_deltaGate)
+        {
+            _thinkingScheduled = false;
+            text = _pendingThinking;
+            _pendingThinking = null;
+        }
+        if (!string.IsNullOrEmpty(text))
+            OnThinkingUpdate?.Invoke(text);
     }
 
     /// <summary>下一次用户 MessageStart 不再画气泡（输入框已本地回显）。</summary>

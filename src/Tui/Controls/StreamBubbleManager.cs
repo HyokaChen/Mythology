@@ -30,14 +30,29 @@ public sealed class StreamBubbleManager(DocumentFlow flow, PanelColors colors)
     /// <summary>思考内容缓冲区。</summary>
     private readonly StringBuilder _thinkingBuffer = new(512);
 
-    /// <summary>流式阶段每次重建 UI 所需的最小新增字符数。</summary>
-    private const int StreamRenderChunk = 16;
+    /// <summary>流式阶段每次刷新 UI 所需的最小新增字符数。</summary>
+    private const int StreamRenderChunk = 64;
 
-    /// <summary>上次重建 UI 时的 AI 回复长度。</summary>
+    /// <summary>思考内容每次刷新 UI 所需的最小新增字符数。</summary>
+    private const int ThinkingRenderChunk = 128;
+
+    /// <summary>上次刷新时的 AI 回复长度。</summary>
     private int _lastRenderedAssistantLength;
+
+    /// <summary>上次刷新时的思考长度。</summary>
+    private int _lastRenderedThinkingLength;
 
     /// <summary>当前流式气泡在 Flow.Items 中的索引。</summary>
     private int _streamingItemIndex = -1;
+
+    /// <summary>
+    /// 流式气泡的可变 View。DocumentFlow 的 item 一旦加入就不再替换：
+    /// 每次 token 替换 item 会让整个历史文档重建布局（257 条消息的会话会明显卡死）。
+    /// </summary>
+    private FlowDocument? _streamDocument;
+    private Markup? _assistantMarkup;
+    private Markup? _thinkingMarkup;
+    private Collapsible? _thinkingCollapsible;
 
     /// <summary>当前思考阶段。</summary>
     private ThinkingPhase _thinkingPhase;
@@ -56,6 +71,11 @@ public sealed class StreamBubbleManager(DocumentFlow flow, PanelColors colors)
         _thinkingPhase = ThinkingPhase.None;
         _finalizedThinking = null;
         _lastRenderedAssistantLength = 0;
+        _lastRenderedThinkingLength = 0;
+        _streamDocument = null;
+        _assistantMarkup = null;
+        _thinkingMarkup = null;
+        _thinkingCollapsible = null;
     }
 
     /// <summary>
@@ -67,6 +87,13 @@ public sealed class StreamBubbleManager(DocumentFlow flow, PanelColors colors)
         _thinkingPhase = ThinkingPhase.Streaming;
         _thinkingBuffer.Clear();
         _thinkingBuffer.Append(accumulatedText);
+
+        if (
+            _thinkingMarkup is not null
+            && _thinkingBuffer.Length - _lastRenderedThinkingLength < ThinkingRenderChunk
+        )
+            return;
+
         UpdateBubble();
     }
 
@@ -109,86 +136,155 @@ public sealed class StreamBubbleManager(DocumentFlow flow, PanelColors colors)
         var idx = _streamingItemIndex;
         _streamingItemIndex = -1;
 
-        var doc = BuildFinalDocument();
-
-        var item = new DocumentFlowItem
+        if (idx >= 0 && idx < flow.Items.Count && _streamDocument is { } streamDoc)
         {
-            Content = doc,
-            Alignment = DocumentFlowAlignment.Stretch,
-            BackgroundStyle = Style
-                .None.WithBackground(colors.AssistantBubbleBg)
-                .WithForeground(colors.AssistantBubbleFg),
-            Padding = new Thickness(3, 1, 3, 1),
-        };
+            // 流式 item 已经在 Flow 里：只把思考折叠、把最终 Markdown 写回同一个视觉。
+            // 替换 item 会让 DocumentFlow 重建整个历史布局；长会话每轮结束都会卡一下。
+            var thinkingText = _finalizedThinking ?? _thinkingBuffer.ToString();
+            if (!string.IsNullOrEmpty(thinkingText))
+            {
+                var thinkingMarkup = $"[dim]✨ {thinkingText}[/]";
+                if (_thinkingMarkup is null)
+                {
+                    _thinkingMarkup = new Markup(thinkingMarkup).Wrap(true);
+                    ToolCallRenderer.AttachCopyHandlers(_thinkingMarkup);
+                    var header = new HStack(
+                        new Markup("[dim]💭[/]"),
+                        new Markup("[dim]查看思考过程[/]")
+                    ).Spacing(1);
+                    _thinkingCollapsible = new Collapsible(header, _thinkingMarkup)
+                    {
+                        IsExpanded = false,
+                    };
+                    streamDoc.Add(_thinkingCollapsible);
+                }
+                else
+                {
+                    _thinkingMarkup.Text = thinkingMarkup;
+                    if (_thinkingCollapsible is not null)
+                        _thinkingCollapsible.IsExpanded = false;
+                }
+            }
 
-        if (idx >= 0 && idx < flow.Items.Count)
-            flow.Items[idx] = item;
+            var md = _markdownBuffer.ToString();
+            if (!string.IsNullOrEmpty(md))
+            {
+                var contentWidth = Math.Max(20, flow.Scroll.ViewportWidth - 8);
+                var markdown = MarkdownConverter.Convert(md, contentWidth);
+                if (_assistantMarkup is null)
+                {
+                    _assistantMarkup = new Markup(markdown).Wrap(true);
+                    ToolCallRenderer.AttachCopyHandlers(_assistantMarkup);
+                    streamDoc.Add(_assistantMarkup);
+                }
+                else
+                {
+                    _assistantMarkup.Text = markdown;
+                }
+            }
+        }
         else
+        {
+            var doc = BuildFinalDocument();
+            var item = new DocumentFlowItem
+            {
+                Content = doc,
+                Alignment = DocumentFlowAlignment.Stretch,
+                BackgroundStyle = Style
+                    .None.WithBackground(colors.AssistantBubbleBg)
+                    .WithForeground(colors.AssistantBubbleFg),
+                Padding = new Thickness(3, 1, 3, 1),
+            };
             flow.Items.Add(item);
+        }
 
         _markdownBuffer.Clear();
         _thinkingBuffer.Clear();
         _thinkingPhase = ThinkingPhase.None;
         _finalizedThinking = null;
         _lastRenderedAssistantLength = 0;
+        _lastRenderedThinkingLength = 0;
+        _streamDocument = null;
+        _assistantMarkup = null;
+        _thinkingMarkup = null;
+        _thinkingCollapsible = null;
     }
 
     /// <summary>
     /// 流式更新气泡（实时渲染）。
+    /// 只在首次创建 item；之后原地改 Markup.Text。DocumentFlow 会通过活动视觉的
+    /// 高度变化只重建当前文档，而不是把整个历史重新布局一遍。
     /// </summary>
     private void UpdateBubble()
     {
-        var doc = BuildAssistantDocument();
-
-        var item = new DocumentFlowItem
+        var doc = _streamDocument;
+        if (doc is null)
         {
-            Content = doc,
-            Alignment = DocumentFlowAlignment.Stretch,
-            BackgroundStyle = Style
-                .None.WithBackground(colors.AssistantBubbleBg)
-                .WithForeground(colors.AssistantBubbleFg),
-            Padding = new Thickness(3, 1, 3, 1),
-        };
-
-        if (_streamingItemIndex >= 0 && _streamingItemIndex < flow.Items.Count)
-            flow.Items[_streamingItemIndex] = item;
-        else
-        {
-            flow.Items.Add(item);
-            _streamingItemIndex = flow.Items.Count - 1;
+            doc = new FlowDocument();
+            _streamDocument = doc;
         }
 
-        _lastRenderedAssistantLength = _markdownBuffer.Length;
-    }
-
-    /// <summary>
-    /// 构建流式阶段的文档（思考内容实时显示）。
-    /// 流式阶段：思考高亮显示
-    /// 已完成阶段：思考变为 dim 灰色
-    /// </summary>
-    private FlowDocument BuildAssistantDocument()
-    {
-        var doc = new FlowDocument();
         var thinkingText = _thinkingBuffer.ToString();
         if (!string.IsNullOrEmpty(thinkingText))
         {
             // Done → dim 灰色, Streaming → 沙色高亮
             var style = _thinkingPhase == ThinkingPhase.Done ? "dim" : "#A09486";
-            var thinkingCtrl = new Markup($"[{style}]✨ {thinkingText}[/]").Wrap(true);
-            ToolCallRenderer.AttachCopyHandlers(thinkingCtrl);
-            doc.Add(new Padder { Content = thinkingCtrl, Padding = new Thickness(2, 0, 0, 0) });
+            var thinkingMarkup = $"[{style}]✨ {thinkingText}[/]";
+            if (_thinkingMarkup is null)
+            {
+                _thinkingMarkup = new Markup(thinkingMarkup).Wrap(true);
+                ToolCallRenderer.AttachCopyHandlers(_thinkingMarkup);
+                var header = new HStack(
+                    new Markup("[dim]💭[/]"),
+                    new Markup("[dim]查看思考过程[/]")
+                ).Spacing(1);
+                _thinkingCollapsible = new Collapsible(header, _thinkingMarkup)
+                {
+                    IsExpanded = true,
+                };
+                doc.Add(_thinkingCollapsible);
+            }
+            else
+            {
+                _thinkingMarkup.Text = thinkingMarkup;
+            }
         }
 
         var md = _markdownBuffer.ToString();
         if (!string.IsNullOrEmpty(md))
         {
             var contentWidth = Math.Max(20, flow.Scroll.ViewportWidth - 8);
-            var mdCtrl = new Markup(MarkdownConverter.Convert(md, contentWidth)).Wrap(true);
-            ToolCallRenderer.AttachCopyHandlers(mdCtrl);
-            doc.Add(mdCtrl);
+            var markdown = MarkdownConverter.Convert(md, contentWidth);
+            if (_assistantMarkup is null)
+            {
+                _assistantMarkup = new Markup(markdown).Wrap(true);
+                ToolCallRenderer.AttachCopyHandlers(_assistantMarkup);
+                doc.Add(_assistantMarkup);
+            }
+            else
+            {
+                _assistantMarkup.Text = markdown;
+            }
         }
 
-        return doc;
+        if (_streamingItemIndex < 0)
+        {
+            flow.Items.Add(
+                new DocumentFlowItem
+                {
+                    Content = doc,
+                    Alignment = DocumentFlowAlignment.Stretch,
+                    BackgroundStyle = Style
+                        .None.WithBackground(colors.AssistantBubbleBg)
+                        .WithForeground(colors.AssistantBubbleFg),
+                    Padding = new Thickness(3, 1, 3, 1),
+                }
+            );
+            _streamingItemIndex = flow.Items.Count - 1;
+        }
+
+        _lastRenderedAssistantLength = _markdownBuffer.Length;
+        _lastRenderedThinkingLength = _thinkingBuffer.Length;
     }
 
     /// <summary>

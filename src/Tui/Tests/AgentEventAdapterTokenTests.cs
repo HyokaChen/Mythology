@@ -51,6 +51,35 @@ public class AgentEventAdapterTokenTests
     /// 事件分发按入队顺序执行，保证 UI 侧看到的是最后一次调用的真实上下文。
     /// </summary>
     [Fact]
+    public void TextChunks_AreCoalescedIntoOneUiCallbackPerDispatch()
+    {
+        var adapter = new AgentEventAdapter();
+        var deltas = new List<string>();
+        adapter.OnAssistantDelta += text => deltas.Add(text);
+
+        adapter.OnAgentEvent(new StreamChunk("a", "a", StreamContentType.Text));
+        adapter.OnAgentEvent(new StreamChunk("b", "ab", StreamContentType.Text));
+        adapter.OnAgentEvent(new StreamChunk("c", "abc", StreamContentType.Text));
+        adapter.DispatchAll();
+
+        Assert.Equal(["abc"], deltas);
+    }
+
+    [Fact]
+    public void ThinkingChunks_KeepOnlyLatestAccumulatedTextPerDispatch()
+    {
+        var adapter = new AgentEventAdapter();
+        var thinking = new List<string>();
+        adapter.OnThinkingUpdate += text => thinking.Add(text);
+
+        adapter.OnAgentEvent(new StreamChunk("a", "a", StreamContentType.Thinking));
+        adapter.OnAgentEvent(new StreamChunk("b", "ab", StreamContentType.Thinking));
+        adapter.DispatchAll();
+
+        Assert.Equal(["ab"], thinking);
+    }
+
+    [Fact]
     public void TokenUsageEvent_EventsAreDispatchedInOrder()
     {
         var adapter = new AgentEventAdapter();
