@@ -53,6 +53,7 @@ public sealed partial class TuiApp
             var (decision, explorePrompt, exploreType, applyTarget) = _pendingRefinement;
             _pendingRefinement = null;
             _inputText.Value = "";
+            _conversationPanel.ShowUserMessage(text);
 
             var variantContent = decision.VariantContent ?? "";
             var variantLabel = decision.VariantLabel ?? "";
@@ -106,18 +107,19 @@ public sealed partial class TuiApp
             sb.AppendLine(modifiedText);
 
             var ct = _appCts?.Token ?? CancellationToken.None;
-            _ = RunPromptAsync(sb.ToString(), ct);
+            _isPromptPending = true;
+            _ = RunPromptAsync(sb.ToString(), ct, userEchoShown: true);
             return;
         }
 
         _inputText.Value = "";
+        _conversationPanel.ShowUserMessage(text);
 
-        // 预处理 @ 文件引用：转换为裸路径标记
-        var processedText = InlineFileReferences(text);
-        processedText = InlineEntityReferences(processedText);
         var ct2 = _appCts?.Token ?? CancellationToken.None;
         _isPromptPending = true;
-        _ = RunPromptAsync(processedText, ct2);
+        // 引用内联放到 RunPromptAsync 的 Task.Yield 之后：Enter 处理器只做本地回显，
+        // 不在输入事件里同步扫描 @/# 引用。
+        _ = RunPromptAsync(text, ct2, userEchoShown: true, inlineReferences: true);
     }
 
     /// <summary>

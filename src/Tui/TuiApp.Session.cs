@@ -76,12 +76,29 @@ public sealed partial class TuiApp
     /// 发送用户消息给 Agent：主动压缩预检 → 更新 token 显示 → 调用 Agent.Prompt → 持久化。
     /// 处理取消（持久化 interrupt 事件）、上下文溢出（compact + retry 最多 3 次）、通用异常。
     /// </summary>
-    /// <param name="text">用户输入文本（已内联引用替换后）。</param>
+    /// <param name="text">用户输入文本。</param>
     /// <param name="ct">取消令牌。</param>
-    private async Task RunPromptAsync(string text, CancellationToken ct)
+    /// <param name="userEchoShown">输入框是否已在 Enter 当下回显用户气泡。</param>
+    /// <param name="inlineReferences">是否在本方法内展开 @ 文件 / # 实体引用。</param>
+    private async Task RunPromptAsync(
+        string text,
+        CancellationToken ct,
+        bool userEchoShown = false,
+        bool inlineReferences = false
+    )
     {
+        // 非本地回显的调用（微信/插件/变体）需要清掉可能残留的抑制标记，
+        // 否则会吞掉这一轮真正需要显示的 Agent 用户消息。
+        if (!userEchoShown)
+            _adapter.ClearSuppressedUserEcho();
+
+        // 先让出 UI 线程：SubmitInput 的本地气泡已经入队，预检（上下文注入/压缩/请求组装）
+        // 不应挡在第一次绘制之前。
+        await Task.Yield();
+
         if (_sessionPersistenceFaulted)
         {
+            _isPromptPending = false;
             ToastService.Error("会话保存故障尚未恢复，已拒绝继续生成以防止历史记录缺失。");
             return;
         }
@@ -95,6 +112,9 @@ public sealed partial class TuiApp
 
         try
         {
+            if (inlineReferences)
+                text = InlineEntityReferences(InlineFileReferences(text));
+
             await InjectNovelContextAsync();
 
             // 主动压缩：发送前检查，接近动态阈值时先压缩再发送
@@ -130,7 +150,19 @@ public sealed partial class TuiApp
             // ★ 发消息：先把新消息的估算加进显示（LLM 返回 usage 后由 OnTokenUpdate 用实测刷新）
             UpdateTokenDisplay(pendingText: text);
 
-            await _agent.Prompt(text, ct);
+            // 本地气泡已经画过；Agent 的 MessageStart 只消费一次抑制标记。
+            // finally 兜底：若 Prompt 在发出 MessageStart 前失败，不让标记泄漏到下一轮。
+            if (userEchoShown)
+                _adapter.SuppressNextUserEcho();
+            try
+            {
+                await _agent.Prompt(text, ct);
+            }
+            finally
+            {
+                if (userEchoShown)
+                    _adapter.ClearSuppressedUserEcho();
+            }
             await PersistNewMessagesAsync();
             await CaptureNotesAsync(ct);
             // ★ 循环以可恢复原因停止（空回合/工具未继续/稳定性触发）时，落盘停止原因，

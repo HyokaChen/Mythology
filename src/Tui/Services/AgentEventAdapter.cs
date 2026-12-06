@@ -15,6 +15,13 @@ public sealed class AgentEventAdapter
     private readonly ConcurrentQueue<Action> _uiActions = new();
 
     /// <summary>
+    /// 待吞掉的 Agent 用户回显数（0/1）。Agent 在自己的预检之后才发 MessageStart；
+    /// 如果 UI 等这个事件才画气泡，上下文注入 / 压缩 / 请求组装的耗时都会变成可见停顿。
+    /// 本地先画一条后，只吞掉紧接着的一条 Agent 回显，避免同一句话出现两次。
+    /// </summary>
+    private int _suppressedUserEchoes;
+
+    /// <summary>
     /// 处理 Agent 事件，转换为 UI 回调并加入队列。
     /// </summary>
     /// <param name="evt">Agent 事件。</param>
@@ -28,6 +35,11 @@ public sealed class AgentEventAdapter
                 {
                     case ChatMessageRoles.User:
                     {
+                        // 输入框已在 Enter 当下回显过这句话；Agent 的 MessageStart 只是
+                        // 权威事件，不再重复画气泡。
+                        if (Interlocked.Exchange(ref _suppressedUserEchoes, 0) > 0)
+                            break;
+
                         var text = ms.Message.Content ?? "";
                         Enqueue(() => OnUserMessage?.Invoke(text));
                         break;
@@ -153,6 +165,15 @@ public sealed class AgentEventAdapter
     {
         while (_uiActions.TryDequeue(out _)) { }
     }
+
+    /// <summary>下一次用户 MessageStart 不再画气泡（输入框已本地回显）。</summary>
+    public void SuppressNextUserEcho() => Interlocked.Exchange(ref _suppressedUserEchoes, 1);
+
+    /// <summary>
+    /// 取消尚未被消费的回显抑制。预检在 Agent 发出 MessageStart 前失败时调用，
+    /// 避免吞掉后续真正需要显示的用户消息。
+    /// </summary>
+    public void ClearSuppressedUserEcho() => Interlocked.Exchange(ref _suppressedUserEchoes, 0);
 
     /// <summary>
     /// 将 UI 操作加入队列并唤醒 UI 线程。

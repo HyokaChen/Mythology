@@ -143,34 +143,7 @@ public sealed class ConversationPanel
     /// </summary>
     private void WireEvents()
     {
-        _adapter.OnUserMessage += text =>
-        {
-            _streamBubbleManager.Clear();
-
-            var userBlock = new TextBlock($"👤 {text}")
-                .TextAlignment(TextAlignment.Left)
-                .Wrap(true)
-                .HorizontalAlignment(Align.Stretch)
-                .Style(
-                    new TextBlockStyle
-                    {
-                        Foreground = _colors.UserBubbleFg,
-                        Background = _colors.UserBubbleBg,
-                        FillBackground = true,
-                    }
-                );
-            Flow.Items.Add(
-                new DocumentFlowItem
-                {
-                    Content = new FlowDocument().Add(userBlock),
-                    Alignment = DocumentFlowAlignment.Stretch,
-                    BackgroundStyle = Style
-                        .None.WithBackground(_colors.UserBubbleBg)
-                        .WithForeground(_colors.UserBubbleFg),
-                    Padding = new Thickness(3, 1, 3, 1),
-                }
-            );
-        };
+        _adapter.OnUserMessage += AppendUserMessage;
 
         _adapter.OnAssistantStart += () => _streamBubbleManager.Clear();
 
@@ -407,6 +380,43 @@ public sealed class ConversationPanel
                 }
             );
         };
+    }
+
+    /// <summary>
+    /// 输入框 Enter 的本地回显：在上下文注入、压缩预检和 Agent 请求之前先把用户气泡画出来。
+    /// 调用方随后通过 <see cref="AgentEventAdapter.SuppressNextUserEcho"/> 吞掉 Agent 的
+    /// MessageStart 回显，避免同一句话出现两次。
+    /// </summary>
+    public void ShowUserMessage(string text) => AppendUserMessage(text);
+
+    /// <summary>用户消息气泡的唯一渲染实现（本地回显与 Agent 事件共用）。</summary>
+    private void AppendUserMessage(string text)
+    {
+        _streamBubbleManager.Clear();
+
+        var userBlock = new TextBlock($"👤 {text}")
+            .TextAlignment(TextAlignment.Left)
+            .Wrap(true)
+            .HorizontalAlignment(Align.Stretch)
+            .Style(
+                new TextBlockStyle
+                {
+                    Foreground = _colors.UserBubbleFg,
+                    Background = _colors.UserBubbleBg,
+                    FillBackground = true,
+                }
+            );
+        Flow.Items.Add(
+            new DocumentFlowItem
+            {
+                Content = new FlowDocument().Add(userBlock),
+                Alignment = DocumentFlowAlignment.Stretch,
+                BackgroundStyle = Style
+                    .None.WithBackground(_colors.UserBubbleBg)
+                    .WithForeground(_colors.UserBubbleFg),
+                Padding = new Thickness(3, 1, 3, 1),
+            }
+        );
     }
 
     /// <summary>
