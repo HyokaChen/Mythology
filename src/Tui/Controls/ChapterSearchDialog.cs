@@ -5,6 +5,7 @@ using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;
 using XenoAtom.Terminal.UI.Geometry;
+using XenoAtom.Terminal.UI.Input;
 using XenoAtom.Terminal.UI.Templating;
 
 namespace Tui.Controls;
@@ -58,16 +59,51 @@ internal static class ChapterSearchDialog
         list.HorizontalAlignment = Align.Stretch;
         list.AutoFocus = true;
 
+        var filterBox = new TextBox()
+            .Text(new State<string?>(""))
+            .Placeholder("过滤当前命中（标题 / 片段 / 字段）…")
+            .HorizontalAlignment(Align.Stretch);
+        filterBox.Update(_ =>
+        {
+            // 绑定 tracking context 内不要读写 OptionList.SelectedIndex。
+            try
+            {
+                filterBox.Dispatcher.Post(ApplyFilter);
+            }
+            catch (InvalidOperationException)
+            {
+                // 尚未附着 TerminalApp：首帧前列表保持原始命中集。
+            }
+        });
+
+        void ApplyFilter()
+        {
+            var text = filterBox.Text?.Trim() ?? "";
+            list.Items(
+                text.Length == 0 ? items : [.. items.Where(item => Matches(item.Hit, text))]
+            );
+            list.SelectedIndex = list.Items.Count > 0 ? 0 : -1;
+        }
+        filterBox.KeyDown(
+            (_, e) =>
+            {
+                if (e.Key != TerminalKey.Escape || string.IsNullOrEmpty(filterBox.Text))
+                    return;
+                filterBox.Text = "";
+                e.Handled = true;
+            }
+        );
+
         var dialog = new Dialog()
             .IsResizable(true)
             .IsDraggable(false)
             .IsModal(true)
             .Title($"🔍 「{ChromeText.ForTitle(query, 40)}」· {hits.Count} 章命中")
-            .BottomLeftText(new Markup("[#C7B299]↑↓ 导航 · Enter 打开 · Esc 关闭[/]"))
+            .BottomLeftText(new Markup("[#C7B299]↑↓ 导航 · Enter 打开 · Ctrl+F 过滤 · Esc 关闭[/]"))
             .Width(90)
             .MinHeight(20)
             .Padding(new Thickness(2, 1, 2, 1));
-        dialog.Content(PanelThemes.CreateDialogContent(list));
+        dialog.Content(PanelThemes.CreateDialogContent(new VStack(filterBox, list).Spacing(0)));
 
         list.ItemActivated(
             (_, e) =>
@@ -86,7 +122,21 @@ internal static class ChapterSearchDialog
             {
                 if (e.Key == TerminalKey.Escape)
                 {
+                    if (!string.IsNullOrEmpty(filterBox.Text))
+                    {
+                        filterBox.Text = "";
+                        e.Handled = true;
+                        return;
+                    }
+
                     dialog.Close();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Char is TerminalChar.CtrlF && (e.Modifiers & TerminalModifiers.Ctrl) != 0)
+                {
+                    dialog.App?.Focus(filterBox);
                     e.Handled = true;
                 }
             }
@@ -94,6 +144,14 @@ internal static class ChapterSearchDialog
         dialog.Show();
         dialog.App?.Focus(list);
     }
+
+    /// <summary>过滤命中：标题、片段、字段名任一大小写不敏感包含查询词。</summary>
+    internal static bool Matches(ChapterSearchHit hit, string query) =>
+        hit.Chapter.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || hit.Snippet.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || NovelTextSearch
+            .FieldLabel(hit.Field)
+            .Contains(query, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>列表项（OptionList 的搜索文本/模板都基于它）。</summary>
     private sealed record SearchItem(ChapterSearchHit Hit);

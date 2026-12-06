@@ -31,7 +31,9 @@ public sealed class NotesDialog(INovelStore store, RetrievalKernel? kernel, stri
     private OptionList<NoteItem>? _list;
     private Markup? _detail;
     private Dialog? _dialog;
+    private TextBox? _searchBox;
     private int _filterIndex;
+    private string _searchQuery = "";
 
     /// <summary>加载并弹出笔记对话框。</summary>
     public async Task ShowAsync()
@@ -69,9 +71,41 @@ public sealed class NotesDialog(INovelStore store, RetrievalKernel? kernel, stri
         list.AutoFocus = true;
         _list = list;
 
+        var searchBox = new TextBox()
+            .Text(new State<string?>(""))
+            .Placeholder("搜索笔记（标题 / 正文）…")
+            .HorizontalAlignment(Align.Stretch);
+        _searchBox = searchBox;
+        searchBox.Update(_ =>
+        {
+            _searchQuery = searchBox.Text?.Trim() ?? "";
+            // 不能在 TextBox 的绑定 tracking context 里读写 OptionList.SelectedIndex；
+            // 下一帧再刷新，避免 “read and then write SelectedIndex” 异常。
+            try
+            {
+                searchBox.Dispatcher.Post(() => RefreshList(SelectedId()));
+            }
+            catch (InvalidOperationException)
+            {
+                // 尚未附着 TerminalApp：列表初始化时已按空查询构建，首帧后无需再刷。
+            }
+        });
+        searchBox.KeyDown(
+            (_, e) =>
+            {
+                if (e.Key != TerminalKey.Escape || string.IsNullOrEmpty(searchBox.Text))
+                    return;
+                searchBox.Text = "";
+                e.Handled = true;
+            }
+        );
+
         _detail = new Markup("从左侧选择一条笔记查看全文。").Wrap(true);
 
-        var body = new FixedRatioPanel(list, PanelThemes.CreateScrollableDialogContent(_detail))
+        var body = new FixedRatioPanel(
+            new VStack(searchBox, list).Spacing(0),
+            PanelThemes.CreateScrollableDialogContent(_detail)
+        )
         {
             Ratio = 0.38,
         };
@@ -129,19 +163,26 @@ public sealed class NotesDialog(INovelStore store, RetrievalKernel? kernel, stri
     }
 
     private const string FooterHint =
-        "↑↓ 导航 · Enter 编辑 · Tab 切到按钮（过滤/新建/确认/落地/废弃） · Esc 关闭";
+        "↑↓ 导航 · Enter 编辑 · Ctrl+F 搜索 · Tab 切到按钮（过滤/新建/确认/落地/废弃） · Esc 清空搜索/关闭";
 
     private List<NoteItem> BuildItems()
     {
         var filter = Filters[_filterIndex].Status;
         _items = _notes
             .Where(n => filter is null || n.Status == filter)
+            .Where(n => Matches(n, _searchQuery))
             .OrderBy(n => n.Status == NoteStatus.Inbox ? 0 : 1)
             .ThenByDescending(n => n.UpdatedAt)
             .Select(n => new NoteItem(n.Id, RowTitle(n), RowMeta(n)))
             .ToList();
         return _items;
     }
+
+    /// <summary>搜索匹配标题或正文，大小写不敏感。</summary>
+    internal static bool Matches(AuthorNote note, string query) =>
+        query.Length == 0
+        || note.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || note.Body.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     private void UpdateDetail()
     {
@@ -240,13 +281,27 @@ public sealed class NotesDialog(INovelStore store, RetrievalKernel? kernel, stri
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        switch (e.Key)
+        if (e.Key == TerminalKey.Escape)
         {
-            case TerminalKey.Escape:
-                Close();
-                break;
-            default:
+            if (!string.IsNullOrEmpty(_searchQuery))
+            {
+                _searchBox?.Text = "";
+                _searchQuery = "";
+                RefreshList(SelectedId());
+                e.Handled = true;
                 return;
+            }
+            Close();
+        }
+        else if (e.Char is TerminalChar.CtrlF && (e.Modifiers & TerminalModifiers.Ctrl) != 0)
+        {
+            _dialog?.App?.Focus(_searchBox);
+            e.Handled = true;
+            return;
+        }
+        else
+        {
+            return;
         }
         e.Handled = true;
     }
