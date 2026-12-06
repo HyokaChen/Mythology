@@ -16,17 +16,29 @@ internal static class InputActivity
     private static long _lastRegionRenderTimestamp;
     private static readonly double TicksPerSecond = Stopwatch.Frequency;
 
-    /// <summary>把指针 / 滚轮 / 键盘输入接到任意 Visual 上。</summary>
+    /// <summary>
+    /// 区域补帧只用于修复 Apple Terminal 的 IME 组词擦色；其他终端每 200ms
+    /// 重画侧栏纯属浪费，会把连续输入/滚动拖慢。
+    /// </summary>
+    public static bool NeedsRegionRepair { get; } =
+        string.Equals(
+            Environment.GetEnvironmentVariable("TERM_PROGRAM"),
+            "Apple_Terminal",
+            StringComparison.OrdinalIgnoreCase
+        );
+
+    /// <summary>把键盘 / 文本输入接到任意 Visual 上。</summary>
     /// <remarks>
     /// 用库源生成的路由事件扩展，无需继承、无需 AddHandler。事件从子控件冒泡经过该视觉，
     /// 因此挂在「所有内容的共同祖先」上即可覆盖整片背景。
+    /// 只跟踪键盘/IME：指针移动和滚轮也会触发输入通知，但不需要区域补帧；
+    /// 把它们算进来会让滚动时每 200ms 重画一次侧栏，直接拖慢滚动。
     /// </remarks>
     public static T ObserveInput<T>(this T visual)
         where T : Visual
     {
-        visual.PointerMoved((_, _) => NoteInput());
-        visual.PointerWheel((_, _) => NoteInput());
         visual.KeyDown((_, _) => NoteInput());
+        visual.TextInput((_, _) => NoteInput());
         return visual;
     }
 

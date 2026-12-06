@@ -81,6 +81,24 @@ public sealed class NovelContextBlockTests
     }
 
     [Fact]
+    public void Build_UsesProvidedEntityCounts_WithoutLoadingChildLists()
+    {
+        var block = NovelContextBlock.Build(
+            BuildNovel(),
+            [],
+            [],
+            characterCount: 7,
+            plotlineCount: 3,
+            factionCount: 2,
+            now: DateTime.UnixEpoch
+        );
+
+        Assert.Contains("角色数: 7", block);
+        Assert.Contains("情节线数: 3", block);
+        Assert.Contains("势力数: 2", block);
+    }
+
+    [Fact]
     public void Build_TruncatesOutlineAndDescription()
     {
         var novel = BuildNovel(

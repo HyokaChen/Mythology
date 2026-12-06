@@ -767,6 +767,14 @@ public sealed partial class TuiApp
 
         try
         {
+            // SetUpPanel 缓存里已有摘要 + 卷/章索引 + 各实体计数；直接复用可避免每轮
+            // GetNovel 重新加载全部子实体（长篇下这是输入/滚动卡顿的主要预检来源）。
+            if (_setUpPanel.BuildNovelContext(novelId) is { } cachedContext)
+            {
+                _agent.SetNovelContext(cachedContext);
+                return;
+            }
+
             var novel = await _store.GetNovel(novelId);
             if (novel is null)
                 return;

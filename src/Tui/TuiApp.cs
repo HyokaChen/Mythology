@@ -853,7 +853,8 @@ public sealed partial class TuiApp : IDisposable
                 // 注：库的脏区 halo 缺陷（宽字形被脏区边界切开时留下 1 格基色）已在 fork 里
                 // 修复（ExpandDirtyRectAroundWideGlyphs），原先的 DirtyRepairGuard 兜底已删除。
                 if (
-                    InputActivity.TakeRegionRenderSlot(
+                    InputActivity.NeedsRegionRepair
+                    && InputActivity.TakeRegionRenderSlot(
                         TimeSpan.FromMilliseconds(500),
                         TimeSpan.FromMilliseconds(200)
                     )

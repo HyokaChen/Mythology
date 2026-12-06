@@ -4,6 +4,7 @@ using Core.Cloud;
 using Core.Data;
 using Core.Evolution;
 using Core.Novels;
+using Core.Prompts;
 using Core.Shared;
 using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
@@ -920,6 +921,30 @@ public sealed partial class SetUpPanel
     /// <summary>获取指定类型的所有实体名称（供 Stage 2 弹出窗口使用）。</summary>
     public string[] GetEntityNamesByType(EntityType entityType) =>
         [.. GetEntityRefsByType(entityType).Select(r => r.Name)];
+
+    /// <summary>
+    /// 用当前面板缓存构建回合注入块。面板尚未加载、或小说已切换但尚未刷新时返回
+    /// <see langword="null"/>，由调用方回退到存储读取。
+    /// </summary>
+    /// <param name="novelId">要注入的小说 ID。</param>
+    public string? BuildNovelContext(string novelId)
+    {
+        if (
+            _novel is null
+            || _structure is null
+            || !string.Equals(_lastRefreshNovelId, novelId, StringComparison.Ordinal)
+        )
+            return null;
+
+        return NovelContextBlock.Build(
+            _novel,
+            _structure.Chapters,
+            _structure.Volumes,
+            _cachedCharacters.Count,
+            _cachedPlotlines.Count,
+            _cachedFactions.Count
+        );
+    }
 
     /// <summary>按类型取「引用显示名 → 实体 id」（补全与提交内联共用）。</summary>
     public IReadOnlyList<(string Name, string Id)> GetEntityRefsByType(EntityType entityType) =>

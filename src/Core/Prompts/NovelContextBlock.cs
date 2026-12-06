@@ -50,6 +50,29 @@ public static class NovelContextBlock
         IReadOnlyList<Chapter> chapters,
         IReadOnlyList<Volume> volumes,
         DateTime? now = null
+    ) =>
+        Build(
+            novel,
+            chapters,
+            volumes,
+            novel.Characters.Count,
+            novel.Plotlines.Count,
+            novel.Factions.Count,
+            now
+        );
+
+    /// <summary>
+    /// 用外部缓存计数构建注入块：<paramref name="novel"/> 可以是只含元数据的
+    /// <see cref="Novel"/> 摘要，避免为了三个计数重新加载全部子实体。
+    /// </summary>
+    public static string Build(
+        Novel novel,
+        IReadOnlyList<Chapter> chapters,
+        IReadOnlyList<Volume> volumes,
+        int characterCount,
+        int plotlineCount,
+        int factionCount,
+        DateTime? now = null
     )
     {
         var chapterLines = BuildChapterProgress(chapters);
@@ -97,9 +120,9 @@ public static class NovelContextBlock
 
         sb.Append("章节数: ").Append(chapters.Count).Append('\n');
         sb.Append("当前进度:\n").Append(chapterLines).Append('\n');
-        sb.Append("角色数: ").Append(novel.Characters.Count).Append('\n');
-        sb.Append("情节线数: ").Append(novel.Plotlines.Count).Append('\n');
-        sb.Append("势力数: ").Append(novel.Factions.Count).Append('\n');
+        sb.Append("角色数: ").Append(characterCount).Append('\n');
+        sb.Append("情节线数: ").Append(plotlineCount).Append('\n');
+        sb.Append("势力数: ").Append(factionCount).Append('\n');
         sb.Append("当前时间: ")
             .Append((now ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm"))
             .Append('\n');
