@@ -2,9 +2,12 @@ using System.Globalization;
 using Core.Data;
 using Microsoft.Extensions.Logging;
 using Tui.Services;
+using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
+using XenoAtom.Terminal.UI.Commands;
 using XenoAtom.Terminal.UI.Controls;
 using XenoAtom.Terminal.UI.Geometry;
+using XenoAtom.Terminal.UI.Input;
 using XenoAtom.Terminal.UI.Styling;
 
 namespace Tui.Controls;
@@ -182,6 +185,7 @@ public sealed class WorldRulePanel
             new Markup(
                 "[dim]行动/状态 token 只匹配结构化字段（角色 Tags/Abilities/Status、组织 Type/Goal、地点 Type/Atmosphere、道具 Type/Description）；数值指标来自各实体的 Metrics。不从正文猜。[/]"
             ),
+            new Markup("[dim]Ctrl+Enter 保存 · Esc 取消[/]"),
             new HStack(
                 new Button(new Markup("[dim]取消[/]")).Click(CancelForm),
                 new Button(new Markup("[bold]保存[/]"))
@@ -208,6 +212,7 @@ public sealed class WorldRulePanel
             Row("领域", _settingCategory),
             Row("标题", _settingTitle),
             Row("正文", _settingContent),
+            new Markup("[dim]Ctrl+Enter 保存 · Esc 取消[/]"),
             new HStack(
                 new Button(new Markup("[dim]取消[/]")).Click(CancelForm),
                 new Button(new Markup("[bold]保存[/]"))
@@ -229,6 +234,31 @@ public sealed class WorldRulePanel
             _listHost,
             _formHost
         ).Spacing(0);
+
+        _root.AddCommand(
+            new Command
+            {
+                Id = "WorldRule.Save",
+                LabelMarkup = "[dim]Ctrl+Enter[/]",
+                Gesture = new KeyGesture(TerminalKey.Enter, TerminalModifiers.Ctrl),
+                Presentation = CommandPresentation.None,
+                ConsumesGestureWhenUnavailable = false,
+                CanExecute = _ => _formVisible,
+                Execute = _ => SaveActiveForm(),
+            }
+        );
+        _root.AddCommand(
+            new Command
+            {
+                Id = "WorldRule.Cancel",
+                LabelMarkup = "[dim]Esc[/]",
+                Gesture = new KeyGesture(TerminalKey.Escape),
+                Presentation = CommandPresentation.None,
+                ConsumesGestureWhenUnavailable = false,
+                CanExecute = _ => _formVisible,
+                Execute = _ => CancelForm(),
+            }
+        );
 
         // 事件接线
         _ruleKind.SelectionChanged((_, _) => UpdateRuleFieldVisibility());
@@ -301,6 +331,7 @@ public sealed class WorldRulePanel
         }
         _formVisible = true;
         UpdateFormVisibility();
+        FocusFirstFormField();
     }
 
     private void BeginEdit(WorldRule rule)
@@ -319,6 +350,21 @@ public sealed class WorldRulePanel
         _formVisible = true;
         UpdateFormVisibility();
         RebuildList();
+        FocusFirstFormField();
+    }
+
+    private void SaveActiveForm()
+    {
+        if (_entryKind == WorldRuleEntryKind.Rule)
+            _ = SaveRuleAsync();
+        else
+            _ = SaveSettingAsync();
+    }
+
+    private void FocusFirstFormField()
+    {
+        var target = _entryKind == WorldRuleEntryKind.Rule ? _ruleDescription : _settingTitle;
+        _root.App?.Focus(target);
     }
 
     private void CancelForm()
