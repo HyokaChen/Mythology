@@ -69,6 +69,8 @@ internal static class VolumePickerDialog
             }
         );
         dialog.Show();
+        // 当前卷已预选，进入对话框先聚焦「确定」：Enter 确认与底部提示一致。
+        dialog.App?.Focus(okBtn);
     }
 
     /// <summary>选项文案：未分卷 + 各分卷（按传入顺序）；下标 0 = 未分卷。</summary>

@@ -2,8 +2,10 @@ using System.Text;
 using Core.Data;
 using Core.Novels;
 using Core.Shared;
+using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;
+using XenoAtom.Terminal.UI.Input;
 using XenoAtom.Terminal.UI.Styling;
 using XenoAtom.Terminal.UI.Threading;
 
@@ -151,6 +153,22 @@ public sealed partial class SetUpPanel
         _outlineTree.Roots.Add(novelNode);
 
         ApplyPendingReveal();
+    }
+
+    /// <summary>
+    /// 大纲键盘激活：TreeView 已处理 Enter（卷/书展开、叶章空操作并标记 Handled），
+    /// 这里只把叶章接回宿主打开正文；焦点在右侧动作按钮时不重复触发。
+    /// </summary>
+    private void OnOutlineTreeKeyDown(KeyEventArgs e)
+    {
+        if (e.Key != TerminalKey.Enter)
+            return;
+        if (e.OriginalSource is not TreeView)
+            return;
+        if (_outlineTree.SelectedNode?.Data is not OutlineRow { IsChapter: true } row)
+            return;
+        e.Handled = true;
+        OnEditChapterContent?.Invoke(CurrentNovelId, row.Id);
     }
 
     /// <summary>重建前把树上的展开态回收进状态集合（id 维度，跨重建稳定）。</summary>

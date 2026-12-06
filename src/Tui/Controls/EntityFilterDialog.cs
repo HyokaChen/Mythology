@@ -103,6 +103,9 @@ internal static class EntityFilterDialog
             }
         );
         dialog.Show();
+        // Footer promises Enter 应用；让主按钮先拿焦点，Enter 才和文案一致。
+        // 仍可 Tab 回到维度下拉（Select 的 Enter 用于打开选项）。
+        dialog.App?.Focus(applyBtn);
     }
 
     private static int IndexOf(string? value, IReadOnlyList<(string Label, string? Value)> options)

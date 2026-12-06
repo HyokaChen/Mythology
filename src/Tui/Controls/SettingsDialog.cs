@@ -6,6 +6,7 @@ using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;
 using XenoAtom.Terminal.UI.Geometry;
+using XenoAtom.Terminal.UI.Input;
 
 namespace Tui.Controls;
 
@@ -50,7 +51,7 @@ public sealed class SettingsDialog(
             .IsDraggable(false)
             .IsModal(true) // 焦点锁定在 dialog 内：否则文本光标/鼠标 I-beam 会留在主输入框
             .Title("🔧 系统设置")
-            .BottomLeftText(new Markup("[#C7B299]← → 切换 Tab · Esc 关闭[/]"))
+            .BottomLeftText(new Markup("[#C7B299]← → 切换 Tab · Ctrl+Enter 保存 · Esc 关闭[/]"))
             .Width(60)
             .MinHeight(20)
             .Padding(new Thickness(2, 1, 2, 1))
@@ -76,6 +77,8 @@ public sealed class SettingsDialog(
                 }
             }
         );
+        // 设置页有多个 Tab 和输入框：Ctrl+Enter 在任意焦点保存，避免先 Tab 到按钮。
+        dialog.AddKeyBinding(new KeyGesture(TerminalKey.Enter, TerminalModifiers.Ctrl), Save);
 
         dialog.Show();
         dialog.App?.Focus(tabs);

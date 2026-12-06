@@ -8,6 +8,7 @@ using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;
 using XenoAtom.Terminal.UI.Geometry;
+using XenoAtom.Terminal.UI.Input;
 using XenoAtom.Terminal.UI.Styling;
 
 namespace Tui.Controls;
@@ -1641,7 +1642,7 @@ public sealed class EntityEditDialog(
             .IsDraggable(false)
             .IsModal(true) // 焦点锁定在 dialog 内：否则文本光标/鼠标 I-beam 会留在主输入框
             .Title(displayTitle)
-            .BottomLeftText(new Markup("[#C7B299]Esc 取消[/]"))
+            .BottomLeftText(new Markup("[#C7B299]Ctrl+Enter 保存 · Esc 取消[/]"))
             .Width(76)
             .MinHeight(isEdit && entityType == EntityType.Novel ? 20 : 14)
             .Padding(new Thickness(2, 1, 2, 1))
@@ -1667,6 +1668,11 @@ public sealed class EntityEditDialog(
                     e.Handled = true;
                 }
             }
+        );
+        // 编辑表单可能很长：不要求先 Tab 到保存按钮。Ctrl+Enter 通过命令路由，
+        // 即使焦点在单行输入框里也不会先被编辑器吃掉。
+        dlg.AddKeyBinding(new KeyGesture(TerminalKey.Enter, TerminalModifiers.Ctrl), () =>
+            SaveEntity(dlg)
         );
         dlg.Show();
         if (_genreCatalog is not null && genreStates.Count > 0)

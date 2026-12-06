@@ -419,6 +419,97 @@ public sealed class SetUpPanelLivePointerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// 搜索框 Esc：只有本框命令能抢在宿主全局 Esc 前清空查询；
+    /// 清空后当前 tab 恢复全量，且焦点不离开搜索框。
+    /// </summary>
+    [Fact]
+    public async Task SearchBox_Escape_ClearsQuery_AndKeepsFocus()
+    {
+        var box = await OnUiAsync(() => GetPrivate<TextBox>(_panel, "_searchBox"));
+        var bounds = await OnUiAsync(() => box.Bounds);
+        Assert.True(bounds.Width > 0, $"搜索框未布局：{bounds}");
+        Click(bounds.X + 2, bounds.Y);
+
+        _backend.PushEvent(new TerminalTextEvent { Text = "林" });
+        await WaitUntilAsync(async () => await OnUiAsync(() => box.Text) == "林", "搜索框收到键入");
+
+        _backend.PushEvent(new TerminalKeyEvent { Key = TerminalKey.Escape });
+        await WaitUntilAsync(async () => await OnUiAsync(() => box.Text) == "", "Esc 清空搜索查询");
+        Assert.True(await OnUiAsync(() => box.HasFocus), "Esc 清空后焦点应留在搜索框");
+    }
+
+    /// <summary>
+    /// 大纲树章行 Enter：TreeView 先做叶节点 ToggleExpand（空操作并标记 Handled），
+    /// 宿主用 handledEventsToo 接住它并打开章节正文——不能只选中不响应。
+    /// </summary>
+    [Fact]
+    public async Task OutlineChapter_Enter_OpensChapterContent()
+    {
+        await OnUiAsync(() =>
+        {
+            _store.Volumes.Add(
+                new Volume
+                {
+                    Id = "v-enter",
+                    NovelId = "n1",
+                    Name = "键盘卷",
+                    Order = 1,
+                }
+            );
+            _store.Chapters.Add(
+                new Chapter
+                {
+                    Id = "c-enter",
+                    NovelId = "n1",
+                    VolumeId = "v-enter",
+                    Title = "键盘章",
+                    Order = 1,
+                    Content = "正文",
+                }
+            );
+            return _panel.RefreshAsync("n1");
+        });
+        await Task.Delay(300);
+
+        var buttons = await OnUiAsync(() => GetPrivate<List<Button>>(_panel, "_sectionButtons"));
+        var (bx, by) = await OnUiAsync(() => (buttons[0].Bounds.X + 1, buttons[0].Bounds.Y));
+        Click(bx, by);
+        await WaitUntilAsync(
+            async () => await OnUiAsync(() => GetPrivate<int>(_panel, "_sectionIndex")) == 0,
+            "切换到大纲 tab"
+        );
+        await Task.Delay(200);
+
+        var tree = await OnUiAsync(() =>
+        {
+            var tree = GetPrivate<TreeView>(_panel, "_outlineTree");
+            var volume = tree.Roots[0]
+                .Children.First(n => n.Data is OutlineRow { Kind: OutlineRowKind.VolumeHeader });
+            volume.IsExpanded = true;
+            var chapter = volume.Children.First(n =>
+                n.Data is OutlineRow { Kind: OutlineRowKind.Chapter }
+            );
+            tree.TrySelectNode(chapter);
+            return tree;
+        });
+        Assert.True(
+            await OnUiAsync(() =>
+            {
+                _panel.Visual.App?.Focus(tree);
+                return tree.HasFocus;
+            }),
+            "大纲树应获得键盘焦点"
+        );
+        await Task.Delay(100);
+
+        string? openedChapterId = null;
+        _panel.OnEditChapterContent += (_, chapterId) => openedChapterId = chapterId;
+        _backend.PushEvent(new TerminalKeyEvent { Key = TerminalKey.Enter });
+
+        await WaitUntilAsync(async () => openedChapterId == "c-enter", "章行 Enter 打开正文");
+    }
+
+    /// <summary>
     /// 大纲 tab 真实帧：层级根「小说行」（书名 + 行尾 ＋ / ⋯）渲染在最上面；
     /// 点 ⋯ 弹出行动作菜单（详情 · 检查 · 删除）。
     /// </summary>

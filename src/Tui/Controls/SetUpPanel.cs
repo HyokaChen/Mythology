@@ -7,6 +7,7 @@ using Core.Novels;
 using Core.Shared;
 using XenoAtom.Terminal;
 using XenoAtom.Terminal.UI;
+using XenoAtom.Terminal.UI.Commands;
 using XenoAtom.Terminal.UI.Controls;
 using XenoAtom.Terminal.UI.Geometry;
 using XenoAtom.Terminal.UI.Input;
@@ -359,19 +360,31 @@ public sealed partial class SetUpPanel
     private sealed class OutlineTreePanel : Panel
     {
         private readonly Action<PointerEventArgs> _onPressed;
+        private readonly Action<KeyEventArgs> _onKeyDown;
 
-        public OutlineTreePanel(Action<PointerEventArgs> onPressed)
+        public OutlineTreePanel(Action<PointerEventArgs> onPressed, Action<KeyEventArgs> onKeyDown)
         {
             _onPressed = onPressed;
+            _onKeyDown = onKeyDown;
             HorizontalAlignment = Align.Stretch;
             VerticalAlignment = Align.Stretch;
             AddHandler(PointerPressedEvent, Handle);
+            // TreeView 自己会处理 Enter（展开/收起并标记 Handled）；章是叶子节点，
+            // TreeView 的 ToggleExpand 是空操作。挂 handledEventsToo 才能把叶章 Enter
+            // 接回宿主打开正文；卷/书仍由 TreeView 先切换展开。
+            AddHandler(KeyDownEvent, HandleKeyDown, handledEventsToo: true);
         }
 
         private void Handle(object? sender, PointerEventArgs e)
         {
             if (e.RoutingPhase == RoutingPhase.Preview)
                 _onPressed(e);
+        }
+
+        private void HandleKeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.RoutingPhase == RoutingPhase.Bubble)
+                _onKeyDown(e);
         }
     }
 
@@ -617,7 +630,10 @@ public sealed partial class SetUpPanel
         // 为什么必须包一层：TreeView.OnPointerPressed 会把事件标记为已处理，
         // 而 PointerPressed(...) 扩展是 handledEventsToo:false，之后再也收不到；
         // 包在父面板上走 Preview（隧道）阶段就能赶在它之前。同 AccordionActionPanel 的写法。
-        _outlineTreeHost = new OutlineTreePanel(OnOutlineRowPressed) { _outlineTree };
+        _outlineTreeHost = new OutlineTreePanel(OnOutlineRowPressed, OnOutlineTreeKeyDown)
+        {
+            _outlineTree,
+        };
 
         // 云端同步状态行（面板内同步可视化；未接线时整行隐藏）
         var cloudSyncBtn = new Button(new Markup("[bold]⇅ 同步[/]")).Style(
@@ -713,6 +729,24 @@ public sealed partial class SetUpPanel
             .HorizontalAlignment(Align.Stretch)
             .Style(BuildSearchBoxStyle());
         _searchBox.Update(_ => OnSearchTextChanged());
+        // Esc 清空当前搜索并保持焦点。用焦点作用域内的命令，而不是 KeyDown：
+        // 命令先于输入路由执行，且只有本搜索框聚焦时命中，能抢在宿主全局 Esc（清空/中断）之前。
+        _searchBox.AddCommand(
+            new Command
+            {
+                Id = "SetUpPanel.Search.ClearOnEscape",
+                LabelMarkup = "[dim]Esc[/]",
+                Gesture = new KeyGesture(TerminalKey.Escape),
+                Presentation = CommandPresentation.None,
+                ConsumesGestureWhenUnavailable = false,
+                CanExecute = _ => !string.IsNullOrEmpty(_searchBox.Text),
+                Execute = _ =>
+                {
+                    _searchBox.Text = "";
+                    OnSearchTextChanged();
+                },
+            }
+        );
         _clearSearchButton = new Button(new Markup("[dim]✕[/]")).Style(
             ThemeStyles.BuildButton(_colors)
         );
