@@ -2091,6 +2091,10 @@ public sealed class MainWindowViewModel : ViewModelBase
         RefreshRecentConversations();
     }
 
+    /// <summary>后台保存旧对话的 Todo 快照，避免磁盘写挡住 /new 的 UI 线程。</summary>
+    private static Task SaveTodosAsync(ConversationViewModel? vm) =>
+        vm is null ? Task.CompletedTask : Task.Run(vm.Engine.SaveTodos);
+
     /// <summary>保存当前活动对话的 Todo 快照（切换/新建前调用）。</summary>
     private void SaveActiveTodos() => ActiveConversationVm?.Engine.SaveTodos();
 
@@ -2185,8 +2189,9 @@ public sealed class MainWindowViewModel : ViewModelBase
     {
         if (_newConversationTransition)
             return;
-        if (savePreviousTodos)
-            SaveActiveTodos();
+        var previousVm = ActiveConversationVm;
+        // 任务快照是同步磁盘写；先启动后台保存，新空对话仍立即绑定到 UI。
+        var saveTodosTask = savePreviousTodos ? SaveTodosAsync(previousVm) : Task.CompletedTask;
 
         var vm = CreateConversationVm();
         // 先把空 VM 绑到 UI，再等旧 turn 退出。旧 turn 收尾可能耗时数秒，
@@ -2197,6 +2202,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         SwitchToConversationAsync(vm, activate: false);
         try
         {
+            await saveTodosTask;
             await vm.NewConversationAsync();
             _activeVms[vm.CurrentConversationId] = vm;
             vm.Activate();

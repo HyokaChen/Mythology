@@ -188,6 +188,10 @@
   Desktop 687/687、Core 1616/1616。
 
 ### Fixed
+- **Desktop /new 的收尾工作移出 UI 线程**：旧回合的 `StopAsync` 可能同步执行
+  `Agent.Abort` / 关闭流式响应，任务快照也是同步磁盘写；现在新空 VM 先绑定 UI，
+  旧回合停止与 Todo 快照在后台完成，避免点击新建对话后窗口被旧会话收尾阻塞。
+  回归：`ConversationVmContractTests`、`DesktopAgentBridgeStopTests`。
 - **Desktop 输入区空闲只显示发送**：移除 steering 后停止按钮仍常驻在发送旁边，空闲时看起来
   像残留的 steering 入口。现在 `StopButton` 仅在 `IsBusy`（运行 / 提交准备 / 压缩）时显示，
   空闲只显示发送；运行中发送继续退场，必须先停止再发送。停止按钮同时回归

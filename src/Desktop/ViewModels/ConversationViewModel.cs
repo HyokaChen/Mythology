@@ -2110,7 +2110,10 @@ public sealed class ConversationViewModel : ViewModelBase
             }
         }
 
-        await _bridge.StopAsync();
+        // StopAsync 在旧 turn 仍活跃时会同步执行 Agent.Abort / 关闭流式响应；
+        // 新空 VM 已先绑定到视图，这里把停止收尾移到线程池，避免 UI 线程被
+        // stop 的同步段阻塞，导致用户点击 /new 后画面停在旧会话。
+        await Task.Run(async () => await _bridge.StopAsync());
         _engine.NewSession();
         ResetTransientMessageState();
         Suggestions.Clear();
