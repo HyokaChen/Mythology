@@ -135,10 +135,13 @@
                 </DockPanel>
               </Border>
 
-              <!-- 正文：Fragment Mono 11/18，行间不画卡片，只留纸面 -->
+              <!-- 正文：Fragment Mono 11/18，行间不画卡片，只留纸面。
+                   高度上限与 MarkdownHeightEstimator.CodeBodyMaxHeight 保持一致：
+                   超长代码/日志（或未闭合的流式围栏）在面板内滚动，不能把整屏刷成纸白色。 -->
               <ScrollViewer
                 x:Name="PART_ScrollViewer"
                 Grid.Row="1"
+                MaxHeight="360"
                 HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
                 VerticalScrollBarVisibility="Auto"
               >

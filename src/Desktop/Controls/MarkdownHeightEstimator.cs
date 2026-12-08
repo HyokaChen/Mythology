@@ -77,7 +77,12 @@ public static class MarkdownHeightEstimator
     // 头部 = 22px 图标按钮 + 上下 5px padding + 1px 发丝分隔线；
     // 正文 = MarkdownTextBlock 的 12,10 外边距 + 代码块 1px 外框。
     private const double CodeHeaderHeight = 33;
-    private const double CodeVerticalPadding = 22; // 10px × 2 + 1px × 2 外框
+    private const double CodeBodyPadding = 20; // 10px × 2 正文外边距
+    private const double CodeBorderVertical = 2; // 1px × 2 外框
+
+    // 模板给正文 ScrollViewer 设了 MaxHeight=360：超过后内部滚动，
+    // 代码块高度不再随行数线性增长（同步改模板时必须同改这里）。
+    private const double CodeBodyMaxHeight = 360;
     private const double CodeFontSize = 11;
     private const double CodeLineHeight = 18;
 
@@ -295,7 +300,8 @@ public static class MarkdownHeightEstimator
                 double.PositiveInfinity,
                 CodeFontFamily
             );
-            return CodeHeaderHeight + CodeVerticalPadding + CodeMarginVertical + codeHeight;
+            var bodyHeight = Math.Min(codeHeight + CodeBodyPadding, CodeBodyMaxHeight);
+            return CodeHeaderHeight + CodeBorderVertical + CodeMarginVertical + bodyHeight;
         }
 
         private double MeasureList(ListBlock list, double width)

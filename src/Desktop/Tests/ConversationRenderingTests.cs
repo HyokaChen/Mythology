@@ -242,6 +242,42 @@ public class ConversationRenderingTests
     }
 
     [Fact]
+    public void CodeBlock_LongFence_ScrollsInsideCappedPanel()
+    {
+        Ui.Value.Run(() =>
+        {
+            // 超长围栏（含未闭合的流式推理）不能把整屏刷成纸白色：正文面板内部滚动。
+            var markdown =
+                "```text\n"
+                + string.Join('\n', Enumerable.Range(1, 200).Select(i => $"第 {i} 行"))
+                + "\n```";
+
+            var (window, renderer) = Render(markdown);
+            try
+            {
+                var code = Assert.Single(renderer.GetVisualDescendants().OfType<CodeBlock>());
+                var body = Assert.Single(code.GetVisualDescendants().OfType<ScrollViewer>(), sv =>
+                    sv.Name == "PART_ScrollViewer"
+                );
+
+                Assert.Equal(360.0, body.MaxHeight);
+                var rendered = code.Bounds.Height + code.Margin.Top + code.Margin.Bottom;
+                Assert.InRange(rendered, 380, 410);
+
+                var estimated = Desktop.Controls.MarkdownHeightEstimator.EstimateBlock(
+                    markdown,
+                    code.Bounds.Width
+                );
+                Assert.InRange(estimated, rendered - 0.01, rendered + 0.01);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void InlineCode_UsesEucalyptusFieldNoteChip()
     {
         Ui.Value.Run(() =>
