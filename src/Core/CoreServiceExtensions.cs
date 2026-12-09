@@ -60,7 +60,7 @@ public static class CoreServiceExtensions
             );
 
         // ── 日志配置（滚动文件，保留 14 天） ──
-        var serilogLogger = ConfigureFileLogging(mythologyDir);
+        var serilogLogger = CreateFileLogger(mythologyDir);
         services.AddLogging(builder => builder.AddSerilog(serilogLogger, dispose: true));
         services.AddSingleton(config);
 
@@ -141,29 +141,37 @@ public static class CoreServiceExtensions
     }
 
     /// <summary>
-    /// 配置滚动文件日志：~/.mythology/logs/mythology-.log，Information+，保留 14 天。
+    /// 创建滚动文件日志：~/.mythology/logs/mythology-.log，Information+，保留 14 天。
+    /// 统一走 <see cref="RedactingTextFormatter"/>——两个宿主的日志都不允许出现
+    /// Authorization / api-key 请求头等凭据（SDK 异常消息会原样携带）。
     /// </summary>
-    private static Serilog.Core.Logger ConfigureFileLogging(string mythologyDir)
+    public static Serilog.ILogger CreateFileLogger(string mythologyDir)
     {
         var logsDir = Path.Combine(mythologyDir, "logs");
         Directory.CreateDirectory(logsDir);
 
+        const string fileTemplate =
+            "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}";
         return new LoggerConfiguration()
             .MinimumLevel.Information()
             .WriteTo.File(
+                new RedactingTextFormatter(fileTemplate),
                 Path.Combine(logsDir, "mythology-.log"),
                 rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 14,
-                outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}"
+                retainedFileCountLimit: 14
             )
             .CreateLogger();
     }
 
     /// <summary>
     /// 注册所有数据存储到 DI 容器：ConfigStore、FileNovelStore、FileSessionStore、PluginStore、ToolRegistry 等。
-    /// 云端客户端（RetrievalRestClient / IFictionHarnessClient）属于 TUI 特有功能，不在此注册。
+    /// 两个宿主共用；云端客户端与 UI 门面由各自入口补充注册。
     /// </summary>
-    private static void RegisterStores(
+    /// <param name="services">DI 服务集合。</param>
+    /// <param name="workspace">小说项目目录工作区。</param>
+    /// <param name="mythologyDir">~/.mythology 目录。</param>
+    /// <param name="storeMode">Data:StoreMode 灰度开关（direct/incremental/shadow）。</param>
+    public static void RegisterStores(
         IServiceCollection services,
         NovelWorkspace workspace,
         string mythologyDir,
@@ -452,7 +460,7 @@ public static class CoreServiceExtensions
         try
         {
             var probe = await kernel.EmbeddingService.EmbedAsync("ping", probeCts.Token);
-            if (probe.Any(v => v != 0f))
+            if (!VectorMath.IsZero(probe))
                 return true;
             logger.LogWarning(
                 "Embedding 预检返回零向量，跳过启动期检索对账；检索沿用现有索引（BM25 可用）"

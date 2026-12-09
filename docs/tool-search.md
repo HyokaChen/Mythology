@@ -1,8 +1,8 @@
 # Tool Search：按需检索工具注入方案
 
 > 状态：已实现（P0~P3 全部落地；2026-08-23 起默认延迟名单收窄为 Semantic Retrieval Tool / Web Search Tools + 第三方插件，核心写作/分析工具常驻注入）。
-> embedding 经 `Core.Vector.EmbeddingService`（本地 LlmTornado，复用聊天 Provider 或 config.yaml 独立 embedding 密钥）提供；未配置模型名时 `DummyEmbeddingService` 降级纯 BM25（`ToolSearchEngine` 显式跳过 dense 通道）。云端 `CloudEmbeddingClient` 未实现。
-> 关联问题（立项背景）：84 个工具全量注入 → 上下文膨胀、工具选择准确率下降、幻觉调用（如 LLM 用 bash 内省 jsonargparse）。当前注册表 116 个工具。
+> embedding 经 `Core.Vector.EmbeddingService`（本地 LlmTornado，复用聊天 Provider 或 config.yaml 独立 embedding 密钥）提供；未配置模型名时 `DummyEmbeddingService` 降级纯 BM25（`ToolSearchEngine` 显式跳过 dense 通道）。云端 `CloudEmbeddingClient` 已实现（显式 opt-in；默认仍走本地）。
+> 关联问题（立项背景）：84 个工具全量注入 → 上下文膨胀、工具选择准确率下降、幻觉调用（如 LLM 用 bash 内省 jsonargparse）。当前注册表 152 个工具（continuation 模式 157）。
 > 关联组件：`ConversationLoop.BuildChatRequest`、`ToolRegistry`、`ToolSearchEngine`、`ToolInjector`、`ToolSearchTool`、`Core.Vector.EmbeddingService`/`DummyEmbeddingService`（降级纯 BM25）
 
 ---
@@ -34,7 +34,7 @@ Mythology 当前把**所有已注册工具全量注入** LLM 上下文：
 
 ```csharp
 // src/Core/Agent/ConversationLoop.cs BuildChatRequest()
-var tools = _toolRegistry.GetAll();   // 当时 84 个工具（现 116）
+var tools = _toolRegistry.GetAll();   // 当时 84 个工具（现 152）
 foreach (var tool in tools) { ... llmTools.Add(new Tool(...)); }
 request.Tools = llmTools;
 ```
@@ -50,11 +50,11 @@ request.Tools = llmTools;
 | WritingTools | 2 | 诊断/增强 |
 | **合计** | **84** | 每个工具携带完整 JSON Schema |
 
-> **现状（2026-08-30 校准）**：上表为立项时快照。当前注册表 116 个唯一工具名——NovelTools 67（含 23 个 `CloudAnalysisTool` 云端分析器）、WritingTools 10（1 诊断 + 9 增强）、SemanticRetrievalTool 8（新增 recall_scene/recall_timeline/recall_related）、WebSearchTools 6、FileSystem 6（`BashTool` 已实现但未注册）、Core 组 20（tool_search + decompress + 13 AgentMemory + 4 偏好 + tool_analyze_style）；NovelTools 与 WebSearchTools 的 `web_search` 同名，注册表按名覆盖去重。
+> **现状（2026-08-30 校准）**：上表为立项时快照。当前注册表 152 个唯一工具名（continuation 模式 157）——NovelTools 101（含 23 个 `CloudAnalysisTool` 云端分析器）、WritingTools 10（1 诊断 + 9 增强）、SemanticRetrievalTool 10、WebSearchTools 6、FileSystem 6（`BashTool` 已实现但未注册）、ContextContinuation 5（仅 continuation 模式）、Core 组 20（tool_search + decompress + 13 AgentMemory + 4 偏好 + memory_analyze_style）；NovelTools 与 WebSearchTools 的 `web_search` 同名，注册表按名覆盖去重。
 
 ### 1.2 问题
 
-1. **上下文膨胀**：84 个工具（现 116）的 schema 注入消耗大量 token，挤占对话历史与创作内容的空间。
+1. **上下文膨胀**：84 个工具（现 152）的 schema 注入消耗大量 token，挤占对话历史与创作内容的空间。
 2. **工具选择准确率下降**：Anthropic 实测，工具数超过 30~50 时模型选错工具的比率显著上升（Context Rot 效应）。
 3. **幻觉调用**：工具列表过大时，模型可能生成与任务无关的调用——例如真实日志中，LLM 在"检查角色完整性"任务下用 `bash` 执行 `python3 -c "from jsonargparse import Action_validation, ..."`（与任务完全无关的库内省），且因 `BashParams.Env` 类型不符而失败。根源之一即全量注入导致的选择噪声。
 4. **bash 成为"万能出口"**：bash 描述宽泛，模型一旦产生"探索/验证"念头便倾向使用它。
@@ -104,7 +104,7 @@ Claude Code 将同一思想落地为 MCP 服务器的**懒加载**：
 
 ### 2.3 Codex（OpenAI）的差异
 
-OpenAI Codex CLI **不采用检索式工具注入**：其内置工具集小（bash、文件编辑等），并以"最小工具面 + 明确权限"为设计哲学。**对 Mythology 的参考价值有限**——我们的场景是 116 个领域工具（NovelTools 就 67 个），与 Codex 的"少量通用工具"完全不同，因此主要借鉴 Anthropic 的 Tool Search 模式。
+OpenAI Codex CLI **不采用检索式工具注入**：其内置工具集小（bash、文件编辑等），并以"最小工具面 + 明确权限"为设计哲学。**对 Mythology 的参考价值有限**——我们的场景是 152 个领域工具（NovelTools 就 101 个），与 Codex 的"少量通用工具"完全不同，因此主要借鉴 Anthropic 的 Tool Search 模式。
 
 ### 2.4 提炼到本项目的设计原则
 
@@ -128,7 +128,7 @@ OpenAI Codex CLI **不采用检索式工具注入**：其内置工具集小（ba
 │                        BuildChatRequest                          │
 │   ┌─────────────┐   ┌────────────────────────────────────────┐   │
 │   │ ToolRegistry │   │  ToolInjector（新增）                   │   │
-│   │(116 tools)  │──▶│  · 全量工具注册（不注入）                 │   │
+│   │(152 tools)  │──▶│  · 全量工具注册（不注入）                 │   │
 │   └─────────────┘   │  · 常驻工具子集注入（tool_search + 核心） │   │
 │                     │  · 会话内已展开工具注入（缓存）           │   │
 │                     └───────────────┬────────────────────────┘   │
@@ -195,7 +195,7 @@ doc(name=check_character_completeness):
 
 ### 4.4 索引存储（已实现：纯内存，非 SqliteRetrievalStore）
 
-**实际实现为 `ToolSearchEngine` 内纯内存索引**（工具文档量极小 ~116 条，不需要重型 DB 管线）：
+**实际实现为 `ToolSearchEngine` 内纯内存索引**（工具文档量极小 ~152 条，不需要重型 DB 管线）：
 
 - 工具文档 → `IndexSnapshot.Documents`（Dictionary<string, ToolDocument>）。
 - 倒排索引 → `IndexSnapshot.InvertedIndex`（token → postings 列表），BM25 直接内存计算。
@@ -274,7 +274,7 @@ TUI 设置对话框「嵌入」标签页（`EmbeddingTab`）与 Desktop 设置�
 
 - 实现类：`Core.Vector.EmbeddingService`（LlmTornado，`IEmbeddingService` + `IBatchEmbeddingService`，维度由首次成功调用缓存）。
 - 向量维度固定 `VectorDefaults.Dimension = 1024`——**不做启动探测**（探测是启动链路上的远程调用，远端不可达会拖住入口；维度不一致在真实索引时显式失败）。
-- `CloudEmbeddingClient`（ClientPlatform 调云端 `/v1/embedding`）**未实现**：`src/ClientPlatform/` 中不存在该客户端，`/v1/embedding` 端点在本仓库无消费方。
+- `CloudEmbeddingClient`（ClientPlatform 调云端 `/v1/embedding`）已实现：`ServiceProvider` 构造前注入，`Embedding.Provider=cloud` 时优先于本地实现。
 
 ### 6.4 降级链
 
@@ -285,7 +285,7 @@ embedding 调用失败     → 该次降级纯 BM25，dense 失败后 30s 冷却
 零向量查询             → RetrievalKernel 设 DenseTopK=0，纯词法（FTS5）
 ```
 
-> 工具文档仅 ~116 条，embedding 一次构建后常驻内存缓存（`ToolSearchEngine` 持有），
+> 工具文档仅 ~152 条，embedding 一次构建后常驻内存缓存（`ToolSearchEngine` 持有），
 > 运行时查询只需 embed query 一次（每轮 1 次网络往返）；未配置/不可达自动降级纯 BM25。
 
 ---
@@ -486,12 +486,12 @@ jieba 失败          → unicode61 tokenizer + BM25
 
 | 阶段 | 内容 | 涉及文件 | 验证 |
 |---|---|---|---|
-| **P0 基建 ✅** | `AgentTool` 增加 `Aliases`/`ExampleQueries`/`DeferLoading` 虚属性；`ToolSearchEngine`（jieba 分词 + BM25 + dense + RRF）；embedding 走本地 `EmbeddingService`（云端 CloudEmbeddingClient 未实现，不在本链路） | `src/Core/Tools/AgentTool.cs`、`src/Core/Tools/ToolSearchEngine.cs`（新）、`云端私有仓库: 云端 API/Modules/EmbeddingModule.cs`（部分） | 单元测试：索引/检索/RRF/降级 |
+| **P0 基建 ✅** | `AgentTool` 增加 `Aliases`/`ExampleQueries`/`DeferLoading` 虚属性；`ToolSearchEngine`（jieba 分词 + BM25 + dense + RRF）；embedding 走 `IEmbeddingService`（本地 LlmTornado 或云端 `CloudEmbeddingClient`；未配置模型时降级纯 BM25） | `src/Core/Tools/AgentTool.cs`、`src/Core/Tools/ToolSearchEngine.cs`（新）、`云端私有仓库: 云端 API/Modules/EmbeddingModule.cs`（部分） | 单元测试：索引/检索/RRF/降级 |
 | **P1 工具 ✅** | `ToolSearchTool`（AgentTool）；`ToolInjector`（常驻 + 展开 + LRU + 延迟插件名单）；`ToolSearchParams`/`ToolSearchDetails` | `src/Core/Tools/ToolSearchTool.cs`（新）、`src/Core/Tools/ToolInjector.cs`（新） | 单元测试：search 返回正确工具 |
 | **P2 集成 ✅** | `BuildChatRequest` 改用 `ToolInjector.BuildRequestTools()`（含 Agent 透传）；会话切换（CurrentNovelId 变化）清空 ExpandedTools + 重置熔断；prompt 增加 tool_search 使用规则；默认延迟 4 插件（2026-08-23 起收窄为 Semantic Retrieval Tool / Web Search Tools + 第三方） | `src/Core/Agent/ConversationLoop.cs`、`src/Core/Agent/Agent.cs`、`src/Core/Prompts/ToolCallingPrompt.cs`、`src/Host/HostBootstrapper.cs` | 单元测试：注入列表正确；tool_search 展开后下一轮注入 |
 | **P3 打磨 ✅** | 25 个高频 NovelTools 工具补中文 Aliases/ExampleQueries；jieba 分词替换单字切分（jieba.NET 0.42.2，词典复制 Target）；搜索频率熔断（>8 次/会话提示收敛，会话切换重置）；灰度开关 `Agent:ToolSearchMode`（dynamic/all） | NovelTools 各工具类、`src/Core/Tools/ToolSearchEngine.cs`、`src/Core/Tools/ToolSearchTool.cs`、`src/Core/Tools/ToolInjector.cs`、`src/Host/HostBootstrapper.cs` | 单元测试：别名召回/熔断/灰度开关；全量回归 |
 
-> embedding 经 `Core.Vector.EmbeddingService`（本地 LlmTornado，复用聊天 Provider key 或 config.yaml 独立 embedding 密钥）提供；未配置模型名时 `DummyEmbeddingService` 降级纯 BM25/FTS（`ToolSearchEngine` 显式跳过 dense 构建，`RetrievalKernel` 零向量 → DenseTopK=0）；dense 失败 30s 冷却。云端 `/v1/embedding` 客户端（CloudEmbeddingClient）未实现。
+> embedding 经 `Core.Vector.EmbeddingService`（本地 LlmTornado，复用聊天 Provider key 或 config.yaml 独立 embedding 密钥）提供；未配置模型名时 `DummyEmbeddingService` 降级纯 BM25/FTS（`ToolSearchEngine` 显式跳过 dense 构建，`RetrievalKernel` 零向量 → DenseTopK=0）；dense 失败 30s 冷却。云端 `/v1/embedding` 客户端（CloudEmbeddingClient）为显式 opt-in。
 
 ---
 
@@ -499,7 +499,7 @@ jieba 失败          → unicode61 tokenizer + BM25
 
 ### 13.1 单元测试
 
-- **索引**：注册表全部工具（现 116）入索引，无遗漏；字段拼接正确。
+- **索引**：注册表全部工具（现 152）入索引，无遗漏；字段拼接正确。
 - **检索**：中文 query（"检查角色完整性"）命中 `check_character_completeness`；英文工具名 query（"batch_create"）命中 `batch_create_characters`；别名 query（"人物设定"）命中对应工具。
 - **RRF 融合**：BM25 与 dense 结果融合排序正确。
 - **降级**：embedding 失败 → BM25-only 仍能召回。
@@ -513,7 +513,7 @@ jieba 失败          → unicode61 tokenizer + BM25
 
 | 指标 | 现状 | 目标 |
 |---|---|---|
-| 每轮工具 schema token | ~84 工具全量 | 常驻 3 + 展开 ≤20 + 非延迟工具（默认名单下约 84 个；核心工具常驻是 2026-08-23 的有意取舍，见 §15） |
+| 每轮工具 schema token | ~84 工具全量 | 常驻 3 + 展开 ≤20 + 非延迟工具（`DeferLoading=false` 且不属延迟插件；核心写作/分析工具常驻，见 §15） |
 | 工具选择准确率 | 偶发幻觉（如 bash 跑 python） | 无幻觉调用 |
 | 首轮上下文占用 | 全量 | 削减 ≥ 80% |
 | 创作主流程延迟 | 无 search 开销 | 首次多 ≤1 轮，命中后无额外开销 |
@@ -541,6 +541,6 @@ jieba 失败          → unicode61 tokenizer + BM25
 ## 15. 落地后的演进（2026-08-23 校准）
 
 - **默认延迟名单收窄**：从立项时的 4 插件（Novel Writing Tools / RAG Tools / Writing Enhancement Tools / Web Search Tools）收窄为 `Semantic Retrieval Tool` + `Web Search Tools`（`HostBootstrapper` 内置默认，`Agent:ToolSearchDeferredPlugins` 可覆盖；Desktop/Host `appsettings.json` 同值）。原因：核心写作/分析工具（write_chapter、diagnose_writing、evaluate_* 等）被延迟后，模型偶尔跳过 tool_search 直接文字收尾，造成"写完不诊断就中断"的体验问题；主链路工具改为常驻。
-- **代价与现状**：默认动态模式每轮注入约 84 个工具 schema（不再是本文最初设想的 ~8 个）。tool_search 的价值集中在检索/网络/第三方插件与 18 个 DeferLoading 记忆/偏好工具上。
+- **代价与现状**：默认动态模式注入全部非延迟工具（不再是本文最初设想的 ~8 个）。tool_search 的价值集中在检索/网络/第三方插件与 18 个 DeferLoading 记忆/偏好工具上。
 - **注入面热刷新**：`ToolInjector.ToolsSignature = registry.Version:toolsVersion`（O(1) 版本计数），`ConversationLoop` 据此重建 Conversation，使新工具在本 run 内可用。
 - **熔断可配**：`tool_search` 熔断阈值默认 8 次/会话，可经 `Agent:ToolSearchRateLimit` 覆盖；`CurrentNovelId` 变化时 `ClearExpanded()` + `ResetSearchTrip()`。

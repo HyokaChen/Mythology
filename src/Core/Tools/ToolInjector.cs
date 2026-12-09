@@ -215,6 +215,16 @@ public sealed class ToolInjector
             await _searchEngine.BuildIndexAsync(_registry, ct);
     }
 
+    /// <summary>
+    /// 强制重建搜索索引（工具集增删后调用）。索引构建含 embedding 往返，
+    /// 宿主应在全部工具注册完成后只调用一次，而不是每注册一批重建一次。
+    /// </summary>
+    public async Task RebuildIndexAsync(CancellationToken ct = default)
+    {
+        _searchEngine.InvalidateIndex();
+        await _searchEngine.BuildIndexAsync(_registry, ct);
+    }
+
     /// <summary>手动展开指定工具（如模型直接调用已知工具名）。</summary>
     public void ExpandTool(string toolName)
     {

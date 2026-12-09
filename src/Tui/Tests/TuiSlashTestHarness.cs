@@ -46,6 +46,7 @@ internal sealed class TuiSlashTestHarness : IAsyncDisposable
     internal ContextModeSwitcher ContextModeSwitcher { get; }
     internal FakeContextModePlugin ContextModePlugin { get; }
     internal ToolSearchEngine ToolSearchEngine { get; }
+    internal ToolInjector ToolInjector { get; }
     internal TuiApp App { get; }
 
     /// <summary>
@@ -123,12 +124,13 @@ internal sealed class TuiSlashTestHarness : IAsyncDisposable
         // 上下文管理模式热切换：真实切换器（真实 Registry/Agent/ConfigStore/索引）+ 替身插件
         // （真实 ContextContinuationPlugin 的契约由 Plugins.ContextContinuation.Tests 覆盖）
         ToolSearchEngine = new ToolSearchEngine(embeddingService: null);
+        ToolInjector = new ToolInjector(Registry, ToolSearchEngine);
         ContextModePlugin = new FakeContextModePlugin(Agent);
         ContextModeSwitcher = new ContextModeSwitcher(
             Registry,
             Agent,
             ConfigStore,
-            ToolSearchEngine,
+            ToolInjector,
             new ContextModePluginRef("Context Continuation", ContextModePlugin)
         );
 

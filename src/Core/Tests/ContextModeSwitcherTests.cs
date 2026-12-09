@@ -53,7 +53,7 @@ public sealed class ContextModeSwitcherTests : IDisposable
             registry,
             agent,
             _configStore,
-            new ToolSearchEngine(embeddingService: null),
+            new ToolInjector(registry, new ToolSearchEngine(embeddingService: null)),
             withPlugin ? new ContextModePluginRef("Context Continuation", plugin) : null
         );
         return (switcher, registry, agent, plugin);

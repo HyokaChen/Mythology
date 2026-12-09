@@ -117,7 +117,7 @@ public sealed class RetrievalKernel(
         }
 
         // 检查零向量（embedding 失败，如云端不可达）
-        if (queryEmbedding.All(v => v == 0f))
+        if (VectorMath.IsZero(queryEmbedding))
         {
             // 降级为纯词法检索（FTS5 BM25），不中断记忆检索；判定仍适用（jegrep 同款：词法候选 + 判定）
             _logger?.LogWarning("查询 embedding 返回零向量，降级为纯词法检索");
@@ -364,7 +364,7 @@ public sealed class RetrievalKernel(
                 {
                     var vector = vectors[i];
                     // 检查零向量
-                    if (vector.All(v => v == 0f))
+                    if (VectorMath.IsZero(vector))
                     {
                         _logger?.LogWarning(
                             "块 {ChunkId} embedding 返回零向量，标记为 failed",
@@ -397,7 +397,7 @@ public sealed class RetrievalKernel(
                     var embedding = await _embeddingService.EmbedAsync(chunk.Text, ct);
 
                     // 检查零向量
-                    if (embedding.All(v => v == 0f))
+                    if (VectorMath.IsZero(embedding))
                     {
                         _logger?.LogWarning(
                             "块 {ChunkId} embedding 返回零向量，标记为 failed",

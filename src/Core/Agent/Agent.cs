@@ -385,23 +385,6 @@ public sealed class Agent : IAsyncDisposable
     /// <summary>从 ToolRegistry 刷新工具快照。</summary>
     public void RefreshTools() => _tools = [.. _toolRegistry.GetAll()];
 
-    /// <summary>通过委托更新 Agent 状态。</summary>
-    public void UpdateState(Action<AgentState> update)
-    {
-        var state = State;
-        update(state);
-        _userPrompt = state.UserPrompt;
-        _novelContext = state.NovelContext;
-        _systemPrompt = BuildSystemPrompt();
-        _modelName = state.ModelName;
-        _thinkingLevel = state.ThinkingLevel;
-        _tools = [.. state.Tools];
-        _isStreaming = state.IsStreaming;
-        _streamMessage = state.StreamMessage;
-        _pendingToolCalls = [.. state.PendingToolCalls];
-        _error = state.Error;
-    }
-
     /// <summary>追加单条消息到历史记录。</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void AppendMessage(ChatMessage message) => _messages.Add(message);

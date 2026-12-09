@@ -645,13 +645,14 @@ External Plugin
 
 | 插件 | 工具数 | 信任级别 | 存储接口 | 说明 |
 |------|--------|:-------:|---------|------|
-| NovelTools | 83 | Builtin | INovelStore + IFictionHarnessClient + RetrievalRestClient | 小说创作核心工具（含 9 batch + Explore + 23 云端分析器 + 导出 + 统计 + web_scrape/web_search） |
-| SemanticRetrievalTool | 8 | Builtin | PluginStore + RetrievalKernel | 语义检索（含 batch_search_memory / recall_scene / recall_timeline / recall_related） |
+| NovelTools | 101 | Builtin | INovelStore + IFictionHarnessClient + RetrievalRestClient | 小说创作核心工具（含 8 batch + Explore + 23 云端分析器 + 导出 + 统计 + web_scrape/web_search/web_crawl/knowledge_*） |
+| SemanticRetrievalTool | 10 | Builtin | PluginStore + RetrievalKernel | 8 个基础检索 + 2 个云端联想（index_associative_memory / recall_associative） |
 | WebSearchTools | 6 | Builtin | IConfiguration | 网络搜索（含 batch_web_search） |
+| ContextContinuation | 5 | Builtin | FileSessionStore + RetrievalKernel | new_context + 4 个 history_*；仅 `context_management.mode=continuation` 时注册 |
 | FileSystem | 6 | Builtin | TodoStore + UserQuestionStore | 文件操作 + Todo 管理 + 用户交互（BashTool 已实现但未注册） |
 | WritingTools | 10 | Builtin | INovelStore + IFictionHarnessClient | diagnose_writing + 9 enhance_*（增强工具需 Agent + harness 双非空） |
 
-### 16.1 NovelTools — 83 个工具
+### 16.1 NovelTools — 101 个工具
 
 **项目管理**
 

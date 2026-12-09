@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Channels.WeChat;
 using Core.Agent;
 using Core.Data;
+using Core.Inference;
 using Core.Infrastructure;
 using Core.Interactions;
 using Core.Shared;
@@ -21,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ReactiveUI;
 using ReactiveUI.Primitives;
+using AgentProfile = global::StabilityHarness.AgentProfile;
 
 namespace Desktop.ViewModels;
 
@@ -1993,7 +1995,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             _agent.SetHttpHandler(handler);
             _agent.SetModelName(newModel);
             _agent.SetThinkingLevel(config.Providers.ThinkingLevel);
-            Desktop.Services.AgentProfile.Reapply(_agent, configStore);
+            AgentProfile.Reapply(_agent, configStore);
 
             _calibrator.Reset(); // 新模型 tokenizer 口径不同，下次发消息重新学习
             RefreshModelStatus();

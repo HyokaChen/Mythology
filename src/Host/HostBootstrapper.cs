@@ -19,6 +19,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
+using AgentLifecycleWiring = global::StabilityHarness.AgentLifecycleWiring;
+using AgentProfile = global::StabilityHarness.AgentProfile;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace Host;
@@ -71,8 +73,10 @@ public static class HostBootstrapper
         string? explicitNovelsPath = null
     )
     {
-        // ── 日志配置 ──
-        var (serilogLogger, logsDir) = ConfigureLogging();
+        // ── 日志配置（Core 共用：滚动文件 + 凭据脱敏）──
+        var serilogLogger = CoreServiceExtensions.CreateFileLogger(
+            MythologyPaths.GetMythologyDir()
+        );
 
         // ── 存储路径：项目目录工作区（与 Desktop 共用 Core 解析链 + workspaces.json 清单）──
         var workspace = NovelWorkspace.Open(config, explicitNovelsPath);
@@ -96,7 +100,14 @@ public static class HostBootstrapper
         // 必须与容器内消费者共享同一吊销总线 / 凭据存储实例。
         var cloudInvalidationBus = new ClientPlatform.CloudAuthInvalidationBus();
         var cloudSessionStore = new ClientPlatform.CloudSessionStore(mythologyDir);
-        RegisterStores(services, workspace, mythologyDir, cloudSessionStore, cloudInvalidationBus);
+        RegisterStores(
+            services,
+            workspace,
+            mythologyDir,
+            config[ConfigurationKeys.StoreMode],
+            cloudSessionStore,
+            cloudInvalidationBus
+        );
 
         // ── LLM 提供商配置（appsettings → 环境变量，启动期初始 API） ──
         var (tornadoApi, llmModel) = ConfigureLlm(config, useDebug);
@@ -203,118 +214,30 @@ public static class HostBootstrapper
         var todoStore = provider.GetRequiredService<TodoStore>();
 
         // ── 插件加载 ──
-        var pluginLoader = LoadPlugins(registry, provider, config, useDebug);
+        var pluginLoader = CoreServiceExtensions.LoadPlugins(provider, config, useDebug);
         agent.SetTools(registry.GetAll());
 
-        // ── Tool Search 基础设施 ──
-        // 在插件加载后构建索引（需要所有工具已注册）
-        var toolSearchEngine = new ToolSearchEngine(
-            embeddingService,
-            provider.GetService<ILogger<ToolSearchEngine>>()
-        );
-        pluginLoader.OnPluginUnloaded = _ => toolSearchEngine.InvalidateIndex();
-
-        // 延迟加载插件名单：默认延迟辅助插件（检索/网络搜索），核心写作与分析工具常驻注入。
-        // 仅通过 tool_search 按需发现，削减上下文膨胀。可用 Agent:ToolSearchDeferredPlugins 配置覆盖。
-        // 名单匹配 PluginManifest.Name（registry 按 manifest.Name 分组）。
-        // 插件体系动态：未配置时 = 内置默认（Semantic Retrieval Tool, Web Search Tools）
-        // + 所有非内置插件（第三方）默认延迟——插件不固定，未知插件一律不预注入，经 tool_search 发现。
-        var deferredPlugins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var configuredDeferred = config[ConfigurationKeys.AgentToolSearchDeferredPlugins];
-        if (!string.IsNullOrWhiteSpace(configuredDeferred))
-        {
-            foreach (
-                var name in configuredDeferred.Split(
-                    ',',
-                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-                )
-            )
-                deferredPlugins.Add(name);
-        }
-        else
-        {
-            deferredPlugins.Add("Semantic Retrieval Tool");
-            deferredPlugins.Add("Web Search Tools");
-            var builtinNames = new HashSet<string>(
-                [
-                    "FileSystem Tools",
-                    "Novel Writing Tools",
-                    "Semantic Retrieval Tool",
-                    "Web Search Tools",
-                    "Writing Enhancement Tools",
-                ],
-                StringComparer.OrdinalIgnoreCase
-            );
-            foreach (var plugin in pluginLoader.LoadedPlugins)
-            {
-                if (!builtinNames.Contains(plugin.Name))
-                    deferredPlugins.Add(plugin.Name);
-            }
-        }
-
-        // 灰度开关：Agent:ToolSearchMode = dynamic（默认，按需注入）| all（全量注入，仅 DeferLoading 延迟）
-        var dynamicMode = !string.Equals(
-            config[ConfigurationKeys.AgentToolSearchMode],
-            "all",
-            StringComparison.OrdinalIgnoreCase
-        );
-
-        var toolInjector = new ToolInjector(
+        // ── Tool Search 基础设施（Core 共用装配：延迟名单 / tool_search / 外部 MCP）──
+        var toolInjector = await CoreToolSet.SetupToolSearchAsync(
             registry,
-            toolSearchEngine,
-            deferredPluginNames: deferredPlugins,
-            dynamicMode: dynamicMode
+            agent,
+            pluginLoader,
+            embeddingService,
+            config,
+            provider.GetRequiredService<ConfigStore>(),
+            provider.GetRequiredService<ILoggerFactory>(),
+            useDebug,
+            ct
         );
 
-        // tool_search 熔断阈值可配置（Agent:ToolSearchRateLimit，默认 8）
-        var searchRateLimit = int.TryParse(
-            config[ConfigurationKeys.AgentToolSearchRateLimit],
-            out var rl
-        )
-            ? rl
-            : 8;
-        var toolSearchTool = new ToolSearchTool(toolSearchEngine, toolInjector, searchRateLimit);
-        registry.Register(toolSearchTool, "Core");
-        agent.ToolInjector = toolInjector;
-
-        // ── 外部 MCP 服务器连接 ──
-        // 连接启用的 MCP 服务器，注册工具到 registry（插件名 "External MCP"）。
-        // 第三方插件默认延迟策略自动使 MCP 工具仅经 tool_search 发现。
-        try
-        {
-            var mcpConfigData = provider.GetRequiredService<ConfigStore>().Load();
-            var mcpConfig = mcpConfigData.Mcp;
-            if (mcpConfig.Servers is { Count: > 0 })
-            {
-                var mcpLogger = provider.GetService<ILogger<Core.Mcp.ExternalMcpBridge>>();
-                var externalMcp = new Core.Mcp.ExternalMcpBridge(mcpLogger);
-                var mcpTools = await externalMcp.ConnectAsync(mcpConfig.Servers, ct);
-                if (mcpTools.Count > 0)
-                {
-                    registry.RegisterRange(mcpTools, "External MCP");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            serilogLogger.Warning(ex, "外部 MCP 服务器连接失败");
-        }
-
-        // 在全部工具（含 tool_search 自身 + 外部 MCP 工具）注册后构建索引——索引包含完整工具集
-        await toolSearchEngine.BuildIndexAsync(registry, ct);
-
-        // ── 上下文管理模式热切换（设置页「上下文」标签页；compact ↔ continuation）──
+        // ── 上下文管理模式热切换（compact ↔ continuation）──
         var contextModeSwitcher = new ContextModeSwitcher(
             registry,
             agent,
             provider.GetRequiredService<ConfigStore>(),
-            toolSearchEngine,
+            toolInjector,
             ContextModeSwitcher.Find(pluginLoader)
         );
-        if (useDebug)
-            Console.WriteLine(
-                $"[Debug] Tool Search: 索引 {registry.Count} 个工具, 每轮注入 {toolInjector.BuildRequestTools().Count} 个（模式: {(dynamicMode ? "dynamic" : "all")}, 延迟插件: {string.Join(",", deferredPlugins)}）"
-            );
 
         // ── 稳定性监控 + Agent 配置 ──
         ConfigureAgentStability(agent, provider, mythologyDir, sessionId);
@@ -328,7 +251,6 @@ public static class HostBootstrapper
             store,
             retrievalKernel,
             provider,
-            semantic,
             config,
             questionStore,
             interactionHub,
@@ -350,46 +272,16 @@ public static class HostBootstrapper
         var cloudConnection = provider.GetRequiredService<Tui.Services.CloudConnectionService>();
         var tuiLogger = provider.GetRequiredService<ILogger<Tui.TuiApp>>();
 
-        // ── B2: decompress 工具（恢复被压缩消息原文）──
-        registry.Register(new DecompressTool(agent, sessionStore), "Core");
-
-        // ── 上下文接续（context-continuation 插件）：换页 + 历史检索 + 跨页笔记 ──
-        // 工具由插件（src/Plugins/ContextContinuation）在 PluginLoader 阶段注册；
-        // mode = compact 时插件不注册任何工具，注册表与引入接续前完全一致。
-
-        // ── COMPACT 主通道：compress 工具（模型驱动压缩）──
-        // 不在 Host 注册：persist 委托依赖 TuiApp 的 PersistCompactModelAsync（与 /compact
-        // 共用引擎、含 _isCompacting 防重入），由 TuiApp 构造函数注册（见 TuiApp.cs）。
-
-        // ── AgentMemory 工具（14 个记忆操作工具，全部 DeferLoading）──
-        if (retrievalKernel?.AgentMemory is { } memStore)
-        {
-            registry.Register(new StoreMemoryTool(agent, memStore), "Core");
-            registry.Register(new RecallMemoryTool(agent, memStore), "Core");
-            registry.Register(new ReinforceMemoryTool(memStore), "Core");
-            registry.Register(new ForgetMemoryTool(memStore), "Core");
-            registry.Register(new MarkUsefulTool(memStore), "Core");
-            registry.Register(new MarkUselessTool(memStore), "Core");
-            registry.Register(new FindConflictsTool(agent, memStore), "Core");
-            registry.Register(new ResolveConflictTool(memStore), "Core");
-            registry.Register(new SnapshotTool(memStore), "Core");
-            registry.Register(new AsOfTool(agent, memStore), "Core");
-            registry.Register(new DiffTool(agent, memStore), "Core");
-            registry.Register(new PackTool(agent, memStore), "Core");
-            registry.Register(new ConsolidateTool(memStore), "Core");
-
-            // ── VEC-LOCAL §3.6 用户记忆域任务导向工具（偏好/规则）──
-            registry.Register(new RecallPreferenceTool(agent, retrievalKernel), "Core");
-            registry.Register(new SavePreferenceTool(agent, memStore), "Core");
-            registry.Register(new ListPreferencesTool(agent, memStore), "Core");
-            registry.Register(new DeletePreferenceTool(memStore), "Core");
-
-            // ── VEC-LOCAL 域三（候选推断）：章节 → 候选 → 用户确认 → memory_store 保存──
-            registry.Register(
-                new AnalyzeStyleTool(agent, provider.GetRequiredService<INovelStore>()),
-                "Core"
-            );
-        }
+        // ── Core 工具组：decompress + Agent 记忆域 + 用户记忆域 + 风格推断 ──
+        // 必须在插件加载之后注册，且注册完成后重建一次工具搜索索引（否则延迟工具搜不到）。
+        CoreToolSet.RegisterCoreTools(
+            registry,
+            agent,
+            sessionStore,
+            retrievalKernel,
+            provider.GetRequiredService<INovelStore>()
+        );
+        await toolInjector.RebuildIndexAsync(ct);
 
         // ── B3: ref 稳定——从 LlmChatMessage.NativeObject 提取 EntryId（TuiApp 透传）──
         // Core 不依赖 NativeObject 字段，只依赖 Func 委托；TuiApp 负责写入（MapDbMessageToChatMessage）。
@@ -426,72 +318,31 @@ public static class HostBootstrapper
     //  子步骤：日志
     // ══════════════════════════════════════════════════════════
 
-    /// <summary>
-    /// 配置 Serilog 日志：仅滚动文件（Information+，保留 14 天），走 <see cref="RedactingTextFormatter"/>
-    /// 避免 SDK 异常里的 Authorization / api-key 请求头把用户 API Key 写进日志文件。
-    /// 不配置控制台 sink：TUI 运行在 alternate screen 上，任何运行期 Warning 裸写 stdout
-    /// 都会直接叠画在界面上（糊屏、无法阅读也无法复制）；诊断一律查看日志文件。
-    /// </summary>
-    /// <returns>Serilog logger 实例和日志目录路径。</returns>
-    private static (Serilog.ILogger Logger, string LogsDir) ConfigureLogging()
-    {
-        var logsDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".mythology",
-            "logs"
-        );
-        Directory.CreateDirectory(logsDir);
-
-        const string fileTemplate =
-            "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}";
-
-        var logger = new LoggerConfiguration()
-            .MinimumLevel.Information()
-            .WriteTo.File(
-                new RedactingTextFormatter(fileTemplate),
-                Path.Combine(logsDir, "mythology-.log"),
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 14
-            )
-            .CreateLogger();
-
-        return (logger, logsDir);
-    }
-
     // ══════════════════════════════════════════════════════════
     //  子步骤：DI 存储
     // ══════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 注册所有数据存储到 DI 容器：ConfigStore、FileNovelStore、FileSessionStore、PluginStore、ToolRegistry 等。
+    /// 注册数据存储（委托 Core 共享注册）+ TUI 入口特有的云端客户端 / 微信通道 / 账本。
     /// </summary>
     /// <param name="services">DI 服务集合。</param>
     /// <param name="workspace">小说项目目录工作区（读取 = 清单并集，写入 = ActiveRoot）。</param>
     /// <param name="mythologyDir">~/.mythology 目录。</param>
+    /// <param name="storeMode">Data:StoreMode 灰度开关。</param>
     /// <param name="cloudSessionStore">云端凭据存储实例（由 InitializeAsync 创建，与容器外消费者共享）。</param>
     /// <param name="cloudInvalidationBus">云端吊销事件总线实例（同上，云端 embedding 客户端经它送达 401/403）。</param>
     private static void RegisterStores(
         ServiceCollection services,
         NovelWorkspace workspace,
         string mythologyDir,
+        string? storeMode,
         ClientPlatform.CloudSessionStore cloudSessionStore,
         ClientPlatform.CloudAuthInvalidationBus cloudInvalidationBus
     )
     {
-        services.AddSingleton(workspace);
-        services.AddSingleton<ConfigStore>(_ => new ConfigStore(mythologyDir));
-        services.AddSingleton<FileNovelStore>(_ => new FileNovelStore(workspace, mythologyDir));
-        services.AddSingleton<INovelStore>(sp => sp.GetRequiredService<FileNovelStore>());
-        services.AddSingleton<FileSessionStore>(_ => new FileSessionStore(workspace, mythologyDir));
-        services.AddSingleton<PluginStore>(sp => new PluginStore(
-            sp.GetRequiredService<INovelStore>(),
-            sp.GetService<ILogger<PluginStore>>()
-        ));
-        services.AddSingleton<IPluginStore>(sp => sp.GetRequiredService<PluginStore>());
-        services.AddSingleton<ToolRegistry>();
-        services.AddSingleton<TodoStore>();
-        services.AddSingleton<UserQuestionStore>();
-        services.AddSingleton<InteractionHub>();
+        // Core 共享注册：ConfigStore / FileNovelStore（含 NovelSemanticService + StoreMode）/
+        // FileSessionStore / PluginStore / ToolRegistry / TodoStore / UserQuestionStore / InteractionHub。
+        CoreServiceExtensions.RegisterStores(services, workspace, mythologyDir, storeMode);
 
         // ── 双速自进化账本（单账本折叠架构）：append-only ledger.jsonl 的唯一运行时单例，
         //    写作钩子（结算/注入）与 get_writing_stats(tactics) 共用同一实例。──
@@ -864,80 +715,13 @@ public static class HostBootstrapper
     }
 
     // ══════════════════════════════════════════════════════════
-    //  子步骤：插件加载
-    // ══════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// 从多个目录加载插件（Builtin / 全局 / 项目级 / 环境变量），支持三级信任模型。
-    /// </summary>
-    /// <param name="registry">工具注册表。</param>
-    /// <param name="provider">DI 服务提供者。</param>
-    /// <param name="useDebug">是否输出调试日志。</param>
-    /// <returns>PluginLoader 实例。</returns>
-    private static PluginLoader LoadPlugins(
-        ToolRegistry registry,
-        ServiceProvider provider,
-        IConfiguration config,
-        bool useDebug
-    )
-    {
-        var builtinDir = Path.Combine(AppContext.BaseDirectory, "plugins");
-        var homeDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var envPluginsDir = Environment.GetEnvironmentVariable("NOVEL_PLUGINS_DIR");
-        var localPluginsDir = Path.Combine(
-            Directory.GetCurrentDirectory(),
-            ".mythology",
-            "plugins"
-        );
-        var globalPluginsDir = Path.Combine(homeDir, ".mythology", "plugins");
-
-        // 收集所有插件目录（Builtin 由目录位置判定，External 默认级别可被 DLL 签名升级为 Verified）
-        var pluginDirs = new List<(string Directory, PluginTrustLevel Trust)>();
-        if (Directory.Exists(builtinDir))
-            pluginDirs.Add((builtinDir, PluginTrustLevel.Builtin));
-        if (Directory.Exists(globalPluginsDir))
-            pluginDirs.Add((globalPluginsDir, PluginTrustLevel.External));
-        if (Directory.Exists(localPluginsDir))
-            pluginDirs.Add((localPluginsDir, PluginTrustLevel.External));
-        if (envPluginsDir is not null)
-            pluginDirs.Add((envPluginsDir, PluginTrustLevel.External));
-
-        var pluginLoader = new PluginLoader(logger: provider.GetService<ILogger<PluginLoader>>());
-        if (pluginDirs.Count > 0)
-        {
-            // 从配置读取 trustedPublicKeyToken；未配置时为 null，Verified 信任级别不可用
-            var trustedToken = config?["Plugins:TrustedPublicKeyToken"];
-            pluginLoader.LoadAll(
-                registry,
-                pluginDirs,
-                provider,
-                trustedPublicKeyToken: trustedToken
-            );
-            if (useDebug)
-            {
-                foreach (var (dir, trust) in pluginDirs)
-                    Console.WriteLine($"[Debug] 插件目录: {dir} ({trust})");
-                Console.WriteLine(
-                    $"[Debug] 加载了 {registry.Count} 个工具，来自 {registry.PluginCount} 个插件"
-                );
-            }
-        }
-        else
-        {
-            if (useDebug)
-                Console.WriteLine("[Debug] 无插件目录");
-        }
-
-        return pluginLoader;
-    }
-
-    // ══════════════════════════════════════════════════════════
     //  子步骤：稳定性监控 + Agent 基础配置
     // ══════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 配置 Agent 的稳定性监控（GrowthRatioGuard、VSA、RGDecimator）和 ModelContextProfile。
-    /// 所有阈值从 ModelContextProfile 动态计算，不硬编码。
+    /// 配置 Agent 的稳定性监控（GrowthRatioGuard / VSA / RGDecimator）与生命周期接线。
+    /// 稳定性阈值全部由 <see cref="AgentProfile"/> 从 ModelContextProfile 动态计算；
+    /// 诊断与 Todo 快照由 <see cref="AgentLifecycleWiring"/> 统一装配（两个宿主同款）。
     /// </summary>
     /// <param name="agent">Agent 实例。</param>
     /// <param name="provider">DI 服务提供者。</param>
@@ -951,110 +735,20 @@ public static class HostBootstrapper
     )
     {
         var providerConfig = provider.GetRequiredService<ConfigStore>().Load();
-        var modelName = providerConfig.Providers.DefaultModel;
-        var contextWindowSize = providerConfig.Providers.ContextWindowSize;
-        var thinkingLevelStr = providerConfig.Providers.ThinkingLevel;
-
-        var effectiveContextSize = ModelCapabilityResolver.ResolveEffectiveContextSize(
-            modelName,
-            contextWindowSize
+        AgentProfile.Apply(
+            agent,
+            AgentProfile.BuildProfile(
+                providerConfig.Providers.DefaultModel,
+                providerConfig.Providers.ContextWindowSize,
+                providerConfig.Providers.ThinkingLevel
+            )
         );
-        var thinkingLevel = ThinkingLevelBudgets.FromString(thinkingLevelStr);
-        var isAdaptiveThinking = ModelCapabilityResolver.IsAdaptiveThinkingModel(modelName);
-
-        // Adaptive-only thinking 模型不接受 manual budget_tokens，
-        // ThinkingBudgetTokens 语义为"未知/不可预测"，设为 0。
-        // HasThinking 通过 IsAdaptiveThinking 联合判断，不依赖此数值。
-        var thinkingBudget = isAdaptiveThinking
-            ? 0
-            : ThinkingLevelBudgets.GetBudgetTokens(thinkingLevel, effectiveContextSize);
-
-        var modelProfile = new ModelContextProfile
-        {
-            ContextWindowTokens = effectiveContextSize,
-            ThinkingBudgetTokens = thinkingBudget,
-            IsAdaptiveThinking = isAdaptiveThinking,
-        };
-
-        // GrowthRatioGuard：阈值从 ModelContextProfile 计算
-        var stabilityConfig = new StabilityHarness.Lyapunov.StabilityConfig();
-        stabilityConfig.ApplyProfile(modelProfile);
-        agent.StabilityMonitor = StabilityHarness.StabilityHarness.CreateGuard(stabilityConfig);
 
         // 本地判定客户端（可选；与检索共用同一 DI 单例 → 设置页保存即时热更新）
         agent.SystemOne = provider.GetService<Core.Inference.ISystemOneClient>();
-
-        // 全息引擎：漂移检测阈值从 ModelContextProfile 计算
-        var vsaConfig = new StabilityHarness.VSA.VSAConfig();
-        vsaConfig.ApplyProfile(modelProfile);
-        agent.HolographicEngine = StabilityHarness.StabilityHarness.CreateHolographicEngine(
-            vsaConfig
-        );
-
-        // 消息评分器：MaxRetained 和 Threshold 从 ModelContextProfile 计算
-        var rgConfig = new StabilityHarness.RGDecimator.RGConfig();
-        rgConfig.ApplyProfile(modelProfile);
-        agent.MessageScorer = (IMessageScorer)
-            StabilityHarness.StabilityHarness.CreateDecimator(rgConfig);
-
-        // 同步 ConversationLoop 的 ModelContextProfile
-        agent.ModelProfile = modelProfile;
-
-        // 会话 ID
         agent.SessionId = sessionId;
 
-        // ── Agent 结束后诊断 + Todo 生命周期 ──
-        agent.OnEvent += async (evt, ct) =>
-        {
-            if (evt is AgentEnd && agent.StabilityMonitor is IGrowthRatioGuard guard)
-            {
-                var report = StabilityHarness.StabilityHarness.Analyze(guard);
-                if (report.IsTripped)
-                {
-                    var diagLogger = provider.GetRequiredService<ILogger<Agent>>();
-                    diagLogger.LogWarning(
-                        "Agent 稳定性诊断 | Pattern={Pattern} Confidence={Confidence:P0} | "
-                            + "Tokens={Tokens} Steps={Steps} | Cost=${Cost:F4} | "
-                            + "Suggestions: {Suggestions}",
-                        report.Pattern,
-                        report.Confidence,
-                        report.TotalTokens,
-                        report.TotalSteps,
-                        report.CostEstimateUsd ?? 0,
-                        string.Join(
-                            ";",
-                            report.Suggestions.Select(s => $"[{s.Priority}] {s.Action}")
-                        )
-                    );
-                }
-            }
-
-            // AgentInterrupted → 未完成任务回退 pending；AgentEnd / AgentInterrupted → 保存任务快照
-            if (evt is AgentInterrupted or AgentEnd)
-            {
-                var todoStore = provider.GetRequiredService<TodoStore>();
-                if (evt is AgentInterrupted)
-                    todoStore.RevertInProgressToPending();
-                if (!string.IsNullOrEmpty(agent.SessionId))
-                {
-                    try
-                    {
-                        var todosDir = Path.Combine(mythologyDir, "todos");
-                        Directory.CreateDirectory(todosDir);
-                        todoStore.SaveTo(Path.Combine(todosDir, $"{agent.SessionId}.json"));
-                    }
-                    catch (Exception ex)
-                    {
-                        var todoLogger = provider.GetRequiredService<ILogger<Agent>>();
-                        todoLogger.LogWarning(
-                            ex,
-                            "Todo 快照保存失败 (SessionId={SessionId})",
-                            agent.SessionId
-                        );
-                    }
-                }
-            }
-        };
+        AgentLifecycleWiring.AttachDiagnostics(agent, provider, mythologyDir);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -1062,173 +756,30 @@ public static class HostBootstrapper
     // ══════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 配置 Agent 的 AfterToolCall 钩子（加载小说上下文 + 写作流程信号）。
+    /// 装配写作流水线（云端诊断 + 本地钩子），返回诊断调度器（宿主退出时结算预算用）。
+    /// 装配细节收口在 <see cref="WritingPipeline"/>，与 Desktop 共用同一实现。
     /// </summary>
-    /// <param name="agent">Agent 实例</param>
-    /// <param name="store">小说存储（供钩子读取小说数据）</param>
-    /// <param name="provider">DI 服务提供者（预留扩展用）</param>
-    /// <returns>云端诊断调度器（宿主退出时结算预算用；未装配时 null）。</returns>
     private static CloudDiagnosis.DiagnosisScheduler? ConfigureAgentHooks(
         Agent agent,
         INovelStore store,
         RetrievalKernel? retrievalKernel,
         ServiceProvider provider,
-        NovelSemanticService semantic,
         IConfiguration config,
         UserQuestionStore? questionStore,
         InteractionHub interactionHub,
         string vectorsDbPath
-    )
-    {
-        // ── HARNESS-CLOUD P1-G0：云端诊断组件（基础档 scene.plan 裁决回路）──
-        // cloudHarness 缺失（未注册/测试环境）→ WritingFlowHook 保持纯本地行为。
-        var cloudOptions = CloudDiagnosisOptions.FromConfiguration(config);
-        // 始终装配：跨会话摘要（digest）不需要云端开关；信号计算由 RunAsync 内部按开关短路。
-        agent.BeforeRun = new OntologyHarness(
+    ) =>
+        WritingPipeline.Attach(
             agent,
             store,
-            cloudOptions,
-            provider.GetService<ILogger<OntologyHarness>>()
-        ).RunAsync;
-        var cloudHarness = provider.GetService<IFictionHarnessClient>();
-        var cloudLogger = provider.GetService<ILogger<DiagnosisScheduler>>();
-        var snapshotCache = cloudHarness is not null
-            ? new ContextSnapshotCache(
-                cloudHarness,
-                vectorsDbPath,
-                provider.GetService<ILogger<ContextSnapshotCache>>(),
-                cloudOptions.RequestTimeoutSeconds
-            )
-            : null;
-        var budgetStore = new NovelBudgetStore(
+            retrievalKernel,
+            provider,
+            config,
+            questionStore,
+            interactionHub,
             vectorsDbPath,
-            provider.GetService<ILogger<NovelBudgetStore>>()
+            skipAnswerInjection: true // TUI 复用 ask_user 渲染链路，答案已自动追加为 user 消息
         );
-        var cloudUsage = provider.GetService<ClientPlatform.UsageRestClient>();
-        var usageReconciler =
-            cloudHarness is not null && cloudUsage is not null
-                ? new UsageReconciler(
-                    cloudUsage,
-                    cloudOptions,
-                    provider.GetService<ILogger<UsageReconciler>>()
-                )
-                : null;
-        var scheduler =
-            cloudHarness is not null && questionStore is not null
-                ? new DiagnosisScheduler(
-                    cloudHarness,
-                    cloudOptions,
-                    snapshotCache,
-                    cloudLogger,
-                    budgetStore,
-                    provider.GetService<ClientPlatform.CloudCapabilityCatalogStore>()
-                )
-                : null;
-        var humanizerAudit = cloudHarness is not null
-            ? new HumanizerAuditService(
-                cloudHarness,
-                cloudOptions,
-                provider.GetService<ILogger<HumanizerAuditService>>()
-            )
-            : null;
-        var autoEntityCheckHook = new AutoEntityCheckHook(
-            agent,
-            store,
-            provider.GetRequiredService<ToolRegistry>(),
-            cloudHarness,
-            cloudOptions,
-            provider.GetService<ILogger<AutoEntityCheckHook>>()
-        );
-        var decisionBridge = questionStore is not null
-            ? new HumanDecisionBridge(
-                interactionHub,
-                cloudOptions.DecisionTimeoutSeconds,
-                skipAnswerInjection: true, // TUI 复用 ask_user 渲染链路，答案已自动追加为 user 消息
-                persistenceDbPath: vectorsDbPath,
-                provider.GetService<ILogger<HumanDecisionBridge>>()
-            )
-            : null;
-        var monotonyWatcher = new MonotonyWatcher(cloudOptions);
-
-        // 双速自进化账本（单账本折叠）：DI 单例注入写作钩子；未注册（测试/精简宿主）→ null 降级。
-        var tacticLedger = provider.GetService<TacticLedger>();
-
-        // 记忆自动钩子：memory_recall/memory_find_conflicts 成功后自动标注有用性
-        if (retrievalKernel?.AgentMemory is { } memStore)
-        {
-            agent.MemoryStore = memStore;
-            var logger = provider.GetService<ILogger<AgentMemoryHook>>();
-            agent.AfterToolCall = new CompositeToolHook(
-                new LoadNovelHook(agent, store, semantic),
-                new WritingFlowHook(
-                    agent,
-                    store,
-                    scheduler,
-                    decisionBridge,
-                    cloudOptions,
-                    snapshotCache,
-                    monotonyWatcher,
-                    questionStore,
-                    usageReconciler,
-                    tacticLedger,
-                    humanizerAudit: humanizerAudit,
-                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>(),
-                    logger: provider.GetService<ILogger<WritingFlowHook>>()
-                ),
-                autoEntityCheckHook,
-                new AgentMemoryHook(logger),
-                new AssociativeTriggerHook(
-                    agent,
-                    store,
-                    cloudHarness,
-                    provider.GetService<ILogger<AssociativeTriggerHook>>()
-                ),
-                new PlotForecastHook(
-                    agent,
-                    store,
-                    retrievalKernel,
-                    provider.GetService<ILogger<PlotForecastHook>>()
-                )
-            );
-        }
-        else
-        {
-            agent.AfterToolCall = new CompositeToolHook(
-                new LoadNovelHook(agent, store, semantic),
-                new WritingFlowHook(
-                    agent,
-                    store,
-                    scheduler,
-                    decisionBridge,
-                    cloudOptions,
-                    snapshotCache,
-                    monotonyWatcher,
-                    questionStore,
-                    usageReconciler,
-                    tacticLedger,
-                    humanizerAudit: humanizerAudit,
-                    knowledge: provider.GetService<ClientPlatform.KnowledgeRestClient>(),
-                    logger: provider.GetService<ILogger<WritingFlowHook>>()
-                ),
-                autoEntityCheckHook,
-                new AssociativeTriggerHook(
-                    agent,
-                    store,
-                    cloudHarness,
-                    provider.GetService<ILogger<AssociativeTriggerHook>>()
-                ),
-                new PlotForecastHook(
-                    agent,
-                    store,
-                    retrievalKernel,
-                    provider.GetService<ILogger<PlotForecastHook>>()
-                )
-            );
-        }
-
-        // 宿主退出结算：scheduler 返回给 InitializeAsync → Host/Program.cs 在 TUI 退出后同步结算预算
-        return scheduler;
-    }
 
     // ══════════════════════════════════════════════════════════
     //  子步骤：完成度审计 + 反循环追踪

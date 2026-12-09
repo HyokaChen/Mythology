@@ -29,12 +29,8 @@ public static class StabilityHarness
     public static IGrowthRatioGuard CreateGuardOnly(StabilityConfig? config = null) =>
         new GrowthRatioGuard(config ?? DefaultConfig);
 
-    /// <summary>
-    /// 创建 RGDecimator（消息冗余裁剪器）。
-    ///  返回 IRGDecimator，同时也可当作 Core.Stability.IMessageScorer 使用
-    /// （RGDecimator 实现了两个接口）。
-    /// </summary>
-    public static IRGDecimator CreateDecimator(RGConfig? config = null) =>
+    /// <summary>创建 RGDecimator（消息冗余裁剪器，同时实现 Core.Stability.IMessageScorer）。</summary>
+    public static RGDecimator.RGDecimator CreateDecimator(RGConfig? config = null) =>
         new RGDecimator.RGDecimator(config ?? DefaultRGConfig);
 
     /// <summary>

@@ -1,16 +1,14 @@
 namespace StabilityHarness.RGDecimator;
 
-public sealed class RGDecimator : IRGDecimator, Core.Stability.IMessageScorer
+public sealed class RGDecimator : Core.Stability.IMessageScorer
 {
     private readonly RGConfig _config;
     private readonly IReadOnlyList<string> _keywords;
-    private readonly ISimilarityFunction _similarity;
 
-    public RGDecimator(RGConfig? config = null, ISimilarityFunction? similarity = null)
+    public RGDecimator(RGConfig? config = null)
     {
         _config = config ?? new RGConfig();
         _keywords = _config.StructuralKeywords;
-        _similarity = similarity ?? new VsaSimilarityFunction();
     }
 
     public ScoredMessage[] Decimate(ReadOnlySpan<string> messages)
@@ -112,7 +110,7 @@ public sealed class RGDecimator : IRGDecimator, Core.Stability.IMessageScorer
                 float maxSim = 0;
                 for (var j = start; j < i; j++)
                 {
-                    var sim = _similarity.Compute(embeddings[i], embeddings[j]);
+                    var sim = VSA.VsaCore.CosineSimilarity(embeddings[i], embeddings[j]);
                     var normalizedSim = (float)((sim + 1.0) / 2.0);
                     if (normalizedSim > maxSim)
                         maxSim = normalizedSim;

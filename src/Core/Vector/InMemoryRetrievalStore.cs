@@ -314,7 +314,7 @@ public sealed class InMemoryRetrievalStore : IRetrievalStore
             if (!_embeddings.TryGetValue(chunk.ChunkId, out var embedding))
                 continue;
 
-            var score = CosineSimilarity(queryEmbedding, embedding);
+            var score = VectorMath.CosineSimilarity(queryEmbedding, embedding);
             var doc = _documents[chunk.DocumentId];
             var metadata = ParseMetadata(doc.MetadataJson);
 
@@ -371,7 +371,7 @@ public sealed class InMemoryRetrievalStore : IRetrievalStore
         {
             if (!_embeddings.TryGetValue(chunkId, out var embedding))
                 continue;
-            var distance = 1.0 - CosineSimilarity(queryEmbedding, embedding);
+            var distance = 1.0 - VectorMath.CosineSimilarity(queryEmbedding, embedding);
             results.Add((chunkId, distance));
         }
         return Task.FromResult(results.OrderBy(r => r.Distance).Take(topK).ToList());
@@ -450,24 +450,6 @@ public sealed class InMemoryRetrievalStore : IRetrievalStore
         _chunks.Clear();
         _embeddings.Clear();
         return ValueTask.CompletedTask;
-    }
-
-    /// <summary>计算两个向量的余弦相似度。</summary>
-    private static double CosineSimilarity(float[] a, float[] b)
-    {
-        if (a.Length != b.Length)
-            return 0;
-        double dot = 0,
-            magA = 0,
-            magB = 0;
-        for (var i = 0; i < a.Length; i++)
-        {
-            dot += a[i] * b[i];
-            magA += a[i] * a[i];
-            magB += b[i] * b[i];
-        }
-        var denom = Math.Sqrt(magA) * Math.Sqrt(magB);
-        return denom > 0 ? dot / denom : 0;
     }
 
     /// <summary>

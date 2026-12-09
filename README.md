@@ -108,7 +108,7 @@ export MYTHOLOGY_CLOUD_URL="https://cloud.mythology.example"
 ┌───────▼─────┐  ┌─────▼──────┐  ┌─────▼─────────┐  ┌▼───────────────────┐
 │ Mythology.Core│  │  Tui/     │  │   Plugins/    │ │ StabilityHarness   │
 │ (NuGet 包)   │  │  Desktop  │  │ (运行时 DLL)  │ │ (独立 NuGet 库)     │
-│ 契约+数据层   │  │ XenoAtom/ │  │ NovelTools 94│ │ Lyapunov+GRG+VSA    │
+│ 契约+数据层   │  │ XenoAtom/ │  │ NovelTools101│ │ Lyapunov+GRG+VSA    │
 │ Agent 引擎   │  │ Avalonia  │  │ WritingTools │ │ Host 自动注入        │
 │ ToolInjector │  │ 终端/GUI  │  │ Rag/Web/File │ └────────────────────┘
 │ RetrievalKernel│ │ 云端登录  │  │              │
@@ -128,10 +128,10 @@ export MYTHOLOGY_CLOUD_URL="https://cloud.mythology.example"
 |------|------|------|
 | **Mythology.Core** | NuGet 包 `Mythology.Core` | 插件契约、文件/会话数据层、Agent 引擎（`ConversationLoop` + `ToolInjector`）、**共享检索内核**（`RetrievalKernel`：dense vec0 + FTS5 + metadata 过滤 + RRF 融合）、**Agent 记忆子系统**（`AgentMemoryStore` + 18 个记忆/偏好工具）、**按需工具检索**（`ToolSearchEngine`）、**上下文压缩（可逆恢复）**（`FileSessionStore` 分片 + `DecompressTool` + `[mN]` ref 锚定）。第三方插件只需引用此包 |
 | **Host + Tui** | .NET Tool `mythology` | DI 组装、配置、启动入口、XenoAtom 终端 UI |
-| **Desktop** | Avalonia GUI（`src/Desktop/`，已入 .slnx） | Avalonia 12 + ReactiveUI + SukiUI 桌面界面，复用 Core 共享注册（`CoreServiceExtensions`）：MainWindow / ConversationView / SetUpPanelView / TodoPanelView / SettingsView，经 `DesktopAgentBridge` + `StreamEventHandler` 桥接 Agent；装配 `CloudDiagnosis` 云端诊断链路（DiagnosisScheduler + HumanDecisionBridge + MonotonyWatcher）。注意：Desktop 当前未接 ToolInjector / tool_search / decompress / AgentMemory 工具注册（仅 Host 装配） |
-| **ClientPlatform** | 库 `ClientPlatform` | 云端客户端：检索 REST / 分析 Harness / 设备授权 / 本地回调 OAuth / 凭据存储（DPAPI 加密）。纯 HttpClient，无 LlmTornado 依赖。embedding 客户端（CloudEmbeddingClient）**未实现**——embedding 走本地 LlmTornado `EmbeddingService` |
-| **StabilityHarness** | 内置 | Lyapunov + GrowthRatioGuard + RGDecimator + VSA。Host 启动时自动注入 `CompositeStabilityMonitor`，阈值从 `ModelContextProfile` 动态计算 |
-| **Plugins/*** | 运行时 DLL | Host 启动时自动发现并加载：NovelTools（94 工具，含 23 个云端分析器）、WritingTools（10）、SemanticRetrievalTool（10；8 基础 + 2 联想，联想需云端）、WebSearchTools（6）、FileSystem（6；`BashTool` 已实现但未注册）。另 Host 注册 Core 组 20 工具（tool_search + decompress + 13 个 AgentMemory + 4 个偏好工具 + tool_analyze_style）；NovelTools 与 WebSearchTools 的 `web_search` 同名，注册表按名覆盖去重，总数 145 |
+| **Desktop** | Avalonia GUI（`src/Desktop/`，已入 .slnx） | Avalonia 12 + ReactiveUI + SukiUI 桌面界面，与 TUI 共用 `CoreServiceExtensions` + `CoreToolSet`（tool_search / decompress / 记忆工具面完全一致），经 `DesktopAgentBridge` + `StreamEventHandler` 桥接 Agent；`CloudDiagnosis.WritingPipeline` 装配云端诊断链路（DiagnosisScheduler + HumanDecisionBridge + MonotonyWatcher） |
+| **ClientPlatform** | 库 `ClientPlatform` | 云端客户端：检索 REST / 分析 Harness / 设备授权 / 本地回调 OAuth / 凭据存储（DPAPI 加密）。纯 HttpClient，无 LlmTornado 依赖。embedding 客户端 `CloudEmbeddingClient`（`Embedding.Provider=cloud` 显式 opt-in，默认仍走本地 LlmTornado `EmbeddingService`） |
+| **StabilityHarness** | 独立库 | Lyapunov + GrowthRatioGuard + RGDecimator + VSA + 双宿主共用的 `AgentProfile` / `AgentLifecycleWiring`。启动时注入 `CompositeStabilityMonitor`，阈值从 `ModelContextProfile` 动态计算 |
+| **Plugins/*** | 运行时 DLL | 启动时自动发现并加载：NovelTools（101 工具，含 23 个云端分析器）、WritingTools（10）、SemanticRetrievalTool（10）、WebSearchTools（6）、FileSystem（6；`BashTool` 已实现但未注册）、ContextContinuation（5，仅 continuation 模式注册）。`CoreToolSet` 注册 Core 组 20 工具（tool_search + decompress + 13 个 AgentMemory + 4 个偏好工具 + memory_analyze_style）；`web_search` 同名按名覆盖去重，注册表 **152**（compact）/ **157**（continuation） |
 
 ### 交互逻辑（核心）
 
@@ -164,16 +164,16 @@ export MYTHOLOGY_CLOUD_URL="https://cloud.mythology.example"
             用户确认（Human-in-the-loop）
             · Explore 变体选择
             · ask_user 决策点
-            · Steering 中断引导
+            · InjectQueue 系统提醒
             · 写回前 EditHunk Diff 确认
 ```
 
-**按需工具注入（Tool Search）**：注册表共 145 个工具，但并非全部注入每轮请求。`ToolInjector.BuildRequestTools()` 注入：
+**按需工具注入（Tool Search）**：注册表 152 个工具（continuation 模式 157），并非全部注入每轮请求。`ToolInjector.BuildRequestTools()` 注入：
 - 常驻工具：`tool_search`、`ask_user`、`todo_write`
 - 已展开工具：`tool_search` 命中后按需展开（LRU 上限 20）
 - 非延迟工具：未命中延迟名单且未标 `DeferLoading` 的工具
 
-延迟插件名单默认为 `Semantic Retrieval Tool`、`Web Search Tools`（+ 所有第三方插件，按 `PluginManifest.Name` 匹配），可用 `Agent:ToolSearchDeferredPlugins` 覆盖；18 个记忆/偏好工具全部 `DeferLoading=true`。默认配置下每轮注入约 99 个工具 schema（核心写作/分析工具常驻——2026-08-23 起延迟名单从 4 插件收窄为 2 插件，以保证 write_chapter/diagnose_writing 等主链路工具直接可用）。可配置 `Agent:ToolSearchMode=all` 关闭按需注入。
+延迟插件名单默认为 `Semantic Retrieval Tool`、`Web Search Tools`（+ 所有第三方插件，按 `PluginManifest.Name` 匹配），可用 `Agent:ToolSearchDeferredPlugins` 覆盖；18 个记忆/偏好工具全部 `DeferLoading=true`。核心写作/分析工具常驻，保证 write_chapter/diagnose_writing 等主链路工具直接可用。可配置 `Agent:ToolSearchMode=all` 关闭按需注入。
 
 **云端协作边界**：
 
@@ -391,9 +391,9 @@ updated-at: "2026-10-09T09:09:42.7321180Z"
 
 - `novel_knowledge`：小说实体摘要、章节约 300 字语义块、场景与时间线；均为可重建派生数据。
 - `user_memory`：用户显式规则、已确认偏好与候选推断；候选推断默认不注入 prompt，原始记录必须可审查、可撤销。
-- `agent_memories`：Agent 自身工作记忆（`agent_memories` / `agent_journal` / `agent_snapshots` 三表，由 `AgentMemoryStore` 管理）。精确混合评分召回（`w_sim·相似 + w_rec·新鲜 + w_imp·重要 + w_use·有用`），`mark_useful`/`mark_useless` 反馈学习 + spaced repetition；13 个记忆工具 + 4 个偏好工具 + `tool_analyze_style` 全部按需发现（DeferLoading），`AgentMemoryHook` 自动标记使用。
+- `agent_memories`：Agent 自身工作记忆（`agent_memories` / `agent_journal` / `agent_snapshots` 三表，由 `AgentMemoryStore` 管理）。精确混合评分召回（`w_sim·相似 + w_rec·新鲜 + w_imp·重要 + w_use·有用`），`mark_useful`/`mark_useless` 反馈学习 + spaced repetition；13 个记忆工具 + 4 个偏好工具 + `memory_analyze_style` 全部按需发现（DeferLoading），`AgentMemoryHook` 自动标记使用。
 
-**Embedding 走本地 LlmTornado（显式 opt-in）**：`CoreServiceExtensions` 按优先级选择 embedding 实现——入口注入的 `embeddingFactory`（测试覆盖）＞ `config.yaml` 的 `Embedding` 段独立密钥（`EmbeddingService`，OpenAI 兼容端点如 bge-m3 / qwen-embedding / text-embedding-3-small）＞ 回退复用聊天连接器 ＞ `DummyEmbeddingService`。**未配置 embedding 模型名时不发任何远程 embedding 请求**：`ToolSearchEngine` 检测到 `DummyEmbeddingService` 直接跳过 dense 通道（纯 BM25），`RetrievalKernel` 遇零向量设 `DenseTopK=0` 降级纯词法。向量维度固定 `VectorDefaults.Dimension = 1024`（不做启动探测，避免远程调用拖住启动链路）。云端 `CloudEmbeddingClient` 尚未实现。
+**Embedding 走本地 LlmTornado（显式 opt-in）**：`CoreServiceExtensions` 按优先级选择 embedding 实现——入口注入的 `embeddingFactory`（测试覆盖）＞ `config.yaml` 的 `Embedding` 段独立密钥（`EmbeddingService`，OpenAI 兼容端点如 bge-m3 / qwen-embedding / text-embedding-3-small）＞ 回退复用聊天连接器 ＞ `DummyEmbeddingService`。**未配置 embedding 模型名时不发任何远程 embedding 请求**：`ToolSearchEngine` 检测到 `DummyEmbeddingService` 直接跳过 dense 通道（纯 BM25），`RetrievalKernel` 遇零向量设 `DenseTopK=0` 降级纯词法。向量维度固定 `VectorDefaults.Dimension = 1024`（不做启动探测，避免远程调用拖住启动链路）。云端 `CloudEmbeddingClient` 为显式 opt-in：`Embedding.Provider=cloud` 时 dense 向量走 `/v1/embedding`（维度须与本地 1024 一致，服务端未配置时显式失败）。
 
 文件保存通过 `FileNovelStore.OnEntityChanged` 进入后台索引队列；`VectorSyncService` 在启动或重建时补偿对账。可执行全量重建：
 
@@ -462,6 +462,7 @@ mythology index --rebuild       # 从小说事实源重建检索索引
 | **FileSessionStore** | JSONL 会话持久化，分片存储（MANIFEST + 多世代 NNNNNN.jsonl），按项目隔离，支持分支树和上下文压缩，SessionSegmentManager 并发控制 |
 | **ConfigStore** | `~/.mythology/config.yaml` 读写，`ConfigData` / `ProviderConfig` / `ApiKeyEntry` 类型安全 |
 | **RetrievalKernel** | 共享检索入口：metadata 过滤 + vec0 dense + FTS5 词法 + RRF 融合 + `RankingProfile` 重排；零向量时降级纯词法 |
+| **VectorMath** | 向量算术唯一实现（`TensorPrimitives` SIMD）：点积 / 范数 / 余弦 / 零向量判定；记忆评分、内存检索、工具搜索共用同一口径 |
 | **AgentMemoryStore** | Agent 记忆存储（`vectors.db` 三表）：精确混合评分召回（`w_sim·相似 + w_rec·新鲜 + w_imp·重要 + w_use·有用`），`mark_useful`/`mark_useless` 反馈学习 + spaced repetition；与检索域共享同源 embedding（避免向量通道分叉） |
 | **AgentMemoryHook** | AfterToolCall 钩子：`tool_recall`/`tool_find_conflicts` 成功后对返回记忆自动 `MarkUsefulAsync`（autoWeight=0.3） |
 | **EmbeddingService** | 本地 LlmTornado embedding（`Core.Vector`），实现 `IEmbeddingService`/`IBatchEmbeddingService`；复用聊天 Provider 或 `config.yaml` 独立 embedding 密钥；未配置时 `DummyEmbeddingService` 降级纯词法 |
@@ -481,7 +482,7 @@ mythology index --rebuild       # 从小说事实源重建检索索引
 | **CompressionBlocks** | `Agent` 内存压缩状态：`(BlockId, MessageIds, Summary)` 列表，支撑 decompress 与作品快照注入 |
 | **IDiffDetails / INovelDetails** | 工具结果结构化详情接口，TUI 通过模式匹配提取 |
 | **CancellationHttpHandler** | HTTP 流式请求中断，Abort 时强制关闭活跃连接 |
-| **回合结束审计** | `HostBootstrapper` 配置 `Agent.ShouldStopAfterTurn`，检查草稿章节、孤立角色与未回收伏笔，并通过 SteeringQueue 引导后续处理 |
+| **回合结束审计** | `HostBootstrapper` 配置 `Agent.ShouldStopAfterTurn`，检查草稿章节、孤立角色与未回收伏笔，并通过 `Agent.InjectQueue` 注入系统提醒（静默、不渲染为用户气泡） |
 | **LoadNovelHook** | AfterToolCall 钩子，自动切换当前小说上下文 |
 | **WritingFlowHook** | AfterToolCall 钩子，write_chapter/rewrite_selection 成功后注入 AI 味密度 / 章末钩子 / 信息差信号 |
 | **ToolCategory** | 工具分类枚举：Generic/FileEdit/EntityCrud/ChapterManagement/EntityRead/SearchTool/BashTool |
@@ -520,7 +521,7 @@ mythology plugin update <name>         # 更新插件（云端 API 未实现）
 | 插件 SDK | NuGet 包 `Mythology.Core` |
 | 终端 UI | XenoAtom.Terminal.UI |
 | 桌面 GUI | Avalonia 12 + ReactiveUI + SukiUI（`src/Desktop/`，已入 .slnx） |
-| LLM 聚合 | LlmTornado 3.8.67（10 预设 Provider + 自定义） |
+| LLM 聚合 | LlmTornado 3.8.84（10 预设 Provider + 自定义） |
 | Diff 计算 | DiffPlex（Myers diff 算法） |
 | 云端客户端 | `ClientPlatform`（纯 HttpClient：检索 REST / Harness / 设备授权 / 本地回调 OAuth / DPAPI 凭据存储） |
 | 创作资产存储 | YAML + Markdown 文件（Git 版本控制） |
@@ -540,12 +541,12 @@ mythology plugin update <name>         # 更新插件（云端 API 未实现）
 Mythology/
 ├── src/
 │   ├── Core/                 # NuGet 包 (Mythology.Core)
-│   │   ├── Agent/             # Agent 引擎（Agent / ConversationLoop / SteeringQueue / ToolUsageStats）
-│   │   ├── Tools/             # 工具系统（AgentTool + ToolSearchEngine + ToolInjector + ToolSearchTool + ToolRegistry + DecompressTool）
+│   │   ├── Agent/             # Agent 引擎（Agent / ConversationLoop / CompactionEngine / AgentProfile / ToolUsageStats）
+│   │   ├── Tools/             # 工具系统（AgentTool + ToolSearchEngine + ToolInjector + ToolSearchTool + ToolRegistry + DecompressTool + CoreToolSet + LoadNovelHook）
 │   │   ├── Prompts/           # 10 段 Prompt 骨架（PromptAssembly + RoleDefinition + ToolCalling + ...）
 │   │   ├── Plugins/           # 插件系统（IToolPlugin / PluginLoader / PluginCapabilities / 三级信任）
 │   │   ├── Stability/         # 稳定性监控接口（IStabilityMonitor / ModelContextProfile）
-│   │   ├── Vector/            # 检索内核 + Agent 记忆（RetrievalKernel / IRetrievalStore / SqliteRetrievalStore / AgentMemoryStore / IEmbeddingService）
+│   │   ├── Vector/            # 检索内核 + Agent 记忆（RetrievalKernel / IRetrievalStore / SqliteRetrievalStore / AgentMemoryStore / IEmbeddingService / VectorMath）
 │   │   ├── Shared/            # 共享类型（AtomicFile / EditHunk / JsonHelper / TodoStore / UserQuestionStore）
 │   │   ├── Infrastructure/    # 基础设施（CancellationHttpHandler / CircuitBreaker / IdGenerator）
 │   │   └── Data/              # 数据层（INovelStore / FileNovelStore / FileSessionStore / ConfigStore / Migrations[001–008]）
@@ -559,12 +560,10 @@ Mythology/
 │   │   └── CloudEndpoints.cs / CloudTimings.cs  # 端点与 9 项时序常量单点收口
 │   │
 │   ├── Host/                 # .NET Tool (mythology)
-│   │   ├── HostBootstrapper.cs # DI + 插件加载 + ToolSearch 初始化 + 云端客户端 + AgentMemory 注入 + 稳定性注入
+│   │   ├── HostBootstrapper.cs # DI + 插件加载 + 共享装配（CoreToolSet / WritingPipeline）
 │   │   ├── PluginCommands.cs  # build / plugin 命令实现
 │   │   ├── Program.cs        # 命令入口 + 应用保存的 Provider
-│   │   ├── LlmProvider.cs    # TornadoApi 工厂（多 provider + 自定义 BaseUrl）
-│   │   ├── LoadNovelHook.cs  # AfterToolCall 钩子：切换小说上下文
-│   │   └── WritingFlowHook.cs # （已迁至 CloudDiagnosis）写作流程信号钩子
+│   │   └── LlmProvider.cs    # TornadoApi 工厂（多 provider + 自定义 BaseUrl）
 │   │
 │   ├── Tui/                  # XenoAtom.Terminal.UI 界面
 │   │   ├── TuiApp.cs         # 主应用 + 布局 + 云端初始化
@@ -577,7 +576,7 @@ Mythology/
 │   ├── Desktop/              # Avalonia 12 + ReactiveUI + SukiUI GUI（已入 .slnx）
 │   │   ├── Views/            # MainWindow / ConversationView / SetUpPanelView / TodoPanelView / SettingsView
 │   │   ├── ViewModels/       # MainWindowViewModel / ConversationViewModel / SetUpPanelViewModel / TodoPanelViewModel / SettingsViewModel
-│   │   ├── Services/         # DesktopAgentBridge / StreamEventHandler / ChatHistoryService / CloudAuthService / DesktopThemeService / NovelContextHook
+│   │   ├── Services/         # DesktopAgentBridge / StreamEventHandler / ChatHistoryService / CloudAuthService / DesktopThemeService / AgentProfile(→StabilityHarness)
 │   │   └── Controls/         # WelcomeWindow / ProjectPickerWindow / SessionManagerWindow / CloudLoginWindow / AskUserWindow / EntityEditWindow / ...
 │   │
 │   ├── Plugins/              # 内置插件 (→ DLL)
@@ -589,6 +588,7 @@ Mythology/
 │   │   └── FileSystem/       # 6 工具（read/write/edit/todo_write/ask_user/get_pending_questions；BashTool 已实现未注册）
 │   │
 │   ├── CloudDiagnosis/      # 云端诊断组件库（Host + Desktop 双宿主共用）
+│   │   ├── WritingPipeline.cs        # BeforeRun / AfterToolCall 唯一装配入口（双宿主）
 │   │   ├── DiagnosisScheduler.cs    # 三层漏斗调度器（L1 本地预筛 → L2 事件触发 → 预算护栏）
 │   │   ├── SignalBuilder.cs         # 云端诊断信号 → InjectQueue 翻译层
 │   │   ├── HumanDecisionBridge.cs    # 人工裁决回路（repair-intent → UserQuestionStore → 回注）
@@ -598,6 +598,8 @@ Mythology/
 │   │   └── WritingFlowHook.cs         # AfterToolCall 钩子：写入事件 → 调度漏斗
 │   └── StabilityHarness/     # 独立 NuGet 库（PackageId=StabilityHarness，引用 Core）
 │       ├── StabilityHarness.cs  # 工厂：CreateGuard/CreateDecimator/CreateHolographicEngine/Analyze
+│       ├── AgentProfile.cs      # 稳定性阈值工厂（双宿主共用；引用 Core，故不放在 Core）
+│       ├── AgentLifecycleWiring.cs # 稳定性诊断 + Todo 快照接线（双宿主共用）
 │       ├── Lyapunov/         # LyapunovMonitor + GrowthRatioGuard + StabilityConfig
 │       ├── RGDecimator/      # RGDecimator + ScoredMessage + TextProcessor
 │       ├── VSA/              # HolographicEngine + VsaCore + VSAConfig
@@ -688,18 +690,19 @@ Mythology/
 
 ## 功能概览
 
-### 工具集（145 个注册，默认动态注入约 99 个/轮）
+### 工具集（152 个注册 / continuation 模式 157）
 
 | 插件 | 工具数 | 说明 |
 |------|--------|------|
-| NovelTools | 94 | 项目管理、章节与大纲、角色/情节线/组织/地点/道具/时间线/关系/场景 CRUD + 批量、23 个云端分析器、Explore、导出、统计、web_scrape/web_search |
+| NovelTools | 101 | 项目管理、章节与大纲、角色/情节线/组织/地点/道具/时间线/关系/场景 CRUD + 批量、23 个云端分析器、Explore、导出、统计、web_scrape/web_search/web_crawl/knowledge_* |
 | WritingTools | 10 | `diagnose_writing` + 9 个 `enhance_*`（诊断走云端，增强定位/生成/写回走本地） |
 | SemanticRetrievalTool | 10 | 8 个基础检索（search_memory / batch_search_memory / recall_character / recall_plot / find_consistency / recall_scene / recall_timeline / recall_related）+ 2 个云端联想（index_associative_memory / recall_associative） |
 | WebSearchTools | 6 | web_search、batch_web_search、web_read、search_literary_criticism、lookup_term、recommend_similar_style |
 | FileSystem | 6 | read、write、edit、todo_write、ask_user、get_pending_questions（`BashTool` 已实现但未注册） |
-| Core | 20 | tool_search + decompress + 13 个 AgentMemory 工具（store/recall/reinforce/forget/mark_useful/mark_useless/find_conflicts/resolve_conflict/snapshot/as_of/diff/pack/consolidate）+ 4 个偏好工具（recall/save/list/delete_preference）+ tool_analyze_style；后 18 个全部 DeferLoading |
+| ContextContinuation | 5 | new_context + 4 个 history_*（仅 `context_management.mode=continuation` 时注册；compact 模式 0） |
+| Core | 20 | tool_search + decompress + 13 个 AgentMemory 工具（store/recall/reinforce/forget/mark_useful/mark_useless/find_conflicts/resolve_conflict/snapshot/as_of/diff/pack/consolidate）+ 4 个偏好工具（recall/save/list/delete_preference）+ memory_analyze_style；后 18 个全部 DeferLoading |
 
-> 注：NovelTools 与 WebSearchTools 都注册 `web_search`，`ToolRegistry` 按名覆盖（后加载者胜出），注册表唯一名 145。
+> 注：NovelTools 与 WebSearchTools 都注册 `web_search`，`ToolRegistry` 按名覆盖（后加载者胜出），注册表唯一名 152（compact）/ 157（continuation）。
 
 **NovelTools 云端分析器（23 个，CloudAnalysisTool 派生）**：evaluate_immersion_strength、evaluate_satisfaction_intensity、track_character_arc、evaluate_conflict_intensity、evaluate_opening_strength、analyze_pacing_quality、detect_description_quality、analyze_supporting_character、detect_avoidable_mistakes、check_naming_quality、evaluate_power_system、analyze_dialogue_quality、detect_content_padding、suggest_foreshadowing、evaluate_plot_structure、check_character_completeness、evaluate_excitement_curve、evaluate_reader_engagement、analyze_genius_character、detect_self_indulgence、detect_plot_holes、analyze_style、analyze_network_structure
 
@@ -708,10 +711,10 @@ Mythology/
 ### 核心能力
 
 - **ReAct Agent Loop** — LlmTornado Conversation API，支持 reasoning/thinking + 运行时切换 Provider
-- **按需工具注入（Tool Search）** — 145 个工具不全量注入：常驻 3 + tool_search 命中展开（LRU 20）+ 非延迟工具；默认动态模式每轮约 99 个（核心写作/分析工具常驻，仅检索/网络/第三方插件延迟）
+- **按需工具注入（Tool Search）** — 152 个工具不全量注入：常驻 3 + tool_search 命中展开（LRU 20）+ 非延迟工具（核心写作/分析工具常驻，仅检索/网络/第三方插件延迟）
 - **上下文压缩（可逆恢复）** — 分片 append-only 存储 + `BlockId`/`CompressedMessageIds` 精确映射；`decompress` 工具/`/decompress` 命令恢复被压缩原文；摘要继承治理防链式膨胀；跨分片消息合并；`[mN]` ref 跨压缩稳定
 - **工具结果截断 + 使用率分级提醒** — 超长工具结果头尾截断（阈值随模型窗口动态化，超大结果写内容寻址缓存文件），内存/落库/重建三路径字节一致；上下文使用率分级提醒（阈值从 pre-flight 动态推导，先于拦截触发）
-- **Agent 记忆系统** — `AgentMemoryStore`（`vectors.db` 三表：memories/journal/snapshots），精确混合评分召回（相似+新鲜+重要+有用），`mark_useful`/`mark_useless` 反馈学习 + spaced repetition；13 记忆 + 4 偏好 + tool_analyze_style 共 18 个工具按需发现，`AgentMemoryHook` 自动标记使用
+- **Agent 记忆系统** — `AgentMemoryStore`（`vectors.db` 三表：memories/journal/snapshots），精确混合评分召回（相似+新鲜+重要+有用），`mark_useful`/`mark_useless` 反馈学习 + spaced repetition；13 记忆 + 4 偏好 + memory_analyze_style 共 18 个工具按需发现，`AgentMemoryHook` 自动标记使用
 - **云端协作** — 检索 REST（`/v1/retrieval`）、分析 Harness（`/v1/agent/runs`）；本地回调 OAuth / 设备流登录、状态栏连接状态、心跳探活、401/403 事件驱动吊销；不可达自动降级
 - **文件优先存储** — 创作资产 YAML/MD 文件，Git 版本控制，`AtomicFile` 原子写入
 - **JSONL 会话** — 分片存储（MANIFEST + 多世代分片），追加写入，分支树 + 上下文压缩 + 自动迁移
@@ -783,12 +786,12 @@ installer\build-windows.ps1 -Version 1.2.3   # Inno Setup 安装器（需 ISCC.e
 
 | 维度 | 完成度 |
 |------|--------|
-| 工具集 | 🟢 145 注册工具：NovelTools 94（含 23 云端分析器）+ WritingTools 10 + SemanticRetrievalTool 10 + WebSearchTools 6 + FileSystem 6 + Core 20（13 AgentMemory + 4 偏好 + tool_analyze_style + tool_search + decompress）；`web_search` 同名覆盖去重 |
+| 工具集 | 🟢 152 注册工具（continuation 模式 157）：NovelTools 101（含 23 云端分析器）+ WritingTools 10 + SemanticRetrievalTool 10 + WebSearchTools 6 + FileSystem 6 + Core 20（13 AgentMemory + 4 偏好 + memory_analyze_style + tool_search + decompress）；`web_search` 同名覆盖去重 |
 | 按需工具注入 | 🟢 ToolInjector 常驻 3 + LRU 20 展开 + 延迟插件名单 + `Agent:ToolSearchMode` 灰度开关 |
 | Core 引擎 | 🟢 ConversationLoop + 10 段 PromptAssembly + TodoStore + UserQuestionStore + CircuitBreaker + CancellationHttpHandler |
 | 存储架构 | 🟢 三层存储（文件+JSONL+向量）+ FileSessionStore 分片存储 + 分支树 + 自动迁移 |
 | TUI | 🟢 8 Tab Accordion + 实体编辑 + 主题切换 + #实体引用 + 分支树 + compact 反馈 |
-| 云端协作 | 🟢 检索 REST + 分析 Harness + 本地回调 OAuth / 设备流登录（/login）+ 心跳 + 状态栏 + 401/403 事件驱动吊销；🟡 embedding 走本地 LlmTornado（云端 CloudEmbeddingClient 未实现） |
+| 云端协作 | 🟢 检索 REST + 分析 Harness + 本地回调 OAuth / 设备流登录（/login）+ 心跳 + 状态栏 + 401/403 事件驱动吊销；🟢 embedding 本地 LlmTornado 或云端 `/v1/embedding`（显式 opt-in） |
 | Diff 展示 | 🟢 IDiffDetails → DiffComputer（DiffPlex Myers）+ FoldContext + ANSI color |
 | Explore 变体 | 🟢 ExploreDetails → 变体选择对话框 → 持久化 + 消息提升 |
 | NuGet 分发 | 🟢 Core NuGet + Host .NET Tool |

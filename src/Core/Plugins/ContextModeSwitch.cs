@@ -39,7 +39,7 @@ public sealed class ContextModeSwitcher(
     ToolRegistry registry,
     Core.Agent.Agent agent,
     ConfigStore configStore,
-    ToolSearchEngine toolSearchEngine,
+    ToolInjector toolInjector,
     ContextModePluginRef? plugin = null
 )
 {
@@ -116,11 +116,10 @@ public sealed class ContextModeSwitcher(
 
         // 4) 刷新 Agent 工具表 + 工具搜索索引（索引决定 tool_search 能否发现新工具）
         agent.SetTools(registry.GetAll());
-        toolSearchEngine.InvalidateIndex();
         string? indexWarning = null;
         try
         {
-            await toolSearchEngine.BuildIndexAsync(registry, ct);
+            await toolInjector.RebuildIndexAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

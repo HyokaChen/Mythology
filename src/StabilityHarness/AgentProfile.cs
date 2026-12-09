@@ -2,16 +2,13 @@ using Core.Agent;
 using Core.Data;
 using Core.Shared;
 using Core.Stability;
-using LlmTornado.Code;
-using Microsoft.Extensions.Logging;
 
-namespace Desktop.Services;
+namespace StabilityHarness;
 
 /// <summary>
-/// Agent 稳定性配置工厂（Desktop 本地移植自 HostBootstrapper.ConfigureAgentStability，
-/// Desktop 不引用 Host）：ModelContextProfile 从配置推导，稳定器组件阈值全部由
-/// profile 动态计算。宿主启动装配一次（Program.InitializeRuntime），模型/思考级别/
-/// 上下文窗口变更后由 <see cref="Reapply"/> 重算并同步到全部组件。
+/// Agent 稳定性配置工厂：ModelContextProfile 从配置推导，稳定器组件阈值全部由
+/// profile 动态计算（不硬编码）。两个宿主共用——TUI 启动装配一次，Desktop 另在
+/// 模型 / 上下文窗口 / 思考级别变更时经 <see cref="Reapply"/> 重算。
 /// </summary>
 public static class AgentProfile
 {
@@ -47,27 +44,25 @@ public static class AgentProfile
 
     /// <summary>
     /// 创建并装配全部稳定器组件（GrowthRatioGuard / VSA / RGDecimator），
-    /// 同步 ConversationLoop 的 ModelProfile。启动装配入口。
+    /// 同步 ConversationLoop 的 ModelProfile。宿主启动装配入口。
     /// </summary>
     public static void Apply(Agent agent, ModelContextProfile modelProfile)
     {
-        // GrowthRatioGuard：阈值从 ModelContextProfile 计算
-        var stabilityConfig = new StabilityHarness.Lyapunov.StabilityConfig();
+        var stabilityConfig = new global::StabilityHarness.Lyapunov.StabilityConfig();
         stabilityConfig.ApplyProfile(modelProfile);
-        agent.StabilityMonitor = StabilityHarness.StabilityHarness.CreateGuard(stabilityConfig);
+        agent.StabilityMonitor = global::StabilityHarness.StabilityHarness.CreateGuard(
+            stabilityConfig
+        );
 
-        // 全息引擎：漂移检测阈值从 ModelContextProfile 计算
-        var vsaConfig = new StabilityHarness.VSA.VSAConfig();
+        var vsaConfig = new global::StabilityHarness.VSA.VSAConfig();
         vsaConfig.ApplyProfile(modelProfile);
-        agent.HolographicEngine = StabilityHarness.StabilityHarness.CreateHolographicEngine(
+        agent.HolographicEngine = global::StabilityHarness.StabilityHarness.CreateHolographicEngine(
             vsaConfig
         );
 
-        // 消息评分器：MaxRetained 和 Threshold 从 ModelContextProfile 计算
-        var rgConfig = new StabilityHarness.RGDecimator.RGConfig();
+        var rgConfig = new global::StabilityHarness.RGDecimator.RGConfig();
         rgConfig.ApplyProfile(modelProfile);
-        agent.MessageScorer = (IMessageScorer)
-            StabilityHarness.StabilityHarness.CreateDecimator(rgConfig);
+        agent.MessageScorer = global::StabilityHarness.StabilityHarness.CreateDecimator(rgConfig);
 
         // 同步 ConversationLoop 的 ModelContextProfile + Agent 层组件
         agent.ApplyModelProfile(modelProfile);

@@ -2,7 +2,7 @@
 
 > 面向不习惯 TUI 的写作者，提供基于 Avalonia 12 + SukiUI 的图形界面。
 > 与 TUI（Host）共享 Core 层数据，独立编译为原生桌面应用（.exe/.deb/.dmg）。
-> 最后更新：2026-10-18（新增桌面端自动更新：UpdateCheckService / UpdateState / UpdateCheckScheduler / UpdatePromptDialog + 设置页「关于」Tab）
+> 最后更新：2026-12-09（共享装配收口：`CoreToolSet` / `WritingPipeline` / `StabilityHarness.AgentProfile`；会话持久化统一走 `SessionEngine` + `FileSessionStore`，SQLite `ChatHistoryService` 已移除）
 
 ---
 
@@ -67,16 +67,16 @@
 - Desktop **不引用** Host 或 Tui 项目。
 - 两入口共享 `~/.mythology/` 配置目录，操作同一个小说的同一份数据。
 - 插件（`Plugins/` 下各 DLL）由两入口各自加载，共享同一份编译输出。
-- Desktop 无后端服务器，Agent 完全本地运行；embedding 走本地 LlmTornado（`CoreServiceExtensions` 的 `embeddingFactory` 当前传 `null`，未配置时 `DummyEmbeddingService` 降级纯词法）。
+- Desktop 无后端服务器，Agent 完全本地运行；embedding 由 `CoreServiceExtensions` 选择：`Embedding.Provider=cloud` 时注入 `CloudEmbeddingClient`（显式 opt-in），否则本地 LlmTornado `EmbeddingService`，未配置时 `DummyEmbeddingService` 降级纯词法。
 - Desktop **已入 `src/Mythology.slnx`**（`Desktop/Desktop.csproj` + `Desktop/Tests/Desktop.Tests.csproj`），随解决方案一起构建。
-- Desktop 已装配 ToolInjector / tool_search / decompress / AgentMemory 工具注册（镜像 Host 管线）：延迟插件名单、dynamicMode 灰度开关、tool_search 熔断、插件卸载索引失效、AgentMemoryHook 自动标注全部对齐 Host。
+- Desktop 与 TUI 共用同一套工具管线（`CoreToolSet.SetupToolSearchAsync` + `RegisterCoreTools`）：延迟插件名单、dynamicMode 灰度开关、tool_search 熔断、插件卸载索引失效、AgentMemoryHook 自动标注、索引重建时机完全一致，不再各自维护一份。
 
 ### 1.2 设计边界
 
 | 边界 | 规则 |
 |---|---|
 | Desktop 能打开 Host 创建的小说吗 | **能**。两入口操作同一个 `FileNovelStore` |
-| Desktop 能读取 Host 的对话历史吗 | **不**。TUI 用 `FileSessionStore`（JSONL），Desktop 用 `ChatHistoryService`（SQLite） |
+| Desktop 能读取 Host 的对话历史吗 | **能**。两端都走 `FileSessionStore`（分片 JSONL，`~/.mythology/sessions/`）；Desktop 经 `SessionEngine` 读写，会话在侧边栏可切换 |
 | 能同时运行 TUI 和 Desktop 操作同一本小说吗 | **不推荐**。写操作非事务安全 |
 | Desktop 有独立的 appsettings.json 吗 | **有**。`src/Desktop/appsettings.json` |
 | 需要为 Desktop 重复实现所有插件工具吗 | **不需要**。PluginLoader 在 Core 中，共享 DLL |
@@ -162,11 +162,11 @@ src/Desktop/
     ├── StreamEventHandler.cs              # 流式事件分发 (去 SignalR)
     ├── ToolDisplayFormatter.cs            # 工具中文名/语义摘要/完整详情
     ├── ToolDiffBuilder.cs                 # 工具 Details → 结构化 diff（与 TUI 共用 DiffComputer）
-    ├── ChatHistoryService.cs              # 对话历史 SQLite 持久化 (异步)
+    ├── SessionEngine.cs                   # 会话生命周期：JSONL 增量持久化 / 压缩 / 分支 / 变体
+    ├── SessionMessageMapper.cs            # JSONL 条目 → 对话行（历史恢复）
     ├── CloudAuthService.cs                # 云端账号门面 (OAuth/设备流/手动 Key + 心跳 + 吊销)
     ├── DesktopThemeService.cs             # 深/浅色主题切换 + 持久化
-    ├── ModelDiscoveryService.cs           # 模型列表发现（镜像 Tui 实现，Desktop 不引用 Tui）
-    └── NovelContextHook.cs                # 小说上下文钩子 (manage_novel 后注入 WritingProfile)
+    └── UpdateCheckService.cs              # GitHub Releases 自动更新检测/下载
 ```
 
 ### 2.1 文件统计
@@ -180,10 +180,10 @@ src/Desktop/
 | Views | 11 |
 | Controls | 23 |
 | Converters | 6 |
-| Services | 6 |
+| Services | 16 |
 | Tests | 3 |
 | Assets | 5+ |
-| **总计** | **~75** |
+| **总计** | **~150** |
 
 ### 2.2 核心差异：文档 vs 实际
 
@@ -304,13 +304,13 @@ services.AddMythologyCoreServicesAsync(
     configuration,
     useDebug,
     CancellationToken.None,
-    embeddingFactory: null   // 当前不注入云端 embedding
+    embeddingFactory: CreateCloudEmbeddingFactory(...)   // Embedding.Provider=cloud 时注入云端客户端
 ).GetAwaiter().GetResult();
 ```
 
 注册内容：Serilog 日志、数据迁移、FileNovelStore、ConfigStore、PluginStore、ToolRegistry、LlmTornadoApi、Agent、PluginLoader、RetrievalKernel、IEmbeddingService。
 
-embedding 选择优先级（`CoreServiceExtensions.RegisterRetrievalAsync`）：`embeddingFactory`（Desktop 传 null）＞ `config.yaml` `Embedding` 段独立密钥 ＞ 回退聊天 TornadoApi ＞ `DummyEmbeddingService`（纯词法降级）。云端 `CloudEmbeddingClient` 未实现。
+embedding 选择优先级（`CoreServiceExtensions.RegisterRetrievalAsync`）：`embeddingFactory`（Desktop 在 `Embedding.Provider=cloud` 时注入 `CloudEmbeddingClient`）＞ `config.yaml` `Embedding` 段独立密钥 ＞ 回退聊天 TornadoApi ＞ `DummyEmbeddingService`（纯词法降级）。
 
 ### 4.2 各入口独有的服务
 
@@ -318,12 +318,12 @@ embedding 选择优先级（`CoreServiceExtensions.RegisterRetrievalAsync`）：
 |---|---|---|
 | UI 框架 | TuiApp (XenoAtom.Terminal) | MainWindow + Views (Avalonia) |
 | 对话管理 | TuiApp 内直接更新 | DesktopAgentBridge + StreamEventHandler |
-| 对话持久化 | FileSessionStore（JSONL） | ChatHistoryService（SQLite，异步） |
+| 对话持久化 | FileSessionStore（JSONL） | SessionEngine → FileSessionStore（同一格式，可互相读取） |
 | 设置界面 | YAML 编辑器 | SettingsView 表单 (TabControl) |
 | 插件管理 | 命令行 | SettingsView 工具 Tab |
 | 实体编辑 | TUI 对话框 | EntityEditWindow 动态表单 |
 | 云端登录 | /login 命令 | CloudLoginWindow（OAuth 本地回调 + 设备流 + 手动 Key）+ SettingsView 账号 Tab |
-| 按需工具注入 | ✅ ToolInjector | ✅ ToolInjector（dynamicMode，镜像 Host） |
+| 按需工具注入 | ✅ `CoreToolSet` | ✅ `CoreToolSet`（同一入口，不再镜像） |
 | 云端诊断链路 | ✅ CloudDiagnosis | ✅ CloudDiagnosis（Program.InitializeRuntime 装配） |
 
 ---
@@ -342,7 +342,7 @@ Program.Main(string[] args)
     │       .WithInterFont()
     │       .UseReactiveUIWithMicrosoftDependencyResolver(
     │           services => ConfigureServices(services),
-    │           withResolver: provider => InitializeRuntime(provider)
+    │           withResolver: provider => { Program.Services = provider; }  // 不在此启动运行期装配
     │       )
     │
     └── 3. StartWithClassicDesktopLifetime(args)
@@ -364,8 +364,8 @@ App.OnFrameworkInitializationCompleted()
     │       ├── 云端自动登录校验（CloudAuthService.InitializeAsync，与小说加载并行）
     │       └── 刷新右侧设定面板
     │
-    └── 6. 运行时初始化（BuildAvaloniaApp 的 withResolver 回调，早于 App 生命周期）
-            Plugins 加载 + CloudDiagnosis 装配 + Retrieval 同步
+    └── 6. 运行时初始化（`Program.StartRuntimeInitialization`，主窗口/VM 就绪后投递后台）
+            Plugins 加载 + CoreToolSet 装配 + WritingPipeline + Retrieval 同步
 ```
 
 ### 5.3 DI 容器完整注册清单
@@ -381,23 +381,21 @@ App.OnFrameworkInitializationCompleted()
 | Singleton | `RetrievalKernel` | Core |
 | Singleton | `IEmbeddingService` → `EmbeddingService`（LlmTornado）或 `DummyEmbeddingService` | Core |
 | Singleton | `DesktopAgentBridge` | Desktop |
-| Singleton | `ChatHistoryService` | Desktop |
+| Transient | `SessionEngine`（每对话一个，共享单例 Agent） | Desktop |
 | Singleton | `DesktopThemeService` | Desktop |
-| Singleton | `UpdateCheckService` → `IUpdateCheckService` + `UpdateState` + `UpdateCheckScheduler` | Desktop（GitHub 自动更新） |
+| Singleton | `IUpdateCheckService` → `UpdateCheckService` + `UpdateState`（ViewModels） + `UpdateCheckScheduler` | Desktop（GitHub 自动更新） |
 | Singleton | `CloudSessionStore` + `CloudAuthInvalidationBus` + `CloudAuthService` | Desktop/ClientPlatform |
 | Singleton | `RetrievalRestClient` + `IFictionHarnessClient`（动态 Key，经 CloudAuthService.Session） | ClientPlatform |
-| Singleton | `ToolSearchEngine` | Desktop（InitializeRuntime 装配） |
-| Singleton | `ToolInjector` | Desktop（agent.ToolInjector 赋值） |
-| Singleton | `ToolSearchTool`（注册到 ToolRegistry） | Core |
+| 运行时装配 | `ToolSearchEngine` / `ToolInjector` / `ToolSearchTool`（`CoreToolSet.SetupToolSearchAsync`，非 DI 单例） | Core |
 | Singleton | `MainWindowViewModel` | Desktop |
 | Transient | `ConversationViewModel` / `SetUpPanelViewModel` / `SettingsViewModel` | Desktop |
 
 运行时初始化（`InitializeRuntime`，provider 就绪后）：
   1. `CoreServiceExtensions.LoadPlugins` 加载插件
-  2. Tool Search 基础设施：ToolSearchEngine + deferredPlugins + dynamicMode → ToolInjector + ToolSearchTool → BuildIndexAsync
-  3. 注册 DecompressTool + AgentMemory 工具（17 个记忆工具 + AnalyzeStyle，全部 DeferLoading）+ AgentMemoryHook
-  4. 二次索引重建（包含 decompress/memory 工具）+ CloudDiagnosis 链路装配（CompositeToolHook 含 AgentMemoryHook）
-  5. `SyncRetrievalIndexAsync` 启动检索对账 + 后台 Worker。
+  2. `CoreToolSet.SetupToolSearchAsync`：ToolSearchEngine + 延迟名单 + ToolInjector + tool_search + 外部 MCP
+  3. `CoreToolSet.RegisterCoreTools`：decompress + 13 个记忆工具 + 4 个偏好工具 + memory_analyze_style
+  4. `ToolInjector.RebuildIndexAsync`：全部工具注册完成后只建一次索引
+  5. `ContextModeSwitcher` + `WritingPipeline.Attach(skipAnswerInjection:false)` + `StartRetrievalIndexSyncInBackground`
 
 ---
 
@@ -678,31 +676,21 @@ public sealed class DesktopAgentBridge
 
 结构化 diff：工具 `Details` 实现 `IDiffDetails` 时，`ToolDiffBuilder` 把它交给 `Core.Shared.DiffComputer`（与 TUI `DiffComputer` 同一个 DiffPlex Myers 实现）逐 hunk 计算；多 hunk 用 `···` 分隔、折叠 5 行上下文，计数取 `DiffComputer.CountChanges`，详情区按删除红/插入绿渲染并隐藏原始结果文本。历史会话未持久化 `Details`，`edit` 仅在结果非错误且全部编辑已应用时从参数 `oldText/newText` 重建同一结构；部分应用/未应用与其他工具仍回退文本摘要。
 
-### 9.3 ChatHistoryService
+### 9.3 SessionEngine
 
-轻量 SQLite 存储对话历史，所有 I/O 异步执行。
+Desktop 的会话生命周期引擎（`Core.Data.FileSessionStore` 唯一存储，与 TUI 同源）。每个对话一个实例（Transient），共享单例 `Agent`：
 
-**数据库位置：** `~/.mythology/desktop/chat_history.db`
+| 职责 | 说明 |
+|---|---|
+| 持久化 | `Agent.OnMessagesReady` 增量落盘；失败抛 `SessionPersistenceException`（继续生成会留下不可恢复的历史缺口） |
+| 会话切换 | `SwitchToAsync` / `NewSession` 重置 Agent 上下文，`Activate` 把 ConversationLoop 的每轮持久化回调指向本引擎 |
+| 压缩 | 调用 `Core.Agent.CompactionEngine`（与 TUI `/compact` 同一引擎）；`CompactOutcome` 区分 Done / RejectedInProgress / RejectedWrongMode / TooSmall / Failed |
+| 分支与变体 | leaf / branch_summary / variant_selected 事件经同一 store 落盘 |
+| 历史恢复 | `SessionMessageMapper` 把 JSONL 条目映射为对话行（含 hidden tool 过滤、diff 重建、系统行） |
 
-**表结构：**
-```
-conversations: id, title, created_at, updated_at, message_count
-messages: id, conversation_id, sender, content, timestamp, metadata (JSON)
-```
+### 9.4 LoadNovelHook（Core 共享）
 
-**接口：**
-```csharp
-Task<string> CreateConversationAsync(string title = "");
-Task SaveMessageAsync(string conversationId, ChatMessage message);
-Task<List<ConversationSummary>> GetRecentConversationsAsync(int pageSize = 50, int offset = 0);
-Task<List<ChatMessage>> GetMessagesAsync(string conversationId);
-Task<string> GetOrCreateTitleAsync(string conversationId, string fallback);
-Task DeleteConversationAsync(string id);
-```
-
-### 9.4 NovelContextHook
-
-实现 `IToolHook`，在 `manage_novel` 工具成功时自动设置 `Agent.CurrentNovelId` 并注入 `WritingProfile`。
+`Core.Tools.LoadNovelHook` 实现 `IToolHook`，在 `manage_novel` 工具成功时自动设置 `Agent.CurrentNovelId`、让 `NovelSemanticService` 切到新小说并注入 `WritingProfile`。TUI 与 Desktop 使用同一实现（Desktop 不再维护 `NovelContextHook` 副本）。
 
 ### 9.5 自动更新（UpdateCheckService / UpdateState / UpdateCheckScheduler）
 
@@ -859,7 +847,7 @@ AgentEnd → FinalizeAgentMessage()
 
 ```
 MainWindowViewModel.InitializeAsync()
-    → ChatHistoryService.GetRecentConversationsAsync()
+    → SessionEngine.GetRecentSessionsAsync()（FileSessionStore MANIFEST 索引）
     → 恢复上次对话 (LoadConversationAsync)
     → SwitchToConversation()
 
@@ -908,7 +896,7 @@ Model 端口、DesktopAgentBridge、StreamEventHandler、ConversationViewModel+V
 
 ### Phase 3 — 设置与管理 (已完成)
 
-ChatHistoryService (异步 SQLite)、SettingsView (连接器/MCP/工具/账号)、SetUpPanelView (8-Tab 实体管理)、EntityEditWindow (动态表单)。
+SessionEngine（FileSessionStore 增量持久化 + 压缩 + 分支）、SettingsView (连接器/MCP/工具/账号)、SetUpPanelView (8-Tab 实体管理)、EntityEditWindow (动态表单)。
 
 ### Phase 4 — 样式精确 + 打包 + 工具管线 (已完成)
 
@@ -1009,4 +997,4 @@ dotnet publish src/Desktop -c Release -r osx-x64 --self-contained
 | 3 | Desktop 引 Core + Avalonia 后体积膨胀 | 发布包 > 100MB | 中 | `PublishSingleFile=true` 减体积 |
 | 4 | 窗口关闭时 Agent 正在处理 | 数据丢失 | 中 | `Window.Closing` 中调用 `Agent.Abort()` |
 | 5 | 两入口同时操作同一本小说 | 文件损坏 | 低 | 文档警告用户不推荐同时运行 |
-| 6 | ChatHistoryService 同步事务 | 误用导致 UI 线程阻塞 | 低 | 已移除所有同步调用 |
+| 6 | 会话落盘失败造成历史缺口 | 无法恢复的对话上下文 | 低 | `SessionPersistenceException` + `SessionStorageGcScheduler` 兜底 |

@@ -1,4 +1,5 @@
 using Core.Data;
+using Core.Inference;
 using Tui.Services;
 using XenoAtom.Terminal.UI;
 using XenoAtom.Terminal.UI.Controls;

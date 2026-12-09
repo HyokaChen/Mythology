@@ -1,4 +1,5 @@
 using Core.Data;
+using Core.Inference;
 using Core.Shared;
 using Tui.Services;
 using XenoAtom.Terminal.UI;
@@ -14,7 +15,6 @@ namespace Tui.Controls;
 internal sealed class ProviderTab
 {
     private readonly SettingsService _cfg;
-    private readonly ModelDiscoveryService _discovery = new();
 
     // ── 顶部状态 ──
     private readonly State<int> _providerSelectState = new(0); // 连接器选择状态

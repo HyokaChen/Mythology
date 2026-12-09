@@ -129,8 +129,8 @@ public sealed class ToolSearchEngine
                     var vectors = await batchService.EmbedBatchAsync(texts, ct);
                     for (var i = 0; i < names.Count; i++)
                     {
-                        if (vectors[i].Any(v => v != 0f))
-                            embeddings[names[i]] = (vectors[i], VectorNorm(vectors[i]));
+                        if (!VectorMath.IsZero(vectors[i]))
+                            embeddings[names[i]] = (vectors[i], VectorMath.Norm(vectors[i]));
                     }
                 }
                 else
@@ -140,8 +140,8 @@ public sealed class ToolSearchEngine
                     {
                         ct.ThrowIfCancellationRequested();
                         var vec = await _embeddingService.EmbedAsync(texts[i], ct);
-                        if (vec.Any(v => v != 0f))
-                            embeddings[names[i]] = (vec, VectorNorm(vec));
+                        if (!VectorMath.IsZero(vec))
+                            embeddings[names[i]] = (vec, VectorMath.Norm(vec));
                     }
                 }
 
@@ -367,17 +367,17 @@ public sealed class ToolSearchEngine
         try
         {
             var queryVec = await _embeddingService.EmbedAsync(query, ct);
-            if (queryVec.All(v => v == 0f))
+            if (VectorMath.IsZero(queryVec))
                 return [];
 
-            var queryNorm = VectorNorm(queryVec);
+            var queryNorm = VectorMath.Norm(queryVec);
             if (queryNorm <= 0)
                 return [];
 
             var results = new List<(string ToolName, double Score)>(snapshot.Embeddings.Count);
             foreach (var (toolName, (docVec, docNorm)) in snapshot.Embeddings)
             {
-                var dot = DotProduct(queryVec, docVec);
+                var dot = VectorMath.Dot(queryVec, docVec);
                 var denom = queryNorm * docNorm;
                 var similarity = denom > 0 ? dot / denom : 0;
                 results.Add((toolName, similarity));
@@ -391,25 +391,6 @@ public sealed class ToolSearchEngine
             Volatile.Write(ref _denseCooldownUntilTicks, Environment.TickCount64 + 30_000);
             return [];
         }
-    }
-
-    /// <summary>向量点积。</summary>
-    private static double DotProduct(float[] a, float[] b)
-    {
-        if (a.Length != b.Length || a.Length == 0)
-            return 0;
-
-        double dot = 0;
-        for (var i = 0; i < a.Length; i++)
-            dot += a[i] * b[i];
-        return dot;
-    }
-
-    /// <summary>向量范数（L2）。</summary>
-    private static double VectorNorm(float[] v)
-    {
-        var sumSq = v.Aggregate<float, double>(0, (current, t) => current + t * t);
-        return Math.Sqrt(sumSq);
     }
 
     /// <summary>

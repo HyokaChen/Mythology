@@ -397,12 +397,12 @@ public interface IGrowthRatioGuard : IStabilityMonitor
     void ResetEscalation();
 }
 
-// 文本压缩
-public interface IRGDecimator
+// 文本压缩（具体类；同时实现 Core.Stability.IMessageScorer）
+public sealed class RGDecimator : IMessageScorer
 {
-    ScoredMessage[] Decimate(ReadOnlySpan<string> messages);
-    string[] Compress(ReadOnlySpan<string> messages);
-    float ScoreMessage(ReadOnlySpan<char> message, ReadOnlySpan<string> context);
+    public ScoredMessage[] Decimate(ReadOnlySpan<string> messages);
+    public string[] Compress(ReadOnlySpan<string> messages);
+    public float ScoreMessage(ReadOnlySpan<char> message, ReadOnlySpan<string> context);
 }
 
 // 向量引擎
@@ -537,7 +537,7 @@ public static class StabilityHarness
         return new GrowthRatioGuard(config ?? DefaultConfig);
     }
     
-    public static IRGDecimator CreateDecimator(RGDecimatorConfig? config = null)
+    public static RGDecimator CreateDecimator(RGDecimatorConfig? config = null)
     {
         return new RGDecimator(config ?? DefaultRGConfig);
     }

@@ -13,6 +13,7 @@ using LlmTornado.Chat;
 using LlmTornado.ChatFunctions;
 using LlmTornado.Code;
 using Microsoft.Extensions.Logging;
+using AgentProfile = global::StabilityHarness.AgentProfile;
 using LlmChatMessage = LlmTornado.Chat.ChatMessage;
 
 namespace Desktop.Services;

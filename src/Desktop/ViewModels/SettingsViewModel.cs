@@ -5,6 +5,7 @@ using Channels.WeChat;
 using ClientPlatform;
 using Core.Agent;
 using Core.Data;
+using Core.Inference;
 using Core.Infrastructure;
 using Core.Shared;
 using Core.Stability;
@@ -15,6 +16,7 @@ using LlmTornado;
 using Microsoft.Extensions.DependencyInjection;
 using ReactiveUI;
 using ReactiveUI.Primitives;
+using AgentProfile = global::StabilityHarness.AgentProfile;
 
 namespace Desktop.ViewModels;
 
@@ -1023,7 +1025,7 @@ public sealed class SettingsViewModel : ViewModelBase
                 _agent.SetModelName(model);
                 _agent.SetThinkingLevel(ThinkingLevel);
                 // 模型/上下文窗口/thinking 变更后重算稳定器阈值（GrowthRatioGuard/VSA/RGDecimator）
-                Desktop.Services.AgentProfile.Reapply(_agent, _configStore);
+                AgentProfile.Reapply(_agent, _configStore);
                 // 状态栏模型名即时刷新（单例；测试环境 Program.Services 为 null → 安全跳过）
                 Program.Services?.GetService<MainWindowViewModel>()?.RefreshModelStatus();
                 reapplyApi = api;

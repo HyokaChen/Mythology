@@ -68,7 +68,7 @@ flowchart TB
     end
 
     subgraph D3[域三：候选推断]
-        C1[章节正文] --> C2[CandidateInferenceAnalyzer<br/>纯统计] --> C3[tool_analyze_style<br/>用户确认] --> D2
+        C1[章节正文] --> C2[CandidateInferenceAnalyzer<br/>纯统计] --> C3[memory_analyze_style<br/>用户确认] --> D2
     end
 
     subgraph Shared[共享基础设施]
@@ -484,7 +484,7 @@ confidence = min(0.3 + 0.1 × observationCount, 0.6)
 ### 4.4 确认工作流（唯一合法路径）
 
 ```text
-用户/Agent 发起 tool_analyze_style（最近 3~30 章，默认 10）
+用户/Agent 发起 memory_analyze_style（最近 3~30 章，默认 10）
   → 分析器产出候选列表（含证据）
   → Agent 逐条展示给用户
   → 用户确认 → tool_store(memoryKind=1 ConfirmedInference, confidence≤0.6→可提升)
@@ -561,7 +561,7 @@ confidence = min(0.3 + 0.1 × observationCount, 0.6)
 - [x] 四种排序 Profile + 后处理（去重/多样性/章节归并）
 - [x] 记忆 14 工具 + TACOS 时间旅行 + 冲突检测裁决
 - [x] 规则 keyword 优先 / 偏好 hybrid / 候选推断强制隔离
-- [x] 候选推断四维度分析器 + tool_analyze_style 确认工作流
+- [x] 候选推断四维度分析器 + memory_analyze_style 确认工作流
 - [x] 内存降级实现 + jieba 预分词 FTS（不再依赖 simple 扩展）
 - [x] 本地判定层（可选）：System One 客户端（/v1/systemone；本地 d1-omni 或托管 Jev）+ 检索重排 + 冲突预判 + 关系提案扫描
 
@@ -675,10 +675,10 @@ confidence = min(0.3 + 0.1 × observationCount, 0.6)
   与 SqliteRetrievalStore 语义一致，修复 JsonElement 标量提取），消除降级路径过滤失效。
   测试：SemanticRetrievalTool 36/36、Core 932 通过（1 个既有 AtomicFile 平台换行失败）。
 - **2026-07-26**：vec.md 完成（Phase 0–4 实现，603 项测试）。
-- **后续**：新增 `CandidateInferenceAnalyzer` 接线为第 14 个记忆工具 `tool_analyze_style`；
+- **后续**：新增 `CandidateInferenceAnalyzer` 接线为第 14 个记忆工具 `memory_analyze_style`；
   修复 `tool_store` 记忆类型参数描述与 `AgentMemoryKind` 枚举不一致的缺陷
   （旧文误写 `1=Inferred,3=ConfirmedInference`，实际 `1=ConfirmedInference,2=CandidateInference,3=NarrativeContract`）。
 - **2026-07（合并）**：旧 `vec.md` 合并入本文，成为唯一规范文档（曾用名 `VEC-LOCAL.md`）。
 - **2026-08-30（校准）**：文件名定稿为 `docs/vec.md`，README/ARCHITECTURE 引用同步；
   域二物理库更正为 `vectors.db`（与域一共享，非独立 `memories.db`）；embedding 现状校准为
-  本地 LlmTornado `EmbeddingService`（维度固定 1024，不探测），云端 `CloudEmbeddingClient` 未实现。
+  本地 LlmTornado `EmbeddingService`（维度固定 1024，不探测）或云端 `CloudEmbeddingClient`（显式 opt-in，维度须一致）。
