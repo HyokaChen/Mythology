@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using Core.Shared;
@@ -43,7 +45,9 @@ public sealed class ReadFileTool : AgentTool<ReadFileParams, ReadFileDetails>
     public override string Description =>
         "读取用户当前消息中明确给出的本地文件（文本/图片）。只读用户提供的路径，不要自行构造路径、"
         + "列目录或扫描工作区找文件；小说章节正文用 read_chapter，不要用本工具按文件路径读取章节。"
-        + "支持 @ 前缀（从工作目录解析）和 offset+lines 分页读取（默认200行/50KB截断）。";
+        + "支持 @ 前缀（从工作目录解析）和 offset+lines 分页读取（默认200行/50KB截断）。"
+        + "大文件先看结构/目录再分页读，不为一句读整本；压缩包只列内容不解压；"
+        + "PDF 无文本层时直接说明无法读取，不猜内容。";
 
     // 工具所属分类
     public override ToolCategory Category => ToolCategory.Generic;
@@ -96,6 +100,10 @@ public sealed class ReadFileTool : AgentTool<ReadFileParams, ReadFileDetails>
         }
 
         var ext = Path.GetExtension(path);
+
+        // 压缩包：只列条目，不解压（避免把整包内容读进上下文）
+        if (IsArchive(path))
+            return await ListArchiveAsync(path, ct);
 
         // 图片文件：返回 base64 内联数据（供 LLM 多模态或 TUI 渲染使用）
         if (ImageMimes.TryGetValue(ext, out var mime))

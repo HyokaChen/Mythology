@@ -76,6 +76,7 @@ public sealed partial class TuiApp : IDisposable
 
     /// <summary>Core 交互唯一状态机。</summary>
     private readonly InteractionHub? _interactionHub;
+
     private readonly VariantEffectExecutor? _variantEffectExecutor;
 
     /// <summary>当前 turn 宿主（tui / wechat）。</summary>

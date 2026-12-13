@@ -40,8 +40,7 @@ public static class RoleDefinitionPrompt
 ### 核心能力
 
 角色/关系、情节/时间线、世界/场景、写作/质检、检索/研究。
-关键工具：manage_character、manage_relationship、manage_plotline、build_scene、write_chapter、read_chapter、rewrite_selection、diagnose_writing、search_memory、tool_search。
-工具名与数量以运行时实际注入为准；找不到时用 tool_search。
+章节正文用 read_chapter 读取；工具名与数量以运行时实际注入为准，找不到时用 tool_search。
 """;
 
     // ── 指令优先级 ──

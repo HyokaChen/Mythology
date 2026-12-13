@@ -13,6 +13,9 @@ public sealed record CandidateInference
     /// <summary>推断文本。</summary>
     public required string Text { get; init; }
 
+    /// <summary>观察面：段落 / 句长 / 标点 / 改写；用于分面呈现风格画像。</summary>
+    public string Dimension { get; init; } = "";
+
     /// <summary>
     /// 置信度（0~1）。
     /// 候选推断不超过 0.6；经用户确认后升级为已确认推断时可提升。
@@ -136,6 +139,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("para_short"),
                     Text = "倾向于使用短段落",
+                    Dimension = "段落",
                     Confidence = ComputeConfidence(shortCount),
                     EvidenceDescription =
                         $"在 {shortCount} 个章节中，平均段落长度不超过 {ShortParagraphThreshold} 字符",
@@ -153,6 +157,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("para_long"),
                     Text = "倾向于使用长段落",
+                    Dimension = "段落",
                     Confidence = ComputeConfidence(longCount),
                     EvidenceDescription =
                         $"在 {longCount} 个章节中，平均段落长度超过 {LongParagraphThreshold} 字符",
@@ -216,6 +221,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("sent_short"),
                     Text = "倾向于使用短句",
+                    Dimension = "句长",
                     Confidence = ComputeConfidence(shortCount),
                     EvidenceDescription =
                         $"在 {shortCount} 个章节中，平均句长不超过 {ShortSentenceThreshold} 字符",
@@ -233,6 +239,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("sent_long"),
                     Text = "倾向于使用长句",
+                    Dimension = "句长",
                     Confidence = ComputeConfidence(longCount),
                     EvidenceDescription =
                         $"在 {longCount} 个章节中，平均句长超过 {LongSentenceThreshold} 字符",
@@ -290,6 +297,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("punct_ellipsis"),
                     Text = "频繁使用省略号",
+                    Dimension = "标点",
                     Confidence = ComputeConfidence(highCount),
                     EvidenceDescription =
                         $"在 {highCount} 个章节中，省略号密度超过 {EllipsisDensityThreshold:F1}/千字",
@@ -337,6 +345,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("punct_dash"),
                     Text = "频繁使用破折号",
+                    Dimension = "标点",
                     Confidence = ComputeConfidence(highCount),
                     EvidenceDescription =
                         $"在 {highCount} 个章节中，破折号密度超过 {DashDensityThreshold:F1}/千字",
@@ -398,6 +407,7 @@ public sealed class CandidateInferenceAnalyzer
                 {
                     Id = StableId("edit_inconsistent"),
                     Text = "段落长度分布不均，可能存在反复改写",
+                    Dimension = "改写",
                     Confidence = confidence,
                     EvidenceDescription =
                         $"在 {inconsistentCount} 个章节中，段落长度标准差超过平均值的 "

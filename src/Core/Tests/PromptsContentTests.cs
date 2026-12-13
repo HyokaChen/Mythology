@@ -438,17 +438,34 @@ public sealed class PromptsContentTests
     }
 
     [Fact]
+    public void PromptAssembly_EverySegmentCanBeExcludedForAblation()
+    {
+        // 有/无对照的机械前提：每段都能单独裁掉且确实改变骨架。
+        // 行为差异仍需用 2~3 个真实任务跑模型对照，字符串变短不等于行为变好。
+        var full = PromptAssembly.Build();
+        foreach (var key in PromptAssembly.SegmentKeys)
+        {
+            var ablated = PromptAssembly.Build([key]);
+            Assert.NotEmpty(ablated);
+            Assert.True(ablated.Length < full.Length, $"{key} 段被排除后骨架没有变短");
+        }
+    }
+
+    [Fact]
     public void PromptAssembly_EstimateTokenCount_UnderBudget()
     {
-        // 骨架长度上限：约 18000 字符（汉字≈1 token），超限提示需要瘦身
+        // 骨架长度上限：约 21000 字符（汉字≈1 token），超限提示需要瘦身
         // 2026-08-12 由 12000 上调：借鉴 Tura balanced 新增反向思维/验收清单/回归检查/审阅姿态等机制段（约 +1150 字符）
         // 2026-08-30 由 13500 上调：HARNESS-CLOUD 云端诊断链路新增 §8.1 判断矩阵行/§16.3 信号分级/探索终止规则（现实测 13637 字符，+137 超旧限）
         // 2026-11-10 由 14000 上调：新增输出契约/交付路由、数据边界、问还是做、人工裁决、
         // 云端经济性、诊断语义与报告呈现；同时压缩 emoji 与能力表。
-        // 若实测仍超 18000，按顺序压缩：emoji 指南 → 能力表 → WritingProcessPrompt 的重复原则 →
+        // 2026-12-13 由 18000 上调：新增删改审计/证据引用/三态裁定/最小改动/作者原文单版/
+        // 结构陈词/单一意象等行为规则（约 +1700 字符），并同步把任务与章节标题规范移入工具描述。
+        // 每条规则先过「删掉它会让模型犯错吗」测试；不能通过就删，不靠调高上限掩盖冗余。
+        // 若实测仍超 21000，按顺序压缩：emoji 指南 → 能力表 → WritingProcessPrompt 的重复原则 →
         // HumanizerPrompt 词表；不得删除云端经济性/人工裁决/数据边界规则。
         var length = PromptAssembly.EstimateTokenCount();
-        Assert.True(length < 18000, $"骨架字符量 {length} 超过 18000");
+        Assert.True(length < 21000, $"骨架字符量 {length} 超过 21000");
     }
 
     [Fact]

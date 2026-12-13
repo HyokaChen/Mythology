@@ -538,14 +538,20 @@ Main → cts (Ctrl+C)
 |----|-----|------|------|
 | 1 | `role` | `RoleDefinitionPrompt` | 角色定义：身份、核心能力、指令优先级（安全 > 作者裁决 > 本地事实 > 云端判断 > 格式）、工作原则 |
 | 2 | `safety` | `SafetyPolicyPrompt` | 数据/指令边界、创作边界、拒绝方式、工具边界 |
-| 3 | `conversation` | `ConversationStylePrompt` | 对话区格式引导（仅对话区）+ 审阅评价规则（发现先行、按严重度、附位置与残余风险） |
+| 3 | `conversation` | `ConversationStylePrompt` | 对话区格式引导（仅对话区：形式跟随内容、决定不汇报、第一行自成一体）+ 审阅评价规则（审阅范围、按读者代价分级：硬伤/阻碍/偏好、失败场景、引原规则与原句、确认/可能/已反驳、两阶段精审） |
 | 4 | `zones` | `OutputZonesPrompt` | 输出分区、交付路由（本地优先/云端按需）、内容区规则、工具结果展示 |
-| 5 | `tooling` | `ToolCallingPrompt` | 工具调用规范：并行 / 依赖 / 批量与写回 / **云端 Harness 经济性** / 调用前后 / **ToolSearchRules** / **TodoRules** / 禁止规则 |
-| 6 | `context` | `ContextUnderstandingPrompt` | 反向思维、检索边界、设定落盘纪律、假设禁止、探索终止 |
-| 7 | `planning` | `PlanningLoopPrompt` | 任务分级、**问还是做**、创作循环五步、回退机制；验证逐项核验产出，工具成功 ≠ 内容达标 |
-| 8 | `errors` | `ErrorHandlingPrompt` | 错误处理（工具失败、重试、降级） |
-| 9 | `writing` | `WritingProcessPrompt` | 写作流程规范：判断矩阵、**云端诊断使用原则**、诊断→增强闭环、商业写作十二铁律、品质标准；compact/continuation 变体由占位符组装 |
-| 10 | `humanizer` | `HumanizerPrompt` | AI 痕迹消除规则（预防层，仅约束小说正文） |
+| 5 | `tooling` | `ToolCallingPrompt` | 工具调用规范：并行 / 依赖 / 批量与写回 / **云端 Harness 经济性** / 调用前后 / **ToolSearchRules** / **TodoRules**（标题写结果、步骤是承诺、完成只认证据）/ 禁止规则 |
+| 6 | `context` | `ContextUnderstandingPrompt` | 反向思维、检索边界（考据带原句/来源等级/三态）、设定落盘纪律、记忆纪律（可变事实现查、记忆不是授权、导入只增不改、整理只留指针）、假设禁止、探索终止 |
+| 7 | `planning` | `PlanningLoopPrompt` | 任务分级、**问还是做**（只问一次、问题独立成句、能定的就定）、创作循环五步（每步完成判据）、回退机制；验证逐项核验产出，工具成功 ≠ 内容达标 |
+| 8 | `errors` | `ErrorHandlingPrompt` | 错误处理（工具失败、重试、降级）、**拒绝不是失败**、报告区分已写入/已验证/未验证 |
+| 9 | `writing` | `WritingProcessPrompt` | 写作流程规范：判断矩阵、**云端诊断使用原则**（一次报告、最多两个确认问题）、删改审计、冷读三问、场景必要性、作者原文单版、压字数与最小改动、诊断→增强闭环、商业写作十二铁律、品质标准；compact/continuation 变体由占位符组装 |
+| 10 | `humanizer` | `HumanizerPrompt` | AI 痕迹消除规则（预防层，仅约束小说正文）；作者风格双问、作者基线、单一意象、结构陈词 |
+
+> **2026-12-13 提示词借鉴（第二轮）**：在上轮基础上新增删改审计（删一段先说清它守护什么、在新文重建）、违规必须引原规则与原句、三态裁定（确认/可能/已反驳）、问题必须带可命名失败场景、作者原文只给一版编辑稿、结构问题先拆场、每场一个最锋利意象、章节名是名字不是说明、考据三态与引文、记忆导入只增不改、诊断一次报告最多两个确认问题、自动写作先写一章且无进展即停。任务标题、章节标题、问卡文案、文件读取与批量诊断规范移入对应工具描述（`todo_write` / `write_chapter` / `ask_user` / `read` / `diagnose_writing`），不再占用骨架。骨架约 19000 字符（上限 21000）。
+>
+> **提示词维护规则**：常驻骨架只放元数据与跨任务行为规则；工具特有的格式与流程写进工具 `Description`/参数 `[Description]`，按需加载（渐进披露）。新增或修改一行提示前先问「删掉它，模型会犯什么错」；答不出就删。改提示词要做有/无该规则的对照，用 2~3 个真实任务看行为差异，不只看编译与字符串断言（`PromptAssembly.Build([key])` 可单独裁段）。
+>
+> **验证规则**：UI 与行为改动要驱动真实界面（TUI 起会话、Desktop 开窗输入），只 `dotnet build` 通过不算验证；可复用的启动/驱动命令写进 `scripts/`，不靠每次现编。
 
 `EnhancementPrompt`（增强维度指南，修复层）由具体工具按需注入，不进入骨架。`PromptAssembly` 支持 `excludeKeys` 按需裁剪段，`EstimateTokenCount` 统计实际装配结果（含标签）。
 

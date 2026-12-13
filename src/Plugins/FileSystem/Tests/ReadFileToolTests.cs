@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Core.Shared;
 using Core.Tools;
 using Plugins.FileSystem.Tools;
@@ -38,6 +39,28 @@ public class ReadFileToolTests : IDisposable
 
         Assert.False(result.IsError);
         Assert.Contains("hello world", GetText(result));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_Zip_ReturnsListingWithoutExtracting()
+    {
+        var path = FilePath("bundle.zip");
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("chapter.txt");
+            await using var writer = new StreamWriter(entry.Open());
+            await writer.WriteAsync("正文");
+        }
+
+        var result = await _tool.ExecuteAsync(
+            "call_1",
+            new ReadFileParams { Path = path },
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.IsError);
+        Assert.Contains("chapter.txt", GetText(result));
+        Assert.DoesNotContain("正文", GetText(result));
     }
 
     [Fact]

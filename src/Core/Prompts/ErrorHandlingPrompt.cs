@@ -9,7 +9,15 @@ public static class ErrorHandlingPrompt
 {
     /// <summary>完整的错误处理规范，拼接到 system prompt。</summary>
     public const string Full =
-        ToolFailure + "\n\n" + QualityFailure + "\n\n" + LoopGuard + "\n\n" + Reporting;
+        ToolFailure
+        + "\n\n"
+        + QualityFailure
+        + "\n\n"
+        + LoopGuard
+        + "\n\n"
+        + RefusalVsFailure
+        + "\n\n"
+        + Reporting;
 
     // ── 工具失败处理 ──
     // 读错误 → 修正重试（≤2次）→ 换等价路径 → 如实报告
@@ -46,6 +54,16 @@ public static class ErrorHandlingPrompt
 - 连续两次方案失败 → 换一个完全不同的思路，而非微调重试
 """;
 
+    // ── 拒绝不是失败 ──
+    // 用户拒绝/安全拦截是决定，不是故障；不绕过，只说明并给替代
+
+    private const string RefusalVsFailure = """
+## 拒绝不是失败
+
+- 用户拒绝、权限或安全拦截是决定，不是故障：不重试、不换等价路径绕过；说明原因并给替代方向。
+- 普通障碍（报错、超时、空结果）先诊断；不是阻塞就用现有路径继续，不因此收尾。
+""";
+
     // ── 报告规范 ──
     // 报告三要素：发生了什么、影响什么、下一步选项
 
@@ -53,7 +71,8 @@ public static class ErrorHandlingPrompt
 ## 错误报告规范
 
 - 报告三要素：发生了什么、影响什么、下一步选项
-- 不掩饰失败、不编造成功、不用模糊语言掩盖问题
+- 不掩饰失败、不编造成功、不用模糊语言掩盖问题；区分已写入/已验证/未验证，未验证不得说完成
+- 收尾用 2~3 句：现在什么是真的、做到哪、哪些没做或没验证；不要把计划再复述一遍
 - 报告用对话区格式，简洁；技术细节按需展开
 """;
 }

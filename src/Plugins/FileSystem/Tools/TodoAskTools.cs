@@ -17,7 +17,8 @@ public sealed class TodoWriteTool(TodoStore store) : AgentTool<TodoWriteParams, 
     public override string Name => "todo_write";
     public override string Label => "管理任务";
     public override string Description =>
-        "创建/替换/更新/删除/列出任务。replace 用 items 整批替换当前清单；支持状态流转 (pending→in_progress→completed)、依赖关系 (blockedBy)";
+        "创建/替换/更新/删除/列出任务。replace 用 items 整批替换当前清单；支持状态流转 (pending→in_progress→completed)、依赖关系 (blockedBy)。"
+        + "标题写结果不写步骤，6~16 字；描述一句为什么/怎么做，不复述标题；不写只等待的步骤；完成只认证据";
 
     public override ToolCategory Category => ToolCategory.Generic;
     public override ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential; // 写入类：强制串行防并发写冲突
@@ -274,13 +275,13 @@ public sealed record TodoWriteParams
     [Description("任务 ID（update/delete 时必填）")]
     public int? Id { get; init; }
 
-    [Description("任务标题（create/update 时使用）")]
+    [Description("任务标题：写结果不写步骤，6~16 字，不加「任务/处理」前缀")]
     public string? Subject { get; init; }
 
-    [Description("任务详细描述")]
+    [Description("任务描述：一句为什么/怎么做，不复述标题")]
     public string? Description { get; init; }
 
-    [Description("任务状态: pending / in_progress / completed / deleted")]
+    [Description("任务状态: pending / in_progress / completed / deleted；草稿/工具成功不算完成")]
     public string? Status { get; init; }
 
     [Description("负责人/所有者")]
@@ -301,10 +302,10 @@ public sealed record TodoWriteParams
 /// </summary>
 public sealed record TodoWriteItem
 {
-    [Description("任务标题")]
+    [Description("任务标题：写结果不写步骤，6~16 字")]
     public string? Subject { get; init; }
 
-    [Description("任务详细描述")]
+    [Description("任务描述：一句为什么/怎么做，不复述标题")]
     public string? Description { get; init; }
 
     [Description("任务状态: pending / in_progress / completed / deleted")]
@@ -341,7 +342,8 @@ public sealed class AskUserTool(InteractionHub hub) : AgentTool<AskUserParams, A
     public override string Name => "ask_user";
     public override string Label => "询问用户";
     public override string Description =>
-        "仅在不可逆/高代价且无法从上下文推断时使用；不要用来确认是否继续或选择已有推荐项。同一轮要问的相关问题必须合并进一次调用（1-4 个），不要拆成多次 ask_user 连续弹窗。TUI 会弹出交互面板，等待用户回复后返回答案";
+        "仅在不可逆/高代价且无法从上下文推断时使用；不要用来确认是否继续或选择已有推荐项。同一轮要问的相关问题必须合并进一次调用（1-4 个），不要拆成多次 ask_user 连续弹窗。"
+        + "问题卡片脱离上下文也能读，五秒内能读完（正文 ≤35 词，选项各自成句）；答完直接给结果，不再让作者确认同一件事。TUI 会弹出交互面板，等待用户回复后返回答案";
 
     public override ToolCategory Category => ToolCategory.Generic;
     public override ToolExecutionMode ExecutionMode => ToolExecutionMode.Sequential; // 写入问题存储+阻塞等待用户：强制串行
@@ -451,10 +453,10 @@ public sealed record AskUserParams
 /// </summary>
 public sealed record AskQuestion
 {
-    [Description("简短标签（最多 16 字符），如 'Auth method'")]
+    [Description("简短标签（最多 16 字符）：标题即结论，脱离上下文也能读，如 '第三章标题'")]
     public string Header { get; init; } = "";
 
-    [Description("完整问题描述")]
+    [Description("完整问题：独立成句，五秒读完；写清要决定什么、代价是什么")]
     public string Question { get; init; } = "";
 
     [Description("选项列表（2-4 个）")]

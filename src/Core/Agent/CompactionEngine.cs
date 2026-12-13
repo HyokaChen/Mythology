@@ -662,6 +662,9 @@ public sealed class CompactionEngine(
             "- Next 必须具体到 Scope 内的某章，不能只写“继续”或“下一个待优化章”；禁止追加上一份摘要的 Next。"
         );
         prompt.AppendLine(
+            "- Next 写成可直接执行的工单：情境、欠什么、用哪个工具、完成物是什么；只写“继续写下一章”不合格；下一轮只看 Next 也能动手。"
+        );
+        prompt.AppendLine(
             "- 优先保留小说状态与任务进度：写到哪里、谁出场、发生了什么、为什么、何时、怎么写。"
         );
         prompt.AppendLine("- 不得原文复述已有检查点，不得生成“压缩概览/之前的摘要/文件操作”标题，");
