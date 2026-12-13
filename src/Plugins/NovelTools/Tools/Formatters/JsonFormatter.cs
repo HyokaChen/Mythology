@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -22,13 +23,13 @@ public sealed class JsonFormatter : IFormatter
     };
 
     /// <summary>
-    /// 生成 JSON 格式的字符串。
+    /// 生成 JSON 格式的 UTF-8 字节。
     /// </summary>
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <param name="settings">格式化设置。</param>
-    /// <returns>JSON 字符串。</returns>
-    public string Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
+    /// <returns>JSON 字节。</returns>
+    public byte[] Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
     {
         var export = new
         {
@@ -82,6 +83,6 @@ public sealed class JsonFormatter : IFormatter
                 : null,
         };
 
-        return JsonSerializer.Serialize(export, JsonOptions);
+        return Encoding.UTF8.GetBytes(JsonSerializer.Serialize(export, JsonOptions));
     }
 }

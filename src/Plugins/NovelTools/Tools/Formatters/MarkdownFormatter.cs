@@ -10,13 +10,13 @@ namespace Plugins.NovelTools.Tools.Formatters;
 public sealed class MarkdownFormatter : IFormatter
 {
     /// <summary>
-    /// 生成 Markdown 格式的字符串。
+    /// 生成 Markdown 格式的 UTF-8 字节。
     /// </summary>
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <param name="settings">格式化设置。</param>
-    /// <returns>Markdown 字符串。</returns>
-    public string Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
+    /// <returns>Markdown 字节。</returns>
+    public byte[] Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
     {
         var sb = new StringBuilder();
 
@@ -62,7 +62,7 @@ public sealed class MarkdownFormatter : IFormatter
             AppendAppendix(sb, settings);
         }
 
-        return sb.ToString();
+        return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using Core.Data;
 using Core.Shared;
 using Core.Tools;
@@ -18,7 +19,7 @@ public sealed class ExportNovelTool(INovelStore store)
     /// <summary>工具显示名称</summary>
     public override string Label => "导出小说";
     public override string Description =>
-        "导出完整小说为 Markdown / TXT / JSON / EPUB 格式，可选包含设定附录；可用 snapshot-id 导出快照版本";
+        "导出完整小说为 Markdown / TXT / JSON / EPUB 格式，可选包含设定附录；EPUB 需指定 output-path；可用 snapshot-id 导出快照版本";
     public override ToolCategory Category => ToolCategory.Generic;
 
     /// <summary>
@@ -108,6 +109,28 @@ public sealed class ExportNovelTool(INovelStore store)
         }
 
         var format = args.Format?.ToLowerInvariant() ?? "markdown";
+        var outputPath = string.IsNullOrWhiteSpace(args.OutputPath)
+            ? null
+            : PathHelper.ResolvePath(args.OutputPath);
+        if (format == "epub")
+        {
+            if (outputPath is null)
+                return new AgentToolResult<ExportNovelDetails>
+                {
+                    Content =
+                    [
+                        new TextContent("EPUB 是二进制格式，请通过 output-path 指定导出文件路径。"),
+                    ],
+                    IsError = true,
+                };
+            if (chapters.Count == 0)
+                return new AgentToolResult<ExportNovelDetails>
+                {
+                    Content = [new TextContent("没有可导出的章节，无法生成 EPUB。")],
+                    IsError = true,
+                };
+        }
+
         IFormatter formatter = format switch
         {
             "txt" or "text" => new TxtFormatter(),
@@ -128,18 +151,18 @@ public sealed class ExportNovelTool(INovelStore store)
                 IncludeMetadata = args.IncludeMetadata,
             }
         );
+        var totalWords = chapters.Sum(c => c.Content.Length);
 
-        var outputPath = args.OutputPath;
-        if (!string.IsNullOrEmpty(outputPath))
+        if (outputPath is not null)
         {
-            await File.WriteAllTextAsync(outputPath, content, ct);
+            await File.WriteAllBytesAsync(outputPath, content, ct);
             var fileInfo = new FileInfo(outputPath);
             return new AgentToolResult<ExportNovelDetails>
             {
                 Content =
                 [
                     new TextContent(
-                        $"小说「{novel.Title}」已导出 ({chapters.Count}章, {content.Length}字)\n"
+                        $"小说「{novel.Title}」已导出 ({chapters.Count}章, {totalWords}字)\n"
                             + $"格式: {format}\n"
                             + (snapshotId.Length > 0 ? $"快照: {snapshotId}\n" : "")
                             + $"路径: {outputPath}\n"
@@ -153,17 +176,17 @@ public sealed class ExportNovelTool(INovelStore store)
                     Format = format,
                     SnapshotId = snapshotId,
                     ChapterCount = chapters.Count,
-                    TotalWords = content.Length,
+                    TotalWords = totalWords,
                     OutputPath = outputPath,
                     FileSizeBytes = (int)fileInfo.Length,
                 },
             };
         }
 
-        // 无输出路径，直接返回内容（LLM 会在对话区展示）
+        // 无输出路径，文本格式直接返回内容（LLM 会在对话区展示）
         return new AgentToolResult<ExportNovelDetails>
         {
-            Content = [new TextContent(content)],
+            Content = [new TextContent(Encoding.UTF8.GetString(content))],
             Details = new ExportNovelDetails
             {
                 NovelId = novel.Id,
@@ -171,7 +194,7 @@ public sealed class ExportNovelTool(INovelStore store)
                 Format = format,
                 SnapshotId = snapshotId,
                 ChapterCount = chapters.Count,
-                TotalWords = content.Length,
+                TotalWords = totalWords,
             },
         };
     }
@@ -191,7 +214,7 @@ public sealed record ExportNovelParams
     [Description("可选：指定导出的章节范围，如 [1, 5] 表示导出第1-5章。留空导出全部")]
     public List<int>? ChapterRange { get; init; }
 
-    [Description("可选：导出文件路径。留空则输出到对话区（不写入文件）")]
+    [Description("可选：导出文件路径。留空则输出到对话区（不写入文件）；EPUB 必须指定")]
     public string? OutputPath { get; init; }
 
     [Description("是否包含设定附录（角色/地点/组织等）。默认 true")]
@@ -224,5 +247,5 @@ public sealed record FormatterSettings
 
 internal interface IFormatter
 {
-    string Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings);
+    byte[] Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings);
 }

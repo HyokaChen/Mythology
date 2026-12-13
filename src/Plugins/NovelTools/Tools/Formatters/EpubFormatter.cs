@@ -21,48 +21,66 @@ namespace Plugins.NovelTools.Tools.Formatters;
 /// </remarks>
 public sealed class EpubFormatter : IFormatter
 {
+    /// <summary>UTF-8 编码器：不写 BOM，避免破坏 mimetype 与 XML 声明。</summary>
+    private static readonly UTF8Encoding Utf8NoBom = new(false);
+
+    /// <summary>EPUB 2.0 内容文档必须声明的 XHTML 1.1 DOCTYPE。</summary>
+    private const string XhtmlDoctype =
+        "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\" \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">";
+
     /// <summary>
-    /// 生成 EPUB 格式的 Base64 编码字符串。
+    /// 生成 EPUB 二进制数据。
     /// </summary>
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <param name="settings">格式化设置。</param>
-    /// <returns>Base64 编码的 EPUB 数据。</returns>
-    public string Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
+    /// <returns>可直接写入 .epub 文件的 ZIP 字节。</returns>
+    public byte[] Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
     {
-        var ordered = chapters.OrderBy(c => c.Order).ToList();
+        var ordered = ChapterOrdering.SortChapters(chapters);
 
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
-            // mimetype — 必须第一个条目，无压缩
+            // mimetype — 必须第一个条目、无压缩、内容精确为 20 字节
             var mimeEntry = zip.CreateEntry("mimetype", CompressionLevel.NoCompression);
-            using (var writer = new StreamWriter(mimeEntry.Open()))
-                writer.Write("application/epub+zip");
+            using (var stream = mimeEntry.Open())
+                stream.Write("application/epub+zip"u8);
 
             // META-INF/container.xml
             WriteTextEntry(zip, "META-INF/container.xml", BuildContainerXml());
 
             // OEBPS/content.opf
-            WriteTextEntry(zip, "OEBPS/content.opf", BuildOpf(novel, ordered));
+            WriteTextEntry(
+                zip,
+                "OEBPS/content.opf",
+                BuildOpf(novel, ordered, settings.IncludeAppendix)
+            );
 
             // OEBPS/toc.ncx
-            WriteTextEntry(zip, "OEBPS/toc.ncx", BuildNcx(novel, ordered));
+            WriteTextEntry(
+                zip,
+                "OEBPS/toc.ncx",
+                BuildNcx(novel, ordered, settings.IncludeAppendix)
+            );
 
             // OEBPS/style.css
             WriteTextEntry(zip, "OEBPS/style.css", BuildCss());
 
             // 各章节 XHTML
-            foreach (var ch in ordered)
-                WriteTextEntry(zip, $"OEBPS/chapter_{ch.Order}.xhtml", BuildChapterXhtml(ch));
+            for (var i = 0; i < ordered.Count; i++)
+                WriteTextEntry(
+                    zip,
+                    "OEBPS/" + ChapterFileStem(i) + ".xhtml",
+                    BuildChapterXhtml(ordered[i])
+                );
 
             // 附录
             if (settings.IncludeAppendix)
                 WriteTextEntry(zip, "OEBPS/appendix.xhtml", BuildAppendixXhtml(settings));
         }
 
-        var bytes = ms.ToArray();
-        return Convert.ToBase64String(bytes);
+        return ms.ToArray();
     }
 
     /// <summary>
@@ -74,7 +92,7 @@ public sealed class EpubFormatter : IFormatter
     private static void WriteTextEntry(ZipArchive zip, string path, string content)
     {
         var entry = zip.CreateEntry(path, CompressionLevel.Optimal);
-        using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+        using var writer = new StreamWriter(entry.Open(), Utf8NoBom);
         writer.Write(content);
     }
 
@@ -92,7 +110,7 @@ public sealed class EpubFormatter : IFormatter
         );
         sb.AppendLine("  <rootfiles>");
         sb.AppendLine(
-            "    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oasis-package+xml\"/>"
+            "    <rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
         );
         sb.AppendLine("  </rootfiles>");
         sb.AppendLine("</container>");
@@ -119,7 +137,7 @@ public sealed class EpubFormatter : IFormatter
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <returns>OPF XML 字符串。</returns>
-    private static string BuildOpf(Novel novel, List<Chapter> chapters)
+    private static string BuildOpf(Novel novel, List<Chapter> chapters, bool includeAppendix)
     {
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
@@ -136,8 +154,8 @@ public sealed class EpubFormatter : IFormatter
             "    <dc:language xmlns:dc=\"http://purl.org/dc/elements/1.1/\">zh-CN</dc:language>"
         );
         sb.AppendLine(
-            "    <dc:identifier xmlns:dc=\"http://purl.org/dc/elements/1.1/\" id=\"bookid\">urn:uuid:"
-                + novel.Id
+            "    <dc:identifier xmlns:dc=\"http://purl.org/dc/elements/1.1/\" id=\"bookid\">"
+                + EscapeXml(GetBookIdentifier(novel))
                 + "</dc:identifier>"
         );
         sb.AppendLine("  </metadata>");
@@ -146,22 +164,27 @@ public sealed class EpubFormatter : IFormatter
             "    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>"
         );
         sb.AppendLine("    <item id=\"style\" href=\"style.css\" media-type=\"text/css\"/>");
-        foreach (var ch in chapters)
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            var stem = ChapterFileStem(i);
             sb.AppendLine(
-                "    <item id=\"chapter_"
-                    + ch.Order
-                    + "\" href=\"chapter_"
-                    + ch.Order
+                "    <item id=\""
+                    + stem
+                    + "\" href=\""
+                    + stem
                     + ".xhtml\" media-type=\"application/xhtml+xml\"/>"
             );
-        sb.AppendLine(
-            "    <item id=\"appendix\" href=\"appendix.xhtml\" media-type=\"application/xhtml+xml\"/>"
-        );
+        }
+        if (includeAppendix)
+            sb.AppendLine(
+                "    <item id=\"appendix\" href=\"appendix.xhtml\" media-type=\"application/xhtml+xml\"/>"
+            );
         sb.AppendLine("  </manifest>");
         sb.AppendLine("  <spine toc=\"ncx\">");
-        foreach (var ch in chapters)
-            sb.AppendLine("    <itemref idref=\"chapter_" + ch.Order + "\"/>");
-        sb.AppendLine("    <itemref idref=\"appendix\"/>");
+        for (var i = 0; i < chapters.Count; i++)
+            sb.AppendLine("    <itemref idref=\"" + ChapterFileStem(i) + "\"/>");
+        if (includeAppendix)
+            sb.AppendLine("    <itemref idref=\"appendix\"/>");
         sb.AppendLine("  </spine>");
         sb.AppendLine("</package>");
         return sb.ToString();
@@ -173,7 +196,7 @@ public sealed class EpubFormatter : IFormatter
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <returns>NCX XML 字符串。</returns>
-    private static string BuildNcx(Novel novel, List<Chapter> chapters)
+    private static string BuildNcx(Novel novel, List<Chapter> chapters, bool includeAppendix)
     {
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
@@ -182,14 +205,19 @@ public sealed class EpubFormatter : IFormatter
         );
         sb.AppendLine("<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\">");
         sb.AppendLine("  <head>");
-        sb.AppendLine("    <meta name=\"dtb:uid\" content=\"urn:uuid:" + novel.Id + "\"/>");
+        sb.AppendLine(
+            "    <meta name=\"dtb:uid\" content=\"" + EscapeXml(GetBookIdentifier(novel)) + "\"/>"
+        );
         sb.AppendLine("  </head>");
         sb.AppendLine("  <docTitle><text>" + EscapeXml(novel.Title) + "</text></docTitle>");
         sb.AppendLine("  <navMap>");
-        var order = 1;
-        foreach (var ch in chapters)
+        for (var i = 0; i < chapters.Count; i++)
         {
-            sb.AppendLine("    <navPoint id=\"nav_" + ch.Order + "\" playOrder=\"" + order + "\">");
+            var ch = chapters[i];
+            var playOrder = i + 1;
+            sb.AppendLine(
+                "    <navPoint id=\"nav_" + playOrder + "\" playOrder=\"" + playOrder + "\">"
+            );
             sb.AppendLine(
                 "      <navLabel><text>第"
                     + ch.Order
@@ -197,9 +225,16 @@ public sealed class EpubFormatter : IFormatter
                     + EscapeXml(ch.Title)
                     + "</text></navLabel>"
             );
-            sb.AppendLine("      <content src=\"chapter_" + ch.Order + ".xhtml\"/>");
+            sb.AppendLine("      <content src=\"" + ChapterFileStem(i) + ".xhtml\"/>");
             sb.AppendLine("    </navPoint>");
-            order++;
+        }
+        if (includeAppendix)
+        {
+            var playOrder = chapters.Count + 1;
+            sb.AppendLine("    <navPoint id=\"nav_appendix\" playOrder=\"" + playOrder + "\">");
+            sb.AppendLine("      <navLabel><text>附录</text></navLabel>");
+            sb.AppendLine("      <content src=\"appendix.xhtml\"/>");
+            sb.AppendLine("    </navPoint>");
         }
         sb.AppendLine("  </navMap>");
         sb.AppendLine("</ncx>");
@@ -215,7 +250,7 @@ public sealed class EpubFormatter : IFormatter
     {
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-        sb.AppendLine("<!DOCTYPE html>");
+        sb.AppendLine(XhtmlDoctype);
         sb.AppendLine("<html xmlns=\"http://www.w3.org/1999/xhtml\">");
         sb.AppendLine("  <head>");
         sb.AppendLine("    <title>" + EscapeXml(chapter.Title) + "</title>");
@@ -244,7 +279,7 @@ public sealed class EpubFormatter : IFormatter
     {
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
-        sb.AppendLine("<!DOCTYPE html>");
+        sb.AppendLine(XhtmlDoctype);
         sb.AppendLine("<html xmlns=\"http://www.w3.org/1999/xhtml\">");
         sb.AppendLine("  <head>");
         sb.AppendLine("    <title>附录</title>");
@@ -266,8 +301,8 @@ public sealed class EpubFormatter : IFormatter
                     CharacterRole.Antagonist => "反派",
                     _ => c.Role.ToString(),
                 };
-                var gender = string.IsNullOrEmpty(c.Gender) ? "" : $" ({c.Gender})";
-                var age = string.IsNullOrEmpty(c.Age) ? "" : $"，{c.Age}";
+                var gender = string.IsNullOrEmpty(c.Gender) ? "" : $" ({EscapeXml(c.Gender)})";
+                var age = string.IsNullOrEmpty(c.Age) ? "" : $"，{EscapeXml(c.Age)}";
                 sb.AppendLine(
                     "    <p><b>"
                         + EscapeXml(c.Name)
@@ -311,16 +346,51 @@ public sealed class EpubFormatter : IFormatter
     }
 
     /// <summary>
+    /// 构建本书在 EPUB 内使用的稳定标识符。
+    /// </summary>
+    /// <param name="novel">小说信息。</param>
+    /// <returns>URN 标识符。</returns>
+    private static string GetBookIdentifier(Novel novel) => "urn:mythology:novel:" + novel.Id;
+
+    /// <summary>章节在 ZIP/OPF 中的文件名（按排序位置，不依赖可能重复的 Order）。</summary>
+    private static string ChapterFileStem(int index) => "chapter_" + (index + 1);
+
+    /// <summary>
     /// XML 转义特殊字符。
     /// </summary>
     /// <param name="s">原始字符串。</param>
     /// <returns>转义后的字符串。</returns>
-    private static string EscapeXml(string s) =>
-        s.Replace("&", "&amp;")
-            .Replace("<", "&lt;")
-            .Replace(">", "&gt;")
-            .Replace("\"", "&quot;")
-            .Replace("'", "&apos;");
+    private static string EscapeXml(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s)
+        {
+            switch (c)
+            {
+                case '&':
+                    sb.Append("&amp;");
+                    break;
+                case '<':
+                    sb.Append("&lt;");
+                    break;
+                case '>':
+                    sb.Append("&gt;");
+                    break;
+                case '"':
+                    sb.Append("&quot;");
+                    break;
+                case '\'':
+                    sb.Append("&apos;");
+                    break;
+                default:
+                    // XML 1.0 不允许 C0 控制字符（\t、\n、\r 除外）。
+                    if (c is '\t' or '\n' or '\r' || (c >= 0x20 && c != '\uFFFE' && c != '\uFFFF'))
+                        sb.Append(c);
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
 
     /// <summary>
     /// 截断字符串到指定长度。

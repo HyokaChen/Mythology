@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using Core.Agent;
 using Core.Data;
@@ -188,6 +189,122 @@ public class ExportAndStatsToolTests
     }
 
     [Fact]
+    public async Task ExportNovelTool_EpubFormat_WritesBinaryZip()
+    {
+        var store = CreateStoreWithData();
+        var tool = new ExportNovelTool(store);
+        var path = Path.Combine(Path.GetTempPath(), $"NovelExport_{Guid.NewGuid():N}.epub");
+        try
+        {
+            var args = JsonSerializer.SerializeToElement(
+                new Dictionary<string, object?>
+                {
+                    ["novel-id"] = "n1",
+                    ["format"] = "epub",
+                    ["output-path"] = path,
+                }
+            );
+            var result = await tool.ExecuteAsync("call8", args, CancellationToken.None);
+
+            Assert.False(result.IsError);
+            var bytes = await File.ReadAllBytesAsync(path);
+            Assert.Equal("PK"u8.ToArray(), bytes[..2]);
+
+            using var archive = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+            Assert.NotNull(archive.GetEntry("mimetype"));
+            Assert.NotNull(archive.GetEntry("OEBPS/content.opf"));
+            Assert.NotNull(archive.GetEntry("OEBPS/chapter_1.xhtml"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ExportNovelTool_EpubFormat_WithoutOutputPath_ReturnsError(string? outputPath)
+    {
+        var store = CreateStoreWithData();
+        var tool = new ExportNovelTool(store);
+
+        var args = JsonSerializer.SerializeToElement(
+            new Dictionary<string, object?>
+            {
+                ["novel-id"] = "n1",
+                ["format"] = "epub",
+                ["output-path"] = outputPath,
+            }
+        );
+        var result = await tool.ExecuteAsync("call9", args, CancellationToken.None);
+
+        Assert.True(result.IsError);
+        Assert.Contains("output-path", ToolDispatcher.ExtractText(result.Content));
+    }
+
+    [Fact]
+    public async Task ExportNovelTool_EpubFormat_NoChapters_ReturnsError()
+    {
+        var store = new FakeNovelStore();
+        store.SaveNovel(new Novel { Id = "n1", Title = "空书" });
+        var tool = new ExportNovelTool(store);
+        var path = Path.Combine(Path.GetTempPath(), $"NovelExport_{Guid.NewGuid():N}.epub");
+        try
+        {
+            var args = JsonSerializer.SerializeToElement(
+                new Dictionary<string, object?>
+                {
+                    ["novel-id"] = "n1",
+                    ["format"] = "epub",
+                    ["output-path"] = path,
+                }
+            );
+            var result = await tool.ExecuteAsync("call11", args, CancellationToken.None);
+
+            Assert.True(result.IsError);
+            Assert.Contains("没有可导出的章节", ToolDispatcher.ExtractText(result.Content));
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task ExportNovelTool_AtPrefixedOutputPath_ResolvesFromWorkingDirectory()
+    {
+        var store = CreateStoreWithData();
+        var tool = new ExportNovelTool(store);
+        var fileName = $"NovelExport_{Guid.NewGuid():N}.epub";
+        var expectedPath = Path.Combine(Directory.GetCurrentDirectory(), fileName);
+        try
+        {
+            var args = JsonSerializer.SerializeToElement(
+                new Dictionary<string, object?>
+                {
+                    ["novel-id"] = "n1",
+                    ["format"] = "epub",
+                    ["output-path"] = "@" + fileName,
+                }
+            );
+            var result = await tool.ExecuteAsync("call10", args, CancellationToken.None);
+
+            Assert.False(result.IsError);
+            Assert.True(File.Exists(expectedPath));
+            Assert.False(
+                File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "@" + fileName))
+            );
+        }
+        finally
+        {
+            File.Delete(expectedPath);
+        }
+    }
+
+    [Fact]
     public async Task ExportNovelTool_Details_Populated()
     {
         var store = CreateStoreWithData();
@@ -199,8 +316,9 @@ public class ExportAndStatsToolTests
         // 通过反射访问 Details，因为基类 AgentToolResult 不暴露 TypedDetails
         var detailsProp = result.GetType().GetProperty("Details");
         Assert.NotNull(detailsProp);
-        var details = detailsProp.GetValue(result);
-        Assert.NotNull(details);
+        var details = Assert.IsType<ExportNovelDetails>(detailsProp.GetValue(result));
+        Assert.Equal(2, details.ChapterCount);
+        Assert.Equal(11, details.TotalWords);
     }
 
     // ═══════════════════════════════════════════════════════

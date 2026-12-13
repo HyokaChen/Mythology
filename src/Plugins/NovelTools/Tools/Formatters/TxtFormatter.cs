@@ -9,13 +9,13 @@ namespace Plugins.NovelTools.Tools.Formatters;
 public sealed class TxtFormatter : IFormatter
 {
     /// <summary>
-    /// 生成纯文本格式的字符串。
+    /// 生成纯文本格式的 UTF-8 字节。
     /// </summary>
     /// <param name="novel">小说信息。</param>
     /// <param name="chapters">章节列表。</param>
     /// <param name="settings">格式化设置。</param>
-    /// <returns>纯文本字符串。</returns>
-    public string Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
+    /// <returns>纯文本字节。</returns>
+    public byte[] Generate(Novel novel, List<Chapter> chapters, FormatterSettings settings)
     {
         var sb = new StringBuilder();
 
@@ -34,6 +34,6 @@ public sealed class TxtFormatter : IFormatter
             sb.AppendLine();
         }
 
-        return sb.ToString();
+        return Encoding.UTF8.GetBytes(sb.ToString());
     }
 }
