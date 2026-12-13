@@ -346,7 +346,9 @@ public sealed record WriteChapterParams
     [Description("小说项目ID，留空则自动使用当前项目")]
     public string NovelId { get; init; } = "";
 
-    [Description("章节标题")]
+    [Description(
+        "章节标题：名字不是说明，2~8 字具体名词短语；不加破折号/冒号解释，不写成一句话梗概"
+    )]
     public string Title { get; init; } = "";
 
     [Description("要覆盖的章节ID。提供后按ID更新，留空则按标题和序号匹配或创建新章节")]

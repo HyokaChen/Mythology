@@ -237,6 +237,72 @@ public sealed class ReadFileTool : AgentTool<ReadFileParams, ReadFileDetails>
             },
         };
     }
+
+    private const int MaxArchiveEntries = 200;
+
+    private static bool IsArchive(string path) =>
+        path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>列出压缩包条目：只读目录结构，不解压内容。</summary>
+    private static async Task<AgentToolResult<ReadFileDetails>> ListArchiveAsync(
+        string path,
+        CancellationToken ct
+    )
+    {
+        var names = new List<string>();
+        var truncated = false;
+        if (Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            using var archive = ZipFile.OpenRead(path);
+            foreach (var entry in archive.Entries)
+            {
+                if (names.Count >= MaxArchiveEntries)
+                {
+                    truncated = true;
+                    break;
+                }
+                names.Add(entry.FullName);
+            }
+        }
+        else
+        {
+            await using var file = File.OpenRead(path);
+            await using Stream content = path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+                ? new GZipStream(file, CompressionMode.Decompress)
+                : file;
+            using var reader = new TarReader(content, leaveOpen: true);
+            while (
+                await reader.GetNextEntryAsync(copyData: false, cancellationToken: ct) is { } entry
+            )
+            {
+                if (names.Count >= MaxArchiveEntries)
+                {
+                    truncated = true;
+                    break;
+                }
+                names.Add(
+                    entry.EntryType == TarEntryType.Directory ? $"{entry.Name}/" : entry.Name
+                );
+            }
+        }
+
+        var listing = names.Count == 0 ? "(空压缩包)" : string.Join("\n", names);
+        var note = truncated ? $"\n…（超过 {MaxArchiveEntries} 项，已截断）" : "";
+        return new AgentToolResult<ReadFileDetails>
+        {
+            Content = [new TextContent($"📦 {path}\n{listing}{note}")],
+            Details = new ReadFileDetails
+            {
+                Path = path,
+                Type = "archive",
+                EntryCount = names.Count,
+                SizeBytes = new FileInfo(path).Length,
+            },
+        };
+    }
 }
 
 /// <summary>

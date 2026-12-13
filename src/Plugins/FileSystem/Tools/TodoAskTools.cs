@@ -459,7 +459,9 @@ public sealed record AskQuestion
     [Description("完整问题：独立成句，五秒读完；写清要决定什么、代价是什么")]
     public string Question { get; init; } = "";
 
-    [Description("选项列表（2-4 个）")]
+    [Description(
+        "选项（2-4 个）：动词开头 1~3 词，同一动作全流程同名；推荐项放第一；承诺的事必须真能发生"
+    )]
     public string[] Options { get; init; } = [];
 
     [Description("是否允许多选")]

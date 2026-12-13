@@ -795,15 +795,35 @@ public sealed class AnalyzeStyleTool(Agent.Agent agent, INovelStore store)
         if (candidates.Count == 0)
             return Ok("未观察到稳定的写作模式，暂无候选推断。", count: 0);
 
-        var lines = candidates.Select(c =>
-            $"- [{c.Id}] {c.Text}（置信度 {c.Confidence:0.00}，观察 {c.ObservationCount} 次）\n"
-            + $"  证据：{c.EvidenceDescription}"
-        );
-        return Ok(
-            $"发现 {candidates.Count} 条候选风格推断，请逐条向用户确认；确认后用 memory_store 以 memoryKind=1 保存：\n"
-                + string.Join("\n", lines),
-            count: candidates.Count
-        );
+        var provenance =
+            $"来源：第 {recent.Min(c => c.Order)}~{recent.Max(c => c.Order)} 章，共 {recent.Count} 章";
+        var sb = new StringBuilder();
+        sb.AppendLine($"候选风格推断（风格画像；{provenance}）");
+        sb.AppendLine("每条带证据；给不出样本或统计的推断不输出。");
+        foreach (
+            var group in candidates.GroupBy(c =>
+                c.Dimension switch
+                {
+                    "" => "其他",
+                    var d => d,
+                }
+            )
+        )
+        {
+            sb.AppendLine($"## {group.Key}");
+            foreach (var candidate in group)
+            {
+                sb.AppendLine(
+                    $"- {candidate.Text}（置信度 {candidate.Confidence:0.00}，观察 {candidate.ObservationCount} 次）"
+                );
+                sb.AppendLine($"  证据：{candidate.EvidenceDescription}");
+            }
+        }
+        sb.AppendLine("## 使用建议");
+        sb.AppendLine("- 保持以上模式；不要为制造差异把任一维度推到极端。");
+        sb.AppendLine("- 作者本来的高频词、破折号和短段不是 AI 味，按作者基线判断。");
+        sb.AppendLine("确认后用 memory_store 以 memoryKind=1 保存；再按工具说明做盲测。");
+        return Ok(sb.ToString(), count: candidates.Count);
     }
 }
 
