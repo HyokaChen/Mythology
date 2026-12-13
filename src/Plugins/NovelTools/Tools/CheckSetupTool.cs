@@ -196,7 +196,8 @@ public sealed class CheckSetupTool(INovelStore store, IFictionHarnessClient? clo
                         target.Order,
                         target.Title,
                         "target",
-                        target.Content
+                        target.Content,
+                        target.PlotlineIds
                     ),
                 ],
             Target = new ReviewTargetInput(

@@ -1353,13 +1353,13 @@ public sealed class SetUpPanelViewModel : ViewModelBase
         var items = list.OrderBy(p => p.Name)
             .Select(p =>
             {
-                var (marker, icon) = (p.Type, p.ResolvedAtChapterId) switch
+                var (marker, icon) = (p.Type, p.IsClosed) switch
                 {
-                    (PlotlineType.Foreshadowing, null) => ("伏笔 · 未解决", "[!]"),
-                    (PlotlineType.Side, null) => ("支线 · 未解决", "[=]"),
-                    (PlotlineType.Hidden, null) => ("暗线 · 未解决", "[?]"),
-                    (PlotlineType.Main, null) => ("主线 · 未解决", "[*]"),
-                    (_, not null) => ("已解决", "[✓]"),
+                    (PlotlineType.Foreshadowing, false) => ("伏笔 · 未解决", "[!]"),
+                    (PlotlineType.Side, false) => ("支线 · 未解决", "[=]"),
+                    (PlotlineType.Hidden, false) => ("暗线 · 未解决", "[?]"),
+                    (PlotlineType.Main, false) => ("主线 · 未解决", "[*]"),
+                    (_, true) => ("已解决", "[✓]"),
                     _ => ("", ""),
                 };
                 return new EntityItem

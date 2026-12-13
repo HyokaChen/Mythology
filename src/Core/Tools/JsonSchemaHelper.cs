@@ -47,14 +47,8 @@ public static class JsonSchemaHelper
             var propSchema = GetPropertySchema(prop.PropertyType, prop);
             props[jsonName] = propSchema;
 
-            // Nullable reference types 或值类型视为必填
-            if (
-                Nullable.GetUnderlyingType(prop.PropertyType) is null
-                || IsNonNullableReference(prop)
-            )
-            {
+            if (IsRequired(prop))
                 required.Add(jsonName);
-            }
         }
 
         // 如果没有必填字段，移除 required 节点
@@ -149,13 +143,8 @@ public static class JsonSchemaHelper
             var jsonName = JsonNamingPolicy.KebabCaseLower.ConvertName(prop.Name);
             props[jsonName] = GetPropertySchema(prop.PropertyType, prop);
 
-            if (
-                Nullable.GetUnderlyingType(prop.PropertyType) is null
-                || IsNonNullableReference(prop)
-            )
-            {
+            if (IsRequired(prop))
                 required.Add(jsonName);
-            }
         }
 
         var schema = new Dictionary<string, object> { ["type"] = "object", ["properties"] = props };
@@ -164,6 +153,14 @@ public static class JsonSchemaHelper
 
         return schema;
     }
+
+    /// <summary>
+    /// 必填 = 非空值类型，或非空引用类型。可空值类型/可空引用类型一律 optional
+    /// （原判断把 `string?` 也当必填，schema 与绑定语义不一致）。
+    /// </summary>
+    private static bool IsRequired(PropertyInfo prop) =>
+        Nullable.GetUnderlyingType(prop.PropertyType) is null
+        && (prop.PropertyType.IsValueType || IsNonNullableReference(prop));
 
     /// <summary>
     /// 判断属性是否为非空引用类型。

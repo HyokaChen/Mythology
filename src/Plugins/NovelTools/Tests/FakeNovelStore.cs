@@ -181,11 +181,7 @@ public sealed class FakeNovelStore : INovelStore
         Task.FromResult(_plotlines.Values.Where(p => p.NovelId == novelId).ToList());
 
     public Task<List<Plotline>> GetOpenPlotlines(string novelId, CancellationToken ct = default) =>
-        Task.FromResult(
-            _plotlines
-                .Values.Where(p => p.NovelId == novelId && p.ResolvedAtChapterId == null)
-                .ToList()
-        );
+        Task.FromResult(_plotlines.Values.Where(p => p.NovelId == novelId && p.IsOpen).ToList());
 
     public Task SavePlotline(Plotline plotline, CancellationToken ct = default)
     {

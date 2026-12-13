@@ -361,14 +361,25 @@ public sealed partial class SetUpPanel
                     : "[dim]计划揭示:[/] (章节已删除)"
             );
         }
-        if (p.ResolvedAtChapterId != null)
+        if (p.IsClosed)
         {
-            var ch = allChapters.FirstOrDefault(c => c.Id == p.ResolvedAtChapterId);
-            parts.Add(
-                ch != null
-                    ? $"[dim]已解决于:[/] 第{ch.Order}章 {ToolCallRenderer.Escape(ch.Title)}"
-                    : "[dim]已解决于:[/] (章节已删除)"
-            );
+            if (p.ResolvedAtChapterId is { } resolvedId)
+            {
+                var ch = allChapters.FirstOrDefault(c => c.Id == resolvedId);
+                parts.Add(
+                    ch != null
+                        ? $"[dim]已解决于:[/] 第{ch.Order}章 {ToolCallRenderer.Escape(ch.Title)}"
+                        : "[dim]已解决于:[/] (章节已删除)"
+                );
+            }
+            else
+            {
+                parts.Add(
+                    p.Status == PlotlineStatus.Abandoned
+                        ? "[dim]状态:[/] 放弃"
+                        : "[dim]状态:[/] 已解决"
+                );
+            }
         }
         if (!string.IsNullOrWhiteSpace(p.Turnpoints))
             parts.Add($"[dim]关键转折:[/] {ToolCallRenderer.Escape(p.Turnpoints)}");

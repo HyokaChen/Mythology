@@ -180,7 +180,7 @@ public sealed class EditEntitiesToolTests
                         new EntityFieldPatch { Field = "enhancement-profile", Value = "文学向" },
                         new EntityFieldPatch { Field = "auto-diagnose", Value = "否" },
                         new EntityFieldPatch { Field = "auto-enhance", Value = "全自动" },
-                        new EntityFieldPatch { Field = "completion-status", Value = "已完结" }
+                        new EntityFieldPatch { Field = "completion-status", Value = "连载中" }
                     ),
                     Item(
                         "volume",
@@ -228,7 +228,7 @@ public sealed class EditEntitiesToolTests
         Assert.Equal("literary", novel.EnhancementProfile);
         Assert.False(novel.AutoDiagnose);
         Assert.Equal("full", novel.AutoEnhance);
-        Assert.Equal("completed", novel.CompletionStatus);
+        Assert.Equal("ongoing", novel.CompletionStatus);
 
         var volume = await store.GetVolume("v1");
         Assert.Equal("本卷钩子", volume!.Notes);
@@ -352,6 +352,60 @@ public sealed class EditEntitiesToolTests
 
         var text = Assert.IsType<Core.Shared.TextContent>(result.Content[0]).Text;
         Assert.Contains("不可写", text);
+    }
+
+    [Fact]
+    public async Task CompletionStatus_Completed_RequiresCloseout()
+    {
+        var store = await CreateStoreAsync();
+        var novel = await store.GetNovel("n1");
+        novel!.CompletionStatus = "completed";
+        await store.SaveNovel(novel);
+        var tool = new EditEntitiesTool(store);
+
+        var blocked = await tool.ExecuteAsync(
+            "call1",
+            new EditEntitiesParams
+            {
+                NovelId = "n1",
+                Items =
+                [
+                    Item(
+                        "novel",
+                        "n1",
+                        new EntityFieldPatch { Field = "completion-status", Value = "已完结" }
+                    ),
+                ],
+            },
+            CancellationToken.None
+        );
+
+        var blockedDetails = Assert.IsType<EditEntitiesDetails>(blocked.Details);
+        Assert.Equal(1, blockedDetails.FailedCount);
+        var blockedText = Assert.IsType<Core.Shared.TextContent>(blocked.Content[0]).Text;
+        Assert.Contains("closeout", blockedText);
+        Assert.Equal("completed", (await store.GetNovelSummary("n1"))!.CompletionStatus);
+
+        var reverted = await tool.ExecuteAsync(
+            "call2",
+            new EditEntitiesParams
+            {
+                NovelId = "n1",
+                Items =
+                [
+                    Item(
+                        "novel",
+                        "n1",
+                        new EntityFieldPatch { Field = "completion-status", Value = "连载中" }
+                    ),
+                ],
+            },
+            CancellationToken.None
+        );
+
+        var revertedDetails = Assert.IsType<EditEntitiesDetails>(reverted.Details);
+        Assert.Equal(1, revertedDetails.UpdatedCount);
+        Assert.Equal("ongoing", (await store.GetNovelSummary("n1"))!.CompletionStatus);
     }
 
     [Fact]

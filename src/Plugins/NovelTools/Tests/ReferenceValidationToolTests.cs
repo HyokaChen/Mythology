@@ -411,6 +411,30 @@ public sealed class ReferenceValidationToolTests
     }
 
     [Fact]
+    public async Task AdvancePlotline_WithChapter_AttachesPlotlineReference()
+    {
+        var store = await SeedAsync();
+        var tool = new AdvancePlotlineTool(store);
+
+        var result = await tool.ExecuteAsync(
+            "call1",
+            new AdvancePlotlineParams
+            {
+                NovelId = "n1",
+                PlotlineId = "p1",
+                ChapterId = "ch2",
+                ProgressNote = "第二章推进",
+            },
+            CancellationToken.None
+        );
+
+        Assert.False(result.IsError);
+        var chapter = await store.GetChapter("n1", "ch2");
+        Assert.Contains("p1", chapter!.PlotlineIds);
+        Assert.Contains("第二章推进", (await store.GetPlotline("p1"))!.Description);
+    }
+
+    [Fact]
     public async Task TransferItem_UnknownOwner_DoesNotWrite()
     {
         var store = await SeedAsync();

@@ -280,6 +280,16 @@ internal static class EntityFieldWriter
                 throw new InvalidOperationException($"字段 '{name}' 重复提交，未做任何修改");
 
             var value = Coerce(def, prop, patch);
+            // 完结是有门禁的不可逆动作：AI 只能回退，不能绕过 closeout 直接标完成。
+            if (
+                type is EntityTypeEnum.Novel
+                && def.Prop is nameof(Novel.CompletionStatus)
+                && value is string completion
+                && string.Equals(completion, "completed", StringComparison.Ordinal)
+            )
+                throw new InvalidOperationException(
+                    "小说完结请用 closeout(action=complete, acknowledge=true)；edit-entities 只能回退为 ongoing"
+                );
             if (
                 value is string scalar
                 && IsRequiredText(type, def.Prop)

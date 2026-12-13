@@ -88,7 +88,7 @@ public sealed class GetWritingStatsTool(INovelStore store, TacticLedger? ledger 
         stats.TotalWords = allChapters.Sum(c => c.Content.Length);
         stats.TotalCharacters = allCharacters.Count;
         stats.TotalPlotlines = allPlotlines.Count;
-        stats.OpenPlotlines = allPlotlines.Count(p => p.ResolvedAtChapterId is null);
+        stats.OpenPlotlines = allPlotlines.Count(p => p.IsOpen);
         stats.TotalFactions = allFactions.Count;
         stats.TotalLocations = allLocations.Count;
         stats.TotalItems = allItems.Count;
@@ -158,7 +158,7 @@ public sealed class GetWritingStatsTool(INovelStore store, TacticLedger? ledger 
                             : null;
                     var plannedOrder = plannedCh?.Order ?? 0;
                     var status =
-                        p.ResolvedAtChapterId is not null ? "resolved"
+                        p.IsClosed ? "resolved"
                         : plannedOrder > 0 && allChapters.Count >= plannedOrder ? "overdue"
                         : "open";
                     return new PlotlineCoverageEntry

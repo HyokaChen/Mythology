@@ -549,12 +549,138 @@ public sealed class FileNovelStoreIntegrationTests : IAsyncDisposable
                 ResolvedAtChapterId = "chapter_1",
             }
         );
+        await _store.SavePlotline(
+            new Plotline
+            {
+                Id = "closed2",
+                NovelId = "pl002",
+                Name = "状态已解决",
+                Type = PlotlineType.Hidden,
+                Status = PlotlineStatus.Resolved,
+            }
+        );
+        await _store.SavePlotline(
+            new Plotline
+            {
+                Id = "closed3",
+                NovelId = "pl002",
+                Name = "状态已放弃",
+                Type = PlotlineType.Side,
+                Status = PlotlineStatus.Abandoned,
+            }
+        );
 
         var open = await _store.GetOpenPlotlines("pl002");
-        // GetOpenPlotlines filters by ResolvedAtChapterId == null.
-        // YAML null now correctly roundtrips (fixed in YamlHelper.FromYamlNode).
+        // 收口有两个入口：解决章节 + 独立状态；任一命中都不算开放。
         Assert.Single(open);
         Assert.Equal("开放线", open[0].Name);
+    }
+
+    [Fact]
+    public async Task SavePlotline_DerivesStatusFromResolvedAt()
+    {
+        await _store.SaveNovel(new Novel { Id = "pl005", Title = "状态派生" });
+        var plotline = new Plotline
+        {
+            Id = "p3",
+            NovelId = "pl005",
+            Name = "主线",
+        };
+        await _store.SavePlotline(plotline);
+        Assert.Equal(PlotlineStatus.Active, (await _store.GetPlotline("p3"))!.Status);
+
+        plotline.ResolvedAtChapterId = "ch9";
+        await _store.SavePlotline(plotline);
+        Assert.Equal(PlotlineStatus.Resolved, (await _store.GetPlotline("p3"))!.Status);
+
+        plotline.ResolvedAtChapterId = null;
+        await _store.SavePlotline(plotline);
+        Assert.Equal(PlotlineStatus.Active, (await _store.GetPlotline("p3"))!.Status);
+
+        // 仅状态收口（没有解决章）不能被保存抹掉；只有“从有解决章改成没有”才算重开。
+        plotline.Status = PlotlineStatus.Resolved;
+        await _store.SavePlotline(plotline);
+        Assert.Equal(PlotlineStatus.Resolved, (await _store.GetPlotline("p3"))!.Status);
+    }
+
+    [Fact]
+    public async Task DeletePlotline_RemovesDanglingReferences()
+    {
+        await _store.SaveNovel(new Novel { Id = "pl003", Title = "删除引用" });
+        await _store.SavePlotline(
+            new Plotline
+            {
+                Id = "p1",
+                NovelId = "pl003",
+                Name = "主线",
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch1",
+                NovelId = "pl003",
+                Title = "第一章",
+                Order = 1,
+                PlotlineIds = ["p1"],
+            }
+        );
+        await _store.SaveVolume(
+            new Volume
+            {
+                Id = "v1",
+                NovelId = "pl003",
+                Name = "第一卷",
+                Order = 1,
+                PlotlineIds = ["p1"],
+            }
+        );
+        await _store.SaveScene(
+            new SceneDefinition
+            {
+                Id = "s1",
+                NovelId = "pl003",
+                Title = "场景",
+                Order = 1,
+                PlotlineIds = ["p1"],
+            }
+        );
+
+        await _store.DeletePlotline("pl003", "p1");
+
+        Assert.Null(await _store.GetPlotline("p1"));
+        Assert.Empty((await _store.GetChapter("pl003", "ch1"))!.PlotlineIds);
+        Assert.Empty((await _store.GetVolume("pl003", "v1"))!.PlotlineIds);
+        Assert.Empty((await _store.GetScene("pl003", "s1"))!.PlotlineIds);
+    }
+
+    [Fact]
+    public async Task DeletePlotline_ById_RemovesDanglingReferences()
+    {
+        await _store.SaveNovel(new Novel { Id = "pl004", Title = "删除引用二" });
+        await _store.SavePlotline(
+            new Plotline
+            {
+                Id = "p2",
+                NovelId = "pl004",
+                Name = "支线",
+            }
+        );
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch2",
+                NovelId = "pl004",
+                Title = "第二章",
+                Order = 2,
+                PlotlineIds = ["p2"],
+            }
+        );
+
+        await _store.DeletePlotline("p2");
+
+        Assert.Null(await _store.GetPlotline("p2"));
+        Assert.Empty((await _store.GetChapter("pl004", "ch2"))!.PlotlineIds);
     }
 
     // ══════════════════════════════════════════════════════

@@ -60,6 +60,18 @@ public sealed class AdvancePlotlineTool(INovelStore store, RetrievalKernel? kern
         var changes = new List<string>();
         var chapters = await store.GetChapters(plotline.NovelId, ct);
         var chMap = chapters.ToDictionary(c => c.Id, c => $"第{c.Order}章 {c.Title}");
+        Chapter? targetChapter = null;
+        if (!string.IsNullOrWhiteSpace(args.ChapterId))
+        {
+            var chapterLookup = NovelReferenceResolver.FindChapterLookup(chapters, args.ChapterId);
+            if (chapterLookup.Value is null)
+                return new AgentToolResult<PlotlineDetails>
+                {
+                    Content = [new TextContent($"{chapterLookup.Error}，情节线未修改")],
+                    IsError = true,
+                };
+            targetChapter = chapterLookup.Value;
+        }
         string? resolvedAtChapterId = plotline.ResolvedAtChapterId;
         if (!string.IsNullOrWhiteSpace(args.ResolvedAtChapterId))
         {
@@ -99,6 +111,16 @@ public sealed class AdvancePlotlineTool(INovelStore store, RetrievalKernel? kern
                 ? args.Turnpoint
                 : $"{plotline.Turnpoints}；{args.Turnpoint}";
             changes.Add($"关键转折: + {args.Turnpoint}");
+        }
+        // 推进的权威证据是章节引用：harness/推演都按 chapter.PlotlineIds 判“最后一章”。
+        if (
+            targetChapter is not null
+            && !targetChapter.PlotlineIds.Contains(plotline.Id, StringComparer.Ordinal)
+        )
+        {
+            targetChapter.PlotlineIds.Add(plotline.Id);
+            await store.SaveChapter(targetChapter, ct);
+            changes.Add($"章节引用: 第{targetChapter.Order}章");
         }
         await store.SavePlotline(plotline, ct);
         ThrowIfCancelled(ct);
@@ -149,6 +171,9 @@ public sealed record AdvancePlotlineParams
 
     [Description("情节线ID或名称")]
     public string PlotlineId { get; init; } = "";
+
+    [Description("本章章节ID；提供后把该情节线挂到本章引用，作为推进证据")]
+    public string? ChapterId { get; init; }
 
     [Description("可指定解决的章节ID，设置后标记为已解决")]
     public string? ResolvedAtChapterId { get; init; }

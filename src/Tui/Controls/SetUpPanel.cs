@@ -2052,7 +2052,7 @@ public sealed partial class SetUpPanel
                     PlotlineType.Foreshadowing => "⚡",
                     _ => "📜",
                 };
-                var resolved = p.ResolvedAtChapterId != null ? " ✅" : "";
+                var resolved = p.IsClosed ? " ✅" : "";
                 var isHighlighted =
                     p.Id == _highlightEntityId && _highlightEntityType == EntityType.Plotline;
                 var nameMarkup = isHighlighted

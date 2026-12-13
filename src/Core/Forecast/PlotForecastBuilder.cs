@@ -72,8 +72,11 @@ public static class PlotForecastBuilder
             volumeGoal = FirstNonEmpty(targetVolume.Goal, targetVolume.Summary);
         }
 
+        var orderById = chapters
+            .GroupBy(c => c.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Order, StringComparer.Ordinal);
         var open = plotlines
-            .Where(p => string.IsNullOrEmpty(p.ResolvedAtChapterId))
+            .Where(p => !IsClosedAsOf(p, orderById, current))
             .OrderBy(p => p.Name, StringComparer.Ordinal)
             .ToList();
         var plotlineById = plotlines.ToDictionary(p => p.Id, StringComparer.Ordinal);
@@ -101,10 +104,6 @@ public static class PlotForecastBuilder
             .ThenBy(b => b.PlotlineName, StringComparer.Ordinal)
             .ToList();
         var futureBeats = futureBeatsAll.Take(MaxBeats).ToList();
-
-        var orderById = chapters
-            .GroupBy(c => c.Id, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Order, StringComparer.Ordinal);
 
         var obligations = BuildObligations(open, orderById, written, current, targetOrder, window);
         var seedGaps = BuildSeedGaps(
@@ -160,6 +159,22 @@ public static class PlotForecastBuilder
         );
     }
 
+    /// <summary>
+    /// 当前进度下的收口判定：Abandoned 恒闭；resolved-at 指向未来章时此刻仍开放。
+    /// 解决章解析不到（章节被删除）按已收口处理，不制造假义务。
+    /// </summary>
+    private static bool IsClosedAsOf(
+        Plotline plotline,
+        IReadOnlyDictionary<string, int> orderById,
+        int currentOrder
+    )
+    {
+        if (!string.IsNullOrEmpty(plotline.ResolvedAtChapterId))
+            return !orderById.TryGetValue(plotline.ResolvedAtChapterId, out var order)
+                || order <= currentOrder;
+        return plotline.Status is PlotlineStatus.Abandoned or PlotlineStatus.Resolved;
+    }
+
     private static List<ForecastObligation> BuildObligations(
         IReadOnlyList<Plotline> open,
         IReadOnlyDictionary<string, int> orderById,
@@ -181,17 +196,21 @@ public static class PlotForecastBuilder
                 continue;
             }
 
-            var remaining = plannedOrder - current;
-            var overdue = remaining <= 0;
-            if (!overdue && plannedOrder >= targetOrder + window)
-                continue;
-
             var advanceOrders = written
                 .Where(c => c.PlotlineIds.Contains(plotline.Id, StringComparer.Ordinal))
                 .Select(c => c.Order)
                 .Distinct()
                 .OrderBy(o => o)
                 .ToList();
+
+            // 计划揭示章只是里程碑：已经推进到/越过它的线不再是“到期义务”。
+            if (advanceOrders.Any(order => order >= plannedOrder))
+                continue;
+
+            var remaining = plannedOrder - current;
+            var overdue = remaining <= 0;
+            if (!overdue && plannedOrder >= targetOrder + window)
+                continue;
 
             result.Add(
                 new ForecastObligation(

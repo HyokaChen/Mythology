@@ -63,7 +63,8 @@ public sealed class RecordEvolutionTool(INovelStore store)
             return Error(targetLookup.Error ?? $"{args.TargetType} {args.TargetId} 不存在");
 
         var novel = await store.GetNovel(args.NovelId, ct);
-        var chapterChanges = (await store.GetEntityStateChanges(args.NovelId, ct))
+        var allChanges = await store.GetEntityStateChanges(args.NovelId, ct);
+        var chapterChanges = allChanges
             .Where(c => string.Equals(c.ChapterId, chapter.Id, StringComparison.Ordinal))
             .ToList();
 
@@ -72,6 +73,18 @@ public sealed class RecordEvolutionTool(INovelStore store)
             : chapterChanges.FirstOrDefault(c =>
                 string.Equals(c.Id, args.ChangeId, StringComparison.Ordinal)
             );
+        if (!string.IsNullOrWhiteSpace(args.ChangeId) && existing is null)
+        {
+            // 跨章复用 id 会让 delete_evolution（按全书 FirstOrDefault）打错记录。
+            var foreign = allChanges.FirstOrDefault(c =>
+                string.Equals(c.Id, args.ChangeId, StringComparison.Ordinal)
+            );
+            return Error(
+                foreign is null
+                    ? $"变化 {args.ChangeId} 不存在；留空 change-id 新建"
+                    : $"变化 {args.ChangeId} 属于其他章节，不能跨章复用"
+            );
+        }
         if (existing is { Lifecycle: ChangeLifecycle.Committed })
         {
             return Error(
@@ -295,9 +308,20 @@ public sealed class RecordEvolutionTool(INovelStore store)
                 {
                     Content =
                     [
-                        new TextContent($"变化已写入但补记失败（保留待发布）：{result.Error}"),
+                        new TextContent(
+                            $"变化已写入但补记失败（保留待发布，change-id: {change.Id}）：{result.Error}"
+                        ),
                     ],
                     IsError = true,
+                    Details = new RecordEvolutionDetails
+                    {
+                        ChangeId = change.Id,
+                        ChapterId = chapter.Id,
+                        TargetId = change.TargetId,
+                        Aspect = change.Aspect,
+                        Summary = change.Summary,
+                        Lifecycle = ChangeLifecycle.Pending,
+                    },
                 };
             }
             return new AgentToolResult<RecordEvolutionDetails>
@@ -306,7 +330,7 @@ public sealed class RecordEvolutionTool(INovelStore store)
                 [
                     new TextContent(
                         $"已生效：{args.TargetType} {targetId} @ {chapter.Title} — {summary}"
-                            + $"（联动 {result.AppliedSuggestionCount} 条）"
+                            + $"（change-id: {change.Id}，联动 {result.AppliedSuggestionCount} 条）"
                     ),
                 ],
                 Details = new RecordEvolutionDetails
@@ -327,7 +351,7 @@ public sealed class RecordEvolutionTool(INovelStore store)
             [
                 new TextContent(
                     $"待发布：{args.TargetType} {targetId} @ {chapter.Title} — {summary}"
-                        + "（章节发布时统一应用）"
+                        + $"（change-id: {change.Id}；章节发布时统一应用）"
                 ),
             ],
             Details = new RecordEvolutionDetails

@@ -1707,11 +1707,31 @@ public sealed class FileNovelStore : INovelStore
     )
     {
         var plotlines = await GetPlotlines(novelId, ct);
-        return plotlines.Where(p => p.ResolvedAtChapterId == null).ToList();
+        return plotlines.Where(p => p.IsOpen).ToList();
     }
 
     public async Task SavePlotline(Plotline plotline, CancellationToken ct = default)
     {
+        // 解决章节带时间，是主入口；Status 也允许单独设（无解决章）。规则：
+        // - 设置了解决章 → 状态至少是 Resolved（修复历史的 active+resolved 僵尸）；
+        // - 从有解决章改成没有 → 视为显式重开（清空必须能撤销关闭）；
+        // - 本来就没有解决章 → 不碰 Status，保留“仅状态解决/放弃”。
+        if (plotline.Status != PlotlineStatus.Abandoned)
+        {
+            var previousResolvedAt = string.IsNullOrEmpty(plotline.NovelId)
+                ? null
+                : (await GetPlotline(plotline.NovelId, plotline.Id, ct))?.ResolvedAtChapterId;
+            if (!string.IsNullOrEmpty(plotline.ResolvedAtChapterId))
+            {
+                if (plotline.Status == PlotlineStatus.Active)
+                    plotline.Status = PlotlineStatus.Resolved;
+            }
+            else if (!string.IsNullOrEmpty(previousResolvedAt))
+            {
+                plotline.Status = PlotlineStatus.Active;
+            }
+        }
+
         var dict = new Dictionary<string, object?>
         {
             ["id"] = plotline.Id,
@@ -1744,12 +1764,69 @@ public sealed class FileNovelStore : INovelStore
 
     public async Task DeletePlotline(string id, CancellationToken ct = default)
     {
+        var plotline = await GetPlotline(id, ct);
+        if (plotline is null)
+        {
+            await DeleteEntityAsync(id, "plotlines", EntityType.Plotline);
+            return;
+        }
+        await PublishedReferenceGuard.EnsureCanDeleteAsync(
+            this,
+            plotline.NovelId,
+            EntityType.Plotline,
+            id,
+            ct
+        );
+        // 先清引用再删实体：反序时中途失败会留下永远解析不到的鬼 ID。
+        await RemovePlotlineReferencesAsync(plotline.NovelId, id, CancellationToken.None);
         await DeleteEntityAsync(id, "plotlines", EntityType.Plotline);
     }
 
     public async Task DeletePlotline(string novelId, string id, CancellationToken ct = default)
     {
+        await PublishedReferenceGuard.EnsureCanDeleteAsync(
+            this,
+            novelId,
+            EntityType.Plotline,
+            id,
+            ct
+        );
+        await RemovePlotlineReferencesAsync(novelId, id, CancellationToken.None);
         await DeleteEntityAsync(novelId, id, "plotlines", EntityType.Plotline);
+    }
+
+    /// <summary>
+    /// 删除情节线后清掉章节/分卷/场景上的引用：只删实体不级联会留下永远解析不到的鬼 ID
+    /// （章节一旦重写 plotline-ids 就会被校验拒绝）。删除是冷路径，整本加载可接受；
+    /// 被改写的文件会刷新 updated-at，harness 会重评但同文本不再重复注入。
+    /// </summary>
+    private async Task RemovePlotlineReferencesAsync(
+        string novelId,
+        string plotlineId,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrEmpty(novelId))
+            return;
+
+        foreach (var chapter in await GetChapters(novelId, ct))
+        {
+            if (!chapter.PlotlineIds.Remove(plotlineId))
+                continue;
+            await SaveChapter(chapter, ct);
+        }
+        foreach (var volume in await GetVolumes(novelId, ct))
+        {
+            if (!volume.PlotlineIds.Remove(plotlineId))
+                continue;
+            await SaveVolume(volume, ct);
+        }
+        foreach (var scene in await GetScenesByNovel(novelId, ct))
+        {
+            if (!scene.PlotlineIds.Remove(plotlineId))
+                continue;
+            await SaveScene(scene, ct);
+        }
     }
 
     // ═══════════════════════════════════════════════════════════

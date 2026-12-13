@@ -19,6 +19,9 @@ public sealed class OntologyHarness(
 )
 {
     private readonly Dictionary<string, string> _seenStamps = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Render, long JournalStamp)> _lastRenders = new(
+        StringComparer.Ordinal
+    );
     private bool _digestInjected;
 
     public async Task RunAsync(CancellationToken ct = default)
@@ -76,6 +79,18 @@ public sealed class OntologyHarness(
             {
                 // 没有可注入内容：无需 durable 消息，直接记账避免重复评估。
                 _seenStamps[chapter.Id] = stamp;
+                _lastRenders.Remove(chapter.Id);
+                return;
+            }
+            // 正文每次写入都会改 UpdatedAt，但警告内容常常一模一样。内容没变就不再刷屏，
+            // 只更新 stamp；但本体日志变了（新事实）必须重评并重新注入。
+            if (
+                _lastRenders.TryGetValue(chapter.Id, out var last)
+                && string.Equals(last.Render, result.Render, StringComparison.Ordinal)
+                && last.JournalStamp == journalStamp
+            )
+            {
+                _seenStamps[chapter.Id] = stamp;
                 return;
             }
 
@@ -102,6 +117,7 @@ public sealed class OntologyHarness(
                 _ =>
                 {
                     _seenStamps[chapter.Id] = stamp;
+                    _lastRenders[chapter.Id] = (result.Render, journalStamp);
                     return Task.CompletedTask;
                 }
             );

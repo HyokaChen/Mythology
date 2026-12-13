@@ -731,6 +731,59 @@ public class ManageToolsTests
     }
 
     [Fact]
+    public async Task ManagePlotlineTool_ResolvedAt_ClosesAndReopens()
+    {
+        var store = new FakeNovelStore();
+        await store.SaveNovel(new Novel { Id = "n1", Title = "T" });
+        await store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch2",
+                NovelId = "n1",
+                Title = "第二章",
+                Order = 2,
+            }
+        );
+        await store.SavePlotline(
+            new Plotline
+            {
+                Id = "pl-1",
+                NovelId = "n1",
+                Name = "主线",
+            }
+        );
+        var tool = new ManagePlotlineTool(store);
+
+        await tool.ExecuteAsync(
+            "c1",
+            new ManagePlotlineParams
+            {
+                Action = "update",
+                NovelId = "n1",
+                PlotlineId = "pl-1",
+                ResolvedAtChapterId = "ch2",
+            },
+            CancellationToken.None
+        );
+        var resolved = await store.GetPlotline("pl-1");
+        Assert.True(resolved!.IsClosed);
+
+        await tool.ExecuteAsync(
+            "c2",
+            new ManagePlotlineParams
+            {
+                Action = "update",
+                NovelId = "n1",
+                PlotlineId = "pl-1",
+                ResolvedAtChapterId = "",
+            },
+            CancellationToken.None
+        );
+        var reopened = await store.GetPlotline("pl-1");
+        Assert.True(reopened!.IsOpen);
+    }
+
+    [Fact]
     public async Task TransferItemTool_ResolvesItemAndOwnerByName()
     {
         var store = new FakeNovelStore();

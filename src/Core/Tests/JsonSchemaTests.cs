@@ -34,6 +34,7 @@ public class JsonSchemaHelperTests
         var requiredArray = required.EnumerateArray().Select(r => r.GetString()).ToList();
         Assert.Contains("name", requiredArray);
         Assert.Contains("age", requiredArray);
+        Assert.DoesNotContain("optional", requiredArray);
     }
 
     [Fact]

@@ -48,6 +48,7 @@ public static class HarnessContextBuilder
                 .OrderBy(p => p.Name)
                 .Select(p => new
                 {
+                    p.Id,
                     p.Name,
                     Type = p.Type.ToString(),
                     p.ResolvedAtChapterId,
@@ -109,7 +110,8 @@ public static class HarnessContextBuilder
                     p.Type.ToString().ToLowerInvariant(),
                     p.ResolvedAtChapterId,
                     p.PlannedRevealChapterId,
-                    ResolveReferenceNames(p)
+                    ResolveReferenceNames(p),
+                    p.Id
                 ))
                 .ToList(),
             items,

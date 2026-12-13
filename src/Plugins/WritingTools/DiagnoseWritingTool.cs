@@ -110,12 +110,7 @@ public sealed class DiagnoseWritingTool(
                 : await CloudDeAiAsync(targetChapter, novelId, ct);
             deAiReport = AttachDeAiAudit(deAiReport, args.MaxFindings, args.FullReport);
 
-            var deAiText = BuildDeAiReportText(
-                deAiReport,
-                targetChapter,
-                args.MaxFindings,
-                args.FullReport
-            );
+            var deAiText = BuildDeAiReportText(deAiReport, targetChapter);
             return new AgentToolResult<DiagnosticReport>
             {
                 Content = [new TextContent(deAiText)],
@@ -231,7 +226,8 @@ public sealed class DiagnoseWritingTool(
                                 c.Order,
                                 c.Title,
                                 index == 0 ? "target" : "context",
-                                c.Content
+                                c.Content,
+                                c.PlotlineIds
                             )
                     )
                     .ToList(),
@@ -304,7 +300,8 @@ public sealed class DiagnoseWritingTool(
                         chapter.Order,
                         chapter.Title,
                         "target",
-                        chapter.Content ?? ""
+                        chapter.Content ?? "",
+                        chapter.PlotlineIds
                     ),
                 ],
                 Options = new AnalysisOptionsInput(AnalyzerFocus: ["humanizer"]),
@@ -329,28 +326,24 @@ public sealed class DiagnoseWritingTool(
                 .Issues.Where(issue => issue.Dimension == DimensionKeys.Humanizer)
                 .ToList();
             if (textFindings.Count == 0)
-                return BuildDeAiFallbackReport("云端未返回去AI味问题；本次未完成检测。");
-            return mapped with
             {
-                DeAi = new DeAiAudit
+                // 零问题可能是“本次很干净”，也可能没返回 humanizer 维度；
+                // 只有后者才降级，不能把干净稿永久报成“未完成检测”。
+                if (!TryReadHumanizerScore(element, out var cleanScore))
+                    return BuildDeAiFallbackReport("云端未返回去AI味维度；本次未完成检测。");
+                mapped = mapped with
                 {
-                    Findings = textFindings
-                        .Select(issue => new DeAiFinding
-                        {
-                            Severity = issue.Severity,
-                            Description = issue.Description,
-                            Evidence = issue.Evidence,
-                            Suggestion = issue.Suggestion,
-                        })
-                        .ToList(),
-                    CloudAuditAvailable = true,
-                    RiskLevel =
-                        textFindings.Any(i => i.Severity == Severity.High) ? "high"
-                        : textFindings.Any(i => i.Severity == Severity.Medium) ? "medium"
-                        : "low",
-                    Notes = ["这是云端文字检查，不是 AI 作者判定；比喻和语气需要作者判断。"],
-                },
-            };
+                    DimensionScores = new Dictionary<string, double>(
+                        mapped.DimensionScores,
+                        StringComparer.Ordinal
+                    )
+                    {
+                        [DimensionKeys.Humanizer] = cleanScore,
+                    },
+                };
+            }
+            // 交给 AttachDeAiAudit 统一做条数裁剪与同类合并：这里不复制一份审计构造。
+            return mapped;
         }
         catch (CloudApiException ex)
         {
@@ -368,6 +361,25 @@ public sealed class DiagnoseWritingTool(
         {
             return BuildDeAiFallbackReport("云端去AI味检测不可用。");
         }
+    }
+
+    /// <summary>云端是否真的返回了 humanizer 维度；干净稿（score=100、无 issues）也算返回。</summary>
+    private static bool TryReadHumanizerScore(JsonElement root, out double score)
+    {
+        score = 0;
+        if (
+            !root.TryGetProperty("dimensions", out var dimensions)
+            || dimensions.ValueKind != JsonValueKind.Object
+            || !dimensions.TryGetProperty("humanizer", out var humanizer)
+            || humanizer.ValueKind != JsonValueKind.Object
+        )
+            return false;
+        score =
+            humanizer.TryGetProperty("overall-score", out var value)
+            && value.ValueKind == JsonValueKind.Number
+                ? value.GetDouble()
+                : 100;
+        return true;
     }
 
     /// <summary>把云端 humanizer 问题整理为 1–3 条（FullReport 时全部）报告视图。</summary>
@@ -395,26 +407,22 @@ public sealed class DiagnoseWritingTool(
             .ThenByDescending(issue => issue.ImpactScore)
             .ToList();
 
+        // full-report 只决定是否纳入不可执行项（X/H/C），不再绕过 max-findings：
+        // 否则调用方同时传 max-findings=1 + full-report=true 会拿到全部问题，修稿来回循环。
         var limit = Math.Clamp(maxFindings, 1, 10);
-        List<DiagnosticIssue> selected;
-        if (fullReport)
-        {
-            // 完整报告也展开 X/H/C；默认只给可执行项，避免把「不改」项混进修复建议。
-            selected = all.OrderByDescending(issue => SeverityRank(issue.Severity))
-                .ThenByDescending(issue => issue.ImpactScore)
-                .ToList();
-        }
-        else
-        {
+        var ranked = (fullReport ? all : ordered)
+            .OrderByDescending(issue => SeverityRank(issue.Severity))
+            .ThenByDescending(issue => issue.ImpactScore);
+        var selected = fullReport
+            ? ranked.Take(limit).ToList()
             // 同类合并：每种 sub-type 只留影响最大的一条，避免 3 条都在说同一个模板。
-            selected = ordered
+            : ranked
                 .GroupBy(issue =>
                     string.IsNullOrWhiteSpace(issue.SubType) ? issue.Description : issue.SubType
                 )
                 .Select(group => group.First())
                 .Take(limit)
                 .ToList();
-        }
 
         var findings = selected
             .Select(issue => new DeAiFinding
@@ -428,6 +436,10 @@ public sealed class DiagnoseWritingTool(
                 ImpactScore = issue.ImpactScore,
             })
             .ToList();
+        // full-report 可能让不可执行项占掉名额：按“展示出来的可执行项”算未展开数，
+        // 再按“展示出来的不可执行项”扣减 no-change，否则总数会小于实际问题数。
+        var shownActionable = selected.Count(IsActionableIssue);
+        var shownOther = selected.Count - shownActionable;
 
         var score = report.DimensionScores.TryGetValue(DimensionKeys.Humanizer, out var value)
             ? value
@@ -437,8 +449,8 @@ public sealed class DiagnoseWritingTool(
             DeAi = new DeAiAudit
             {
                 Findings = findings,
-                SuppressedCount = fullReport ? 0 : Math.Max(0, actionable.Count - findings.Count),
-                NoChangeCount = fullReport ? 0 : Math.Max(0, all.Count - actionable.Count),
+                SuppressedCount = Math.Max(0, actionable.Count - shownActionable),
+                NoChangeCount = Math.Max(0, all.Count - actionable.Count - shownOther),
                 FullReport = fullReport,
                 CloudAuditAvailable = true,
                 RiskLevel = RiskLevel(score, actionable),
@@ -469,12 +481,7 @@ public sealed class DiagnoseWritingTool(
             },
         };
 
-    private static string BuildDeAiReportText(
-        DiagnosticReport report,
-        Chapter chapter,
-        int maxFindings,
-        bool fullReport
-    )
+    private static string BuildDeAiReportText(DiagnosticReport report, Chapter chapter)
     {
         var audit = report.DeAi ?? new DeAiAudit();
         var sb = new StringBuilder();
@@ -507,12 +514,11 @@ public sealed class DiagnoseWritingTool(
         }
 
         sb.AppendLine(
-            $"检测到 {audit.Findings.Count + audit.SuppressedCount} 处文字问题，按影响先给 {audit.Findings.Count} 处。"
+            $"检测到 {audit.Findings.Count + audit.SuppressedCount + audit.NoChangeCount} 处文字问题，按影响先给 {audit.Findings.Count} 处。"
         );
         sb.AppendLine();
 
-        var limit = fullReport ? audit.Findings.Count : Math.Clamp(maxFindings, 1, 10);
-        var shown = audit.Findings.Take(limit).ToList();
+        var shown = audit.Findings;
         for (var i = 0; i < shown.Count; i++)
         {
             var finding = shown[i];
@@ -520,7 +526,15 @@ public sealed class DiagnoseWritingTool(
                 finding.ParagraphIndex >= 0 ? $"（第{finding.ParagraphIndex + 1}段）" : "";
             sb.AppendLine($"{i + 1}. **{finding.Description}**{location}");
             if (!string.IsNullOrWhiteSpace(finding.Evidence))
-                sb.AppendLine($"   原文：「{finding.Evidence}」");
+            {
+                // 云端同一处可能给两句原文（相邻句同款）；分行逐句引用，保证每句可精确匹配。
+                var quotes = finding.Evidence.Split(
+                    '\n',
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                );
+                foreach (var quote in quotes)
+                    sb.AppendLine($"   原文：「{quote}」");
+            }
             if (!string.IsNullOrWhiteSpace(finding.Suggestion))
                 sb.AppendLine($"   建议：{finding.Suggestion}");
             sb.AppendLine();
@@ -742,9 +756,9 @@ public sealed record DiagnoseWritingParams
     )]
     public string Mode { get; init; } = "quality";
 
-    [Description("去AI味报告最多展示几条（默认 3；FullReport=true 时忽略）")]
+    [Description("去AI味报告最多展示几条（默认 3）")]
     public int MaxFindings { get; init; } = 3;
 
-    [Description("去AI味是否展开全部问题（默认 false，只给 1-3 条可执行修复）")]
+    [Description("去AI味是否纳入不可执行项（X/H/C）；条数仍受 max-findings 限制")]
     public bool FullReport { get; init; }
 }

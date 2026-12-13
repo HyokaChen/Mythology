@@ -232,6 +232,33 @@ public sealed class PlotForecastBuilderTests
     }
 
     [Fact]
+    public void Obligations_FutureResolution_StaysOpenToday_PastResolutionCloses()
+    {
+        var future = Plotlines();
+        future[0].ResolvedAtChapterId = "ch8"; // 未来才解决，current=5
+        future[0].PlannedRevealChapterId = "ch6";
+        Assert.Contains(Build(plotlines: future).Obligations, o => o.PlotlineId == "p-bronze");
+
+        var past = Plotlines();
+        past[0].ResolvedAtChapterId = "ch4"; // 已解决
+        past[0].PlannedRevealChapterId = "ch6";
+        Assert.DoesNotContain(Build(plotlines: past).Obligations, o => o.PlotlineId == "p-bronze");
+    }
+
+    [Fact]
+    public void Obligations_MetMilestone_IsNotAnObligation()
+    {
+        var chapters = Chapters();
+        chapters[2].PlotlineIds = ["p-bronze"]; // 第3章已推进
+        var plotlines = Plotlines();
+        plotlines[0].PlannedRevealChapterId = "ch2"; // 计划已过，但已在第3章推进
+
+        var forecast = Build(chapters, plotlines: plotlines);
+
+        Assert.DoesNotContain(forecast.Obligations, o => o.PlotlineId == "p-bronze");
+    }
+
+    [Fact]
     public void Obligations_AdvanceOrders_ComeFromWrittenChapters()
     {
         var chapters = Chapters();

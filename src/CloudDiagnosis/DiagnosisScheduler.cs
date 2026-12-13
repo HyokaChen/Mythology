@@ -803,7 +803,7 @@ public sealed class DiagnosisScheduler(
         var orderById = input.Chapters.ToDictionary(c => c.Id, c => c.Order);
         foreach (var plotline in input.Novel.Plotlines)
         {
-            if (plotline.ResolvedAtChapterId is not null || plotline.PlannedRevealChapterId is null)
+            if (plotline.IsClosed || plotline.PlannedRevealChapterId is null)
                 continue;
             if (
                 orderById.TryGetValue(plotline.PlannedRevealChapterId, out var plannedOrder)
@@ -890,7 +890,14 @@ public sealed class DiagnosisScheduler(
                 .OrderByDescending(c => c.Order)
                 .Take(PreviousChapterWindow)
                 .OrderBy(c => c.Order)
-                .Select(c => new ChapterInput(c.Id, c.Order, c.Title, "previous", c.Content))
+                .Select(c => new ChapterInput(
+                    c.Id,
+                    c.Order,
+                    c.Title,
+                    "previous",
+                    c.Content,
+                    c.PlotlineIds
+                ))
                 .ToList();
             if (upstream.Count > 0)
                 context = context with
@@ -923,7 +930,14 @@ public sealed class DiagnosisScheduler(
             .OrderByDescending(c => c.Order)
             .Take(3)
             .OrderBy(c => c.Order)
-            .Select(c => new ChapterInput(c.Id, c.Order, c.Title, "previous", c.Content))
+            .Select(c => new ChapterInput(
+                c.Id,
+                c.Order,
+                c.Title,
+                "previous",
+                c.Content,
+                c.PlotlineIds
+            ))
             .ToList();
 
         return new HarnessRequest
@@ -947,7 +961,8 @@ public sealed class DiagnosisScheduler(
                     target.Order,
                     target.Title,
                     "target",
-                    target.Content ?? ""
+                    target.Content ?? "",
+                    target.PlotlineIds
                 ),
                 .. previous,
             ],

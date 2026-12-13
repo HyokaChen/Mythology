@@ -162,7 +162,8 @@ public sealed class EnhancementEngine
                     chapter.Order,
                     chapter.Title,
                     "target",
-                    chapter.Content
+                    chapter.Content,
+                    chapter.PlotlineIds
                 ),
             ],
             Context = HarnessContextBuilder.Build(novel, profile.Genre),

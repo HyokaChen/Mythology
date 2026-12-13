@@ -610,7 +610,9 @@ public sealed class RelationWriteThroughTests : IDisposable
 
         ch1 = await ReloadChapter("ch1");
         await ApplyAsync(ch1, Remove("resolves-at", false, EntityType.Plotline, "p1"));
-        Assert.Null((await ReloadPlotline("p1")).ResolvedAtChapterId);
+        var reopened = await ReloadPlotline("p1");
+        Assert.Null(reopened.ResolvedAtChapterId);
+        Assert.True(reopened.IsOpen); // 清空解决章必须能重开，Status 由 SavePlotline 派生
     }
 
     // ── 分卷：包含章节（替换 · 不重排）──────────────────────────────

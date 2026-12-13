@@ -681,8 +681,8 @@ public sealed class DiagnoseWritingToolCloudTests
         var report = Assert.IsType<DiagnosticReport>(result.Details);
         Assert.NotNull(report.DeAi);
         Assert.True(report.DeAi.CloudAuditAvailable);
-        Assert.Equal(4, report.DeAi.Findings.Count);
-        Assert.Equal(0, report.DeAi.SuppressedCount);
+        Assert.Equal(2, report.DeAi.Findings.Count);
+        Assert.Equal(2, report.DeAi.SuppressedCount);
         Assert.Equal("high", report.DeAi.RiskLevel);
         var text = result.Content[0].ToString();
         Assert.Contains("去 AI 味检测", text);
@@ -692,7 +692,7 @@ public sealed class DiagnoseWritingToolCloudTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_DeAiMode_FullReport_ExpandsAllFindings()
+    public async Task ExecuteAsync_DeAiMode_FullReport_StillHonorsMaxFindings()
     {
         var tool = new DiagnoseWritingTool(new StoreStub(), null, new StubHarness(DeAiResult(4)));
 
@@ -704,8 +704,8 @@ public sealed class DiagnoseWritingToolCloudTests
         );
 
         var report = Assert.IsType<DiagnosticReport>(result.Details);
-        Assert.Equal(4, report.DeAi!.Findings.Count);
-        Assert.Equal(0, report.DeAi.SuppressedCount);
+        Assert.Single(report.DeAi!.Findings);
+        Assert.Equal(3, report.DeAi.SuppressedCount);
     }
 
     [Fact]
@@ -757,6 +757,36 @@ public sealed class DiagnoseWritingToolCloudTests
         Assert.False(report.DeAi!.CloudAuditAvailable);
         Assert.Empty(report.DeAi.Findings);
         Assert.Contains("未完成检测", result.Content[0].ToString());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DeAiMode_CleanReport_IsAvailableWithoutFindings()
+    {
+        var harness = new StubHarness(
+            new HarnessResult
+            {
+                Status = "completed",
+                Capability = "fiction.story.check",
+                Result = JsonSerializer.Deserialize<JsonElement>(
+                    """
+                    {"schema-version":"4.0","identity":{"report-id":"f_0000000000000000","capability":"fiction.story.check","scope":"story","as-of":"ch1","generated-at":"2026-06-01T00:00:00+00:00","engine-version":"test-engine","ontology-version":"narrative-ontology/1.0"},"verdict":{"status":"pass","action":"proceed","label":"通过","confidence":0.9},"summary":"未发现文字问题。","score":{"value":100,"label":"content-quality","status":"provisional","scale":"0-100"},"findings":[],"strengths":null,"decision":null,"snapshot":null,"ontology":null,"extensions":null,"dimensions":{"humanizer":{"overall-score":100,"issues":[],"conclusion":"未发现文字问题。","strengths":[]}}}
+                    """
+                ),
+            }
+        );
+        var tool = new DiagnoseWritingTool(new StoreStub(), null, harness);
+
+        var result = await tool.ExecuteAsync(
+            "deai-clean",
+            DeAiParams(),
+            CancellationToken.None,
+            null
+        );
+
+        var report = Assert.IsType<DiagnosticReport>(result.Details);
+        Assert.True(report.DeAi!.CloudAuditAvailable);
+        Assert.Empty(report.DeAi.Findings);
+        Assert.Contains("未检测到高风险模板", result.Content[0].ToString());
     }
 
     [Fact]

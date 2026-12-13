@@ -312,10 +312,12 @@ public sealed class ManagePlotlineTool(INovelStore store, RetrievalKernel? kerne
         var lines = plotlines.Select(p =>
         {
             var status =
-                p.ResolvedAtChapterId != null
-                && chMap.TryGetValue(p.ResolvedAtChapterId, out var rn)
+                !p.IsClosed ? "进行中"
+                : p.ResolvedAtChapterId is { } resolvedId
+                && chMap.TryGetValue(resolvedId, out var rn)
                     ? $"已解决({rn})"
-                    : "进行中";
+                : p.Status == PlotlineStatus.Abandoned ? "已放弃"
+                : "已解决";
             return $"- {p.Name} (ID: {p.Id}, 类型: {p.Type}, {status})";
         });
         var text = plotlines.Count == 0 ? "暂无情节线" : string.Join("\n", lines);

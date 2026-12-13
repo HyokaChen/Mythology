@@ -1301,7 +1301,7 @@ public sealed class CompactionEngine(
         var scenes = await scenesTask;
         var characters = await charactersTask;
         var plotlines = await plotlinesTask;
-        var openPlotlines = plotlines.Where(p => p.ResolvedAtChapterId == null).ToList();
+        var openPlotlines = plotlines.Where(p => p.IsOpen).ToList();
         var locations = await locationsTask;
         var factions = await factionsTask;
         var items = await itemsTask;

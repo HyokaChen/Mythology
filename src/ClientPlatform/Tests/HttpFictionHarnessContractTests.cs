@@ -118,12 +118,19 @@ public sealed class HttpFictionHarnessContractTests
                     Output = "data",
                     Chapters =
                     [
-                        new ChapterInput("ch_1", 1, "第一章", "target", "正文内容"),
+                        new ChapterInput(
+                            "ch_1",
+                            1,
+                            "第一章",
+                            "target",
+                            "正文内容",
+                            ["pl_1", "pl_2"]
+                        ),
                         new ChapterInput("ch_2", 2, "第二章", "context", "更多内容"),
                     ],
                     Context = new AnalysisContextInput(
                         "previous",
-                        [new ChapterInput("ch_0", 0, "序章", "context", "前文")],
+                        [new ChapterInput("ch_0", 0, "序章", "context", "前文", ["pl_9"])],
                         ["林风"],
                         ["玄幻"],
                         [
@@ -140,7 +147,7 @@ public sealed class HttpFictionHarnessContractTests
                                 "握拳"
                             ),
                         ],
-                        [new CloudPlotlineInput("主线", "main", "ch2", "ch1")],
+                        [new CloudPlotlineInput("主线", "main", "ch2", "ch1", ["主线"], "pl_main")],
                         [new CloudItemInput("青云剑")],
                         "青云之路",
                         CharacterVersion: "cv-abc",
@@ -218,6 +225,10 @@ public sealed class HttpFictionHarnessContractTests
         Assert.Equal("第一章", first.GetProperty("title").GetString());
         Assert.Equal("target", first.GetProperty("role").GetString());
         Assert.Equal("正文内容", first.GetProperty("content").GetString());
+        Assert.Equal(
+            ["pl_1", "pl_2"],
+            first.GetProperty("plotline-ids").EnumerateArray().Select(e => e.GetString()).ToList()
+        );
 
         // context: 完整 AnalysisContextInput（旧字段 + 544a06d 结构化字段）
         var context = root.GetProperty("context");
@@ -225,6 +236,14 @@ public sealed class HttpFictionHarnessContractTests
         var prevChapters = context.GetProperty("previous-chapters");
         Assert.Equal(1, prevChapters.GetArrayLength());
         Assert.Equal("ch_0", prevChapters[0].GetProperty("client-chapter-ref").GetString());
+        Assert.Equal(
+            ["pl_9"],
+            prevChapters[0]
+                .GetProperty("plotline-ids")
+                .EnumerateArray()
+                .Select(e => e.GetString())
+                .ToList()
+        );
         Assert.Equal("林风", context.GetProperty("character-hints")[0].GetString());
         Assert.Equal("玄幻", context.GetProperty("plot-hints")[0].GetString());
 
@@ -248,6 +267,7 @@ public sealed class HttpFictionHarnessContractTests
         Assert.Equal(1, plotlines.GetArrayLength());
         Assert.Equal("主线", plotlines[0].GetProperty("name").GetString());
         Assert.Equal("main", plotlines[0].GetProperty("type").GetString());
+        Assert.Equal("pl_main", plotlines[0].GetProperty("id").GetString());
         Assert.Equal("ch2", plotlines[0].GetProperty("resolved-at-chapter-id").GetString());
         Assert.Equal("ch1", plotlines[0].GetProperty("planned-reveal-chapter-id").GetString());
 

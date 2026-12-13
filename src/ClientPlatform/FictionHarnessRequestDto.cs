@@ -68,6 +68,7 @@ public sealed class FictionHarnessRequestDto
                 Title = c.Title,
                 Role = c.Role,
                 Content = c.Content,
+                PlotlineIds = c.PlotlineIds,
             }),
             Context = request.Context is null
                 ? null
@@ -106,6 +107,9 @@ public sealed class ChapterDto
     public string Title { get; init; } = "";
     public string Role { get; init; } = "";
     public string Content { get; init; } = "";
+
+    /// <summary>本章细纲声明推进的情节线 ID（wire：plotline-ids）。</summary>
+    public IReadOnlyList<string>? PlotlineIds { get; init; }
 }
 
 public sealed class ContextDto

@@ -150,6 +150,97 @@ public sealed class OntologyHarnessPolicyTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ResolvedAt_WithoutResolvedStatus_DoesNotStall()
+    {
+        var (novel, chapter, scenes) = await SeedAsync();
+        await _store.SaveChapter(
+            new Chapter
+            {
+                Id = "ch2",
+                NovelId = novel.Id,
+                Title = "第二章",
+                Order = 2,
+                Content = "",
+            }
+        );
+        novel = (await _store.GetNovel(novel.Id))!;
+        novel.Plotlines =
+        [
+            new Plotline
+            {
+                Id = "p1",
+                NovelId = novel.Id,
+                Name = "主线",
+                ResolvedAtChapterId = "ch2",
+                Status = PlotlineStatus.Active,
+            },
+        ];
+        novel.Chapters[0].PlotlineIds = ["p1"]; // 第 1 章推进过
+        chapter.Order = 7;
+        chapter.PlotlineIds = [];
+
+        var result = await EvaluateAsync(novel, chapter, scenes, []);
+
+        Assert.DoesNotContain(result.Signals, s => s.Id == "stall.plotline:p1");
+    }
+
+    [Fact]
+    public async Task ResolvedAtCurrentChapter_AllowsReference()
+    {
+        var (novel, chapter, scenes) = await SeedAsync();
+        novel.Plotlines =
+        [
+            new Plotline
+            {
+                Id = "p1",
+                NovelId = novel.Id,
+                Name = "主线",
+                ResolvedAtChapterId = chapter.Id,
+                Status = PlotlineStatus.Active,
+            },
+        ];
+        novel.Chapters[0].PlotlineIds = ["p1"];
+        chapter.Order = 7;
+        chapter.PlotlineIds = ["p1"];
+
+        var result = await EvaluateAsync(novel, chapter, scenes, []);
+
+        Assert.DoesNotContain(result.Signals, s => s.Id == "drift.resolved-plotline:p1");
+    }
+
+    [Fact]
+    public async Task PendingStateChange_SatisfiesStateSignal()
+    {
+        var (novel, chapter, scenes) = await SeedAsync();
+        chapter.Content = new string('字', 900);
+        await _store.SaveEntityStateChanges(
+            novel.Id,
+            chapter.Id,
+            [
+                new EntityStateChange
+                {
+                    Id = "e1",
+                    NovelId = novel.Id,
+                    ChapterId = chapter.Id,
+                    TargetEntityType = EntityType.Character,
+                    TargetId = "lin",
+                    Aspect = EvolutionAspect.Status,
+                    FromSummary = "健康",
+                    ToSummary = "重伤",
+                    Summary = "受伤",
+                    Sequence = 1,
+                    Lifecycle = ChangeLifecycle.Pending,
+                },
+            ],
+            CancellationToken.None
+        );
+
+        var result = await EvaluateAsync(novel, chapter, scenes, []);
+
+        Assert.DoesNotContain(result.Signals, s => s.Id == $"stall.no-state-change:{chapter.Id}");
+    }
+
+    [Fact]
     public async Task HighAiBuzzDensity_ProducesQualitySignal()
     {
         var (novel, chapter, scenes) = await SeedAsync();

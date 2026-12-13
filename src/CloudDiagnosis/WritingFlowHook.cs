@@ -672,7 +672,7 @@ public sealed class WritingFlowHook(
     {
         // 优先级1：当前章是某 plotline 的计划回收章
         var matchingPlotline = novel.Plotlines.FirstOrDefault(p =>
-            p.ResolvedAtChapterId is null
+            p.IsOpen
             && p.PlannedRevealChapterId is not null
             && p.PlannedRevealChapterId == chapter.Id
         );
@@ -1269,7 +1269,7 @@ public sealed class WritingFlowHook(
         // 候选③：最沉睡暗线（未解决中计划揭示最早的一条；无计划则取首个）
         string? dormant = null;
         var openWithPlan = novel
-            .Plotlines.Where(p => p.ResolvedAtChapterId is null)
+            .Plotlines.Where(p => p.IsOpen)
             .OrderBy(p => orderOfPlanned(p))
             .FirstOrDefault();
         if (openWithPlan is not null)
@@ -1311,7 +1311,7 @@ public sealed class WritingFlowHook(
         {
             MaxChapterOrder = input.Chapters.Count == 0 ? 0 : input.Chapters.Max(c => c.Order),
             OpenPlotlines = input
-                .Novel.Plotlines.Where(p => p.ResolvedAtChapterId is null)
+                .Novel.Plotlines.Where(p => p.IsOpen)
                 .Select(p => new PlotlineFact(
                     p.Name,
                     p.PlannedRevealChapterId is not null

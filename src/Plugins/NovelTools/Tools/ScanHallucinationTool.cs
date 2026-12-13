@@ -180,7 +180,8 @@ public sealed class ScanHallucinationTool(
                     c.Order,
                     c.Title,
                     "main",
-                    c.Content
+                    c.Content,
+                    c.PlotlineIds
                 ))
                 .ToList(),
             Context = new AnalysisContextInput { Setup = setup, NovelTitle = novel.Title },

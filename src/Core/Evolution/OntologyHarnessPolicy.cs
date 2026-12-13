@@ -98,6 +98,8 @@ public static class OntologyHarnessPolicy
             .ToList();
 
         var chapterOrder = BuildChapterOrder(novel, chapter);
+        // 全部情节线已收口时无需扫描章节/场景引用（常见路径：写完的旧卷）。
+        Dictionary<string, int>? lastPlotlineOrders = null;
         var signals = new List<HarnessSignal>();
 
         // 规则偏差
@@ -353,37 +355,27 @@ public static class OntologyHarnessPolicy
             );
             if (plotline is null)
                 continue;
-            var plotlineStatus = ResolveStatus(
-                view,
-                EntityType.Plotline,
-                plotline.Id,
-                chapterOrder,
-                chapter.Order,
-                plotline.Status
-            );
             if (
-                (plotlineStatus is PlotlineStatus.Resolved or PlotlineStatus.Abandoned)
-                && !string.Equals(
-                    plotline.ResolvedAtChapterId,
-                    chapter.Id,
-                    StringComparison.Ordinal
-                )
+                !IsPlotlineClosedAsOf(plotline, chapterOrder, chapter.Order)
+                || string.Equals(plotline.ResolvedAtChapterId, chapter.Id, StringComparison.Ordinal)
             )
             {
-                signals.Add(
-                    new HarnessSignal(
-                        Id: $"drift.resolved-plotline:{plotline.Id}",
-                        Kind: HarnessSignalKind.Drift,
-                        Severity: HarnessSeverity.Warning,
-                        Title: $"本章推进了已{plotlineStatus}的情节线「{plotline.Name}」",
-                        Detail: "章节/场景仍引用该情节线",
-                        Prescription: "确认是否需要重新激活，或从本章引用中移除",
-                        SuggestedTool: "record_evolution",
-                        TargetEntityType: EntityType.Plotline,
-                        TargetId: plotline.Id
-                    )
-                );
+                continue;
             }
+            var closedWord = plotline.Status == PlotlineStatus.Abandoned ? "放弃" : "解决";
+            signals.Add(
+                new HarnessSignal(
+                    Id: $"drift.resolved-plotline:{plotline.Id}",
+                    Kind: HarnessSignalKind.Drift,
+                    Severity: HarnessSeverity.Warning,
+                    Title: $"本章推进了已{closedWord}的情节线「{plotline.Name}」",
+                    Detail: "章节/场景仍引用该情节线",
+                    Prescription: "确认是否需要重新激活，或从本章引用中移除",
+                    SuggestedTool: "record_evolution",
+                    TargetEntityType: EntityType.Plotline,
+                    TargetId: plotline.Id
+                )
+            );
         }
 
         // 未登记死亡（正文检测的特例）
@@ -445,20 +437,15 @@ public static class OntologyHarnessPolicy
         // 卡顿：情节线停转
         foreach (var plotline in novel.Plotlines)
         {
-            var plotlineStatus = ResolveStatus(
-                view,
-                EntityType.Plotline,
-                plotline.Id,
-                chapterOrder,
-                chapter.Order,
-                plotline.Status
-            );
-            if (plotlineStatus is PlotlineStatus.Resolved or PlotlineStatus.Abandoned)
+            if (IsPlotlineClosedAsOf(plotline, chapterOrder, chapter.Order))
             {
                 continue;
             }
-            var lastOrder = LastPlotlineOrder(novel, plotline.Id, chapter.Order);
-            if (lastOrder is null || chapter.Order - lastOrder.Value < options.StallWindow)
+            lastPlotlineOrders ??= BuildLastPlotlineOrders(novel, chapterOrder, chapter.Order);
+            if (
+                !lastPlotlineOrders.TryGetValue(plotline.Id, out var lastOrder)
+                || chapter.Order - lastOrder < options.StallWindow
+            )
             {
                 continue;
             }
@@ -467,14 +454,15 @@ public static class OntologyHarnessPolicy
                     Id: $"stall.plotline:{plotline.Id}",
                     Kind: HarnessSignalKind.Stall,
                     Severity: HarnessSeverity.Warning,
-                    Title: $"情节线「{plotline.Name}」已 {chapter.Order - lastOrder.Value} 章未推进",
+                    Title: $"情节线「{plotline.Name}」已 {chapter.Order - lastOrder} 章未推进",
                     Detail: "最近窗口内没有章节/场景推进该情节线",
-                    Prescription: "安排一次推进/揭示，或标记已解决",
+                    Prescription: "在本章挂上该情节线，或标记已解决",
                     SuggestedTool: "advance_plotline",
                     SuggestedArgs: new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["novel-id"] = novel.Id,
                         ["plotline-id"] = plotline.Id,
+                        ["chapter-id"] = chapter.Id,
                     },
                     TargetEntityType: EntityType.Plotline,
                     TargetId: plotline.Id
@@ -499,10 +487,9 @@ public static class OntologyHarnessPolicy
         }
 
         // 卡顿：本章无状态记录
-        if (
-            chapter.Content.Length > 800
-            && view.GetChapterCommittedStateChanges(chapter.Id).Count == 0
-        )
+        // 草稿章的登记是 Pending（发布后才生效）；这里统计“已登记”，否则刚 record_evolution
+        // 完也照样提示，逼模型反复登记。
+        if (chapter.Content.Length > 800 && view.GetChapterStateChanges(chapter.Id).Count == 0)
         {
             signals.Add(
                 new HarnessSignal(
@@ -723,34 +710,59 @@ public static class OntologyHarnessPolicy
             yield return (EntityType.Plotline, id);
     }
 
-    private static int? LastPlotlineOrder(Novel novel, string plotlineId, int currentOrder)
+    /// <summary>
+    /// 每条情节线在本章（含）之前的最后章序：章节引用与场景引用一次扫描。
+    /// 原实现按线逐个扫全书，且每线都重建一次 Id→Order 映射（O(P×C)）。
+    /// </summary>
+    private static Dictionary<string, int> BuildLastPlotlineOrders(
+        Novel novel,
+        IReadOnlyDictionary<string, int> chapterOrder,
+        int currentOrder
+    )
     {
-        int? last = null;
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var chapter in novel.Chapters)
         {
-            if (
-                chapter.Order <= currentOrder
-                && chapter.PlotlineIds.Contains(plotlineId, StringComparer.Ordinal)
-            )
-            {
-                last = last is null ? chapter.Order : Math.Max(last.Value, chapter.Order);
-            }
+            if (chapter.Order > currentOrder)
+                continue;
+            foreach (var id in chapter.PlotlineIds)
+                Bump(id, chapter.Order);
         }
-        var orders = novel
-            .Chapters.GroupBy(c => c.Id, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Order, StringComparer.Ordinal);
         foreach (var scene in novel.Scenes)
         {
             if (
-                scene.ChapterId is { } chapterId
-                && orders.TryGetValue(chapterId, out var order)
-                && order <= currentOrder
-                && scene.PlotlineIds.Contains(plotlineId, StringComparer.Ordinal)
+                scene.ChapterId is not { } chapterId
+                || !chapterOrder.TryGetValue(chapterId, out var order)
+                || order > currentOrder
             )
-            {
-                last = last is null ? order : Math.Max(last.Value, order);
-            }
+                continue;
+            foreach (var id in scene.PlotlineIds)
+                Bump(id, order);
         }
         return last;
+
+        void Bump(string id, int order)
+        {
+            if (!last.TryGetValue(id, out var previous) || order > previous)
+                last[id] = order;
+        }
+    }
+
+    /// <summary>
+    /// 情节线在“当前章”时是否已收口：解决章 ≤ 当前章，或显式已解决/放弃。
+    /// 解决章解析不到（章节被删）按已收口处理，不制造假警告。
+    /// </summary>
+    private static bool IsPlotlineClosedAsOf(
+        Plotline plotline,
+        IReadOnlyDictionary<string, int> chapterOrder,
+        int currentOrder
+    )
+    {
+        if (plotline.Status == PlotlineStatus.Abandoned)
+            return true;
+        if (!string.IsNullOrEmpty(plotline.ResolvedAtChapterId))
+            return !chapterOrder.TryGetValue(plotline.ResolvedAtChapterId, out var order)
+                || order <= currentOrder;
+        return plotline.Status == PlotlineStatus.Resolved;
     }
 }

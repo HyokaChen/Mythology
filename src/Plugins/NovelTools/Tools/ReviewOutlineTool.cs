@@ -214,7 +214,8 @@ public sealed class ReviewOutlineTool(INovelStore store, IFictionHarnessClient? 
                     p.Type.ToString().ToLowerInvariant(),
                     p.ResolvedAtChapterId,
                     p.PlannedRevealChapterId,
-                    p.ReferenceNames
+                    p.ReferenceNames,
+                    p.Id
                 ))
                 .ToArray(),
             Characters: characters

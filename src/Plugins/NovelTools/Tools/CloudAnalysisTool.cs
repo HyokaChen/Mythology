@@ -95,7 +95,8 @@ public abstract class CloudAnalysisTool<TParams, TDetails>(
                                 c.Order,
                                 c.Title,
                                 index == 0 ? "target" : "context",
-                                c.Content
+                                c.Content,
+                                c.PlotlineIds
                             )
                     )
                     .ToList(),

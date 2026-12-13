@@ -349,9 +349,7 @@ public static class CascadePlanner
         // 5. 可选：仍有未解决且本章推进的情节线 → 放弃
         foreach (
             var plotline in novel.Plotlines.Where(p =>
-                p.Status == PlotlineStatus.Active
-                && p.ResolvedAtChapterId is null
-                && change.PlotlineIds.Contains(p.Id, StringComparer.Ordinal)
+                p.IsOpen && change.PlotlineIds.Contains(p.Id, StringComparer.Ordinal)
             )
         )
         {

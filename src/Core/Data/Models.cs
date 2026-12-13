@@ -283,6 +283,17 @@ public class Plotline : Entity
 
     /// <summary>情节线状态（Active/Resolved/Abandoned）。</summary>
     public PlotlineStatus Status { get; set; } = PlotlineStatus.Active;
+
+    /// <summary>
+    /// 已收口：显式已解决/放弃，或已登记解决章节。解决章节是带时间的主入口，
+    /// Status 是可独立设置的终态；两者任一命中都算关闭（harness/推演/UI 同一判定）。
+    /// </summary>
+    public bool IsClosed =>
+        !string.IsNullOrEmpty(ResolvedAtChapterId)
+        || Status is PlotlineStatus.Resolved or PlotlineStatus.Abandoned;
+
+    /// <summary>仍开放（未收口）。</summary>
+    public bool IsOpen => !IsClosed;
 }
 
 /// <summary>组织/派系实体。</summary>

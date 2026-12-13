@@ -7,7 +7,8 @@ namespace CloudDiagnosis;
 
 /// <summary>
 /// 章节集指纹（幂等键共用收口）：target + 最近 ≤3 章 previous 的确定性摘要。
-/// 长度前缀避免拼接歧义；含 ClientChapterRef/Order/Role 覆盖章节排序与角色变化。
+/// 长度前缀避免拼接歧义；含 ClientChapterRef/Order/Role 覆盖章节排序与角色变化，
+/// 含 plotline-ids 覆盖“只改细纲情节线、不改正文”的请求（否则命中旧幂等结果）。
 /// DiagnosisScheduler 与 ContextSnapshotCache 两侧同式——前文改写（目标章未动）→ 新键。
 /// </summary>
 internal static class ChapterSetFingerprint
@@ -18,7 +19,8 @@ internal static class ChapterSetFingerprint
         var payload = string.Join(
             '\n',
             chapters.Select(c =>
-                $"{c.ClientChapterRef}:{c.Order}:{c.Role}:{c.Content.Length}:{c.Content}"
+                $"{c.ClientChapterRef}:{c.Order}:{c.Role}:{c.Content.Length}:"
+                + $"{string.Join(",", c.PlotlineIds ?? [])}:{c.Content}"
             )
         );
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));

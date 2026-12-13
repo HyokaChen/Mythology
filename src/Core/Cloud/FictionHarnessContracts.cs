@@ -127,7 +127,9 @@ public sealed record ChapterInput(
     int Order,
     string Title,
     string Role,
-    string Content
+    string Content,
+    // 本章细纲声明推进的情节线 ID（云端剧情账本按 ID 判推进；缺省回落正文关键词）。
+    IReadOnlyList<string>? PlotlineIds = null
 );
 
 public sealed record AnalysisContextInput(
@@ -189,7 +191,9 @@ public sealed record CloudPlotlineInput(
     string? ResolvedAtChapterId = null,
     string? PlannedRevealChapterId = null,
     /// <summary>正文引用词（线名是标签，正文不字面出现）；云端"线推进"按 名字 ∪ 引用词 命中。</summary>
-    IReadOnlyList<string>? References = null
+    IReadOnlyList<string>? References = null,
+    // 本地情节线 ID：章节 plotline-ids 与它配对，账本按 ID 判推进。
+    string Id = ""
 );
 
 /// <summary>物品输入 — 云端 PowerSystemAnalyzer 统计物品数量。</summary>
