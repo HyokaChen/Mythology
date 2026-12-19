@@ -233,8 +233,20 @@ public sealed class SessionEngine(
         {
             var novelId = agent.CurrentNovelId ?? "";
             var newCount = messages.Count;
-            if (newCount <= _persistedMessageCount)
+            if (newCount == _persistedMessageCount)
                 return;
+            if (newCount < _persistedMessageCount)
+            {
+                // 上下文被整体替换（回退/恢复）后游标必须跟随，否则后续消息永远被
+                // `newCount <= _persistedMessageCount` 静默跳过，造成整段历史丢失。
+                log.LogWarning(
+                    "persist: message list shrank {Before} -> {After}; resetting persisted cursor",
+                    _persistedMessageCount,
+                    newCount
+                );
+                _persistedMessageCount = newCount;
+                return;
+            }
 
             var newMessages = new LlmChatMessage[newCount - _persistedMessageCount];
             for (var i = 0; i < newMessages.Length; i++)
@@ -414,7 +426,6 @@ public sealed class SessionEngine(
     {
         SaveCurrentSessionTodos();
         _sessionId = Guid.NewGuid().ToString("N")[..12];
-        agent.SessionId = _sessionId;
         todoStore.Reset();
         agent.ReplaceMessages([]);
         agent.SetContextWindowState(ContextWindowState.First);
@@ -425,7 +436,10 @@ public sealed class SessionEngine(
         _noteScanIndex = 0;
         _lastExploreDetails = null;
         _inputHistory.Clear();
+        _autoContinueCount = 0;
+        _lastRollReason = null;
         AssertOrderInvariant();
+        Activate();
     }
 
     /// <summary>保存当前会话 Todo 快照（切换会话前由宿主调用）。</summary>
@@ -457,8 +471,9 @@ public sealed class SessionEngine(
     /// <summary>切换到已有会话：恢复 UI 消息/LLM 上下文/增量状态/输入历史/任务/变体组。</summary>
     public async Task SwitchToAsync(string sessionId, string novelId)
     {
-        SaveCurrentSessionTodos();
-
+        // 共享 TodoStore 此刻承载的是「当前活跃会话」的任务；宿主在切换前已
+        // SaveTodos 落盘。这里不能再向本引擎的旧 _sessionId 保存，否则会把
+        // 另一个会话的任务清单覆盖进目标会话的快照文件。
         var session = await store.GetSession(sessionId);
         if (session is null)
         {
@@ -470,7 +485,6 @@ public sealed class SessionEngine(
         }
 
         _sessionId = session.Id;
-        agent.SessionId = _sessionId;
         agent.CurrentNovelId = novelId;
         _sessionPersistenceFaulted = false;
         LoadSessionTodosOrEmpty(_sessionId);
@@ -483,6 +497,9 @@ public sealed class SessionEngine(
         var (nextOrder, lastEntryId) = await store.GetSessionMetadataAsync(_sessionId);
         _nextOrder = nextOrder;
         _persistedMessageCount = agent.State.Messages.Count;
+        _noteScanIndex = agent.State.Messages.Count;
+        _autoContinueCount = 0;
+        _lastRollReason = null;
         AssertOrderInvariant();
         _lastParentEntryId = lastEntryId;
 
@@ -506,6 +523,7 @@ public sealed class SessionEngine(
     /// <summary>把 ConversationLoop 的每轮持久化回调指向本引擎（切换对话后必须调用）。</summary>
     public void Activate()
     {
+        agent.SessionId = _sessionId;
         agent.OnMessagesReady = PersistReadyMessagesAsync;
 
         // ★ 上下文接续：换页请求交给 Host 执行（写 window 条目 + 清空模型侧 + 记账）。

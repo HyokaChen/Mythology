@@ -132,7 +132,14 @@ public sealed class ConversationLoop(
     // 压缩/恢复后 EntryId 不变 → ref 跨压缩稳定；无 provider 时退回按序编号（每轮从 0）。
     private readonly Dictionary<string, int> _refByEntryId = [];
 
-    // 每轮消息就绪时的持久化回调（TuiApp 注册，用于及时写入 FileSessionStore，不等 Agent loop 停止）
+    // 每轮消息就绪时的持久化回调（宿主按当前会话注册，用于及时写入 FileSessionStore，不等 Agent loop 停止）。
+    // 宿主的回调随会话切换而变（Desktop 每个对话一个 SessionEngine），不能只在循环创建时快照一次。
+    private Func<IReadOnlyList<ChatMessage>, CancellationToken, Task>? CurrentOnMessagesReady =>
+        agent?.OnMessagesReady ?? onMessagesReady;
+
+    private Func<string, CancellationToken, Task<bool>>? CurrentOnNewContextRequested =>
+        agent?.OnNewContextRequested ?? onNewContextRequested;
+
     private int _nextMsgRef = 1;
 
     /// <summary>
@@ -393,7 +400,7 @@ public sealed class ConversationLoop(
     {
         if (_contextManagement is not { Mode: ContextMode.Continuation })
             return false;
-        if (onNewContextRequested is null || _autoRollClaimed)
+        if (CurrentOnNewContextRequested is null || _autoRollClaimed)
             return false;
         if (stabilityMonitor is not { IsFrozen: false } || _persistedMessages.Count == 0)
             return false;
@@ -427,7 +434,7 @@ public sealed class ConversationLoop(
 
         if (pending is not null)
         {
-            if (onNewContextRequested is not null)
+            if (CurrentOnNewContextRequested is not null)
                 _rollAfterRun = pending;
             return;
         }
@@ -447,12 +454,13 @@ public sealed class ConversationLoop(
     {
         var reason = _rollAfterRun;
         _rollAfterRun = null;
-        if (reason is null || onNewContextRequested is null)
+        var onNewContext = CurrentOnNewContextRequested;
+        if (reason is null || onNewContext is null)
             return;
 
         try
         {
-            await onNewContextRequested(reason, ct);
+            await onNewContext(reason, ct);
         }
         catch (Exception ex)
         {
@@ -604,10 +612,11 @@ public sealed class ConversationLoop(
     /// </summary>
     private async Task<bool> NotifyMessagesReadyAsync(CancellationToken ct)
     {
-        if (onMessagesReady is null)
+        var handler = CurrentOnMessagesReady;
+        if (handler is null)
             return false;
 
-        await onMessagesReady(_persistedMessages, ct);
+        await handler(_persistedMessages, ct);
         return true;
     }
 

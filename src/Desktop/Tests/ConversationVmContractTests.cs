@@ -1608,6 +1608,11 @@ public sealed class ConversationVmContractTests
         Assert.Equal(firstEntryId, first.EntryId);
     }
 
+    /// <summary>
+    /// 多对话共享同一个 Agent：新建对话会改写共享 Agent 的 SessionId。切回缓存会话
+    /// 激活引擎时必须把 SessionId 同步回本会话，否则 Todo 快照等按 agent.SessionId
+    /// 落盘的消费者会写进别的会话。
+    /// </summary>
     [Fact]
     public async Task RetryFromUserMessage_KeepsEarlierTurns_WhenTargetingSecondUser()
     {
@@ -1759,6 +1764,7 @@ public sealed class ConversationVmContractTests
         private readonly SessionEngine _engine;
         private readonly DesktopAgentBridge _bridge;
         private readonly FileSessionStore _store;
+        private readonly TodoStore _todos = new();
 
         public ConfigStore ConfigStore { get; }
 
@@ -1767,6 +1773,7 @@ public sealed class ConversationVmContractTests
             var root = Path.Combine(_base, "novels");
             NovelsRoot = root;
             var storeDir = Path.Combine(_base, "store");
+            TodoRoot = Path.Combine(_base, "todos");
             Directory.CreateDirectory(root);
             Directory.CreateDirectory(storeDir);
 
@@ -1781,12 +1788,26 @@ public sealed class ConversationVmContractTests
                 _bridge,
                 _store,
                 _novelStore,
-                new TodoStore(),
+                _todos,
                 new ContextTokenCalibrator(),
                 ConfigStore,
-                NullLogger.Instance
+                NullLogger.Instance,
+                todoRoot: TodoRoot
             );
         }
+
+        /// <summary>与主引擎共享 Agent/Store/TodoStore 的第二个对话引擎（模拟 Desktop 多对话）。</summary>
+        public SessionEngine CreateEngine() =>
+            new(
+                _bridge,
+                _store,
+                _novelStore,
+                _todos,
+                new ContextTokenCalibrator(),
+                ConfigStore,
+                NullLogger.Instance,
+                todoRoot: TodoRoot
+            );
 
         public Agent Agent { get; }
 
@@ -1795,6 +1816,8 @@ public sealed class ConversationVmContractTests
         public INovelStore NovelStore => _novelStore;
         public FileSessionStore Store => _store;
         public string StoreDir { get; }
+
+        public string TodoRoot { get; }
 
         public string NovelsRoot { get; }
 

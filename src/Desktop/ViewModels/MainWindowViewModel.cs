@@ -2171,17 +2171,18 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         // 最近会话对象已经带着标题：先立即展示，避免等磁盘索引刷新时残留上一个标题。
         SetConversationTitle(session.Title);
-        if (_activeVms.TryGetValue(session.Id, out var existing))
-        {
-            SwitchToConversationAsync(existing);
-        }
-        else
-        {
-            var vm = CreateConversationVm();
-            await vm.LoadConversationAsync(session.Id);
-            _activeVms[vm.CurrentConversationId] = vm;
-            SwitchToConversationAsync(vm);
-        }
+        // 缓存的 VM 持有旧会话的引擎状态（_persistedMessageCount / 上下文字段 /
+        // 输入历史），而共享 Agent 已被最近一次切换改写成别的会话上下文。
+        // 每次切回都必须按磁盘状态完整重载，否则新消息会被增量游标静默跳过，
+        // 实时气泡拿不到 EntryId，编辑/重试随即找不到目标。
+        var vm = _activeVms.TryGetValue(session.Id, out var existing)
+            ? existing
+            : CreateConversationVm();
+        if (!string.IsNullOrEmpty(session.NovelId))
+            vm.CurrentNovelId = session.NovelId;
+        await vm.LoadConversationAsync(session.Id);
+        _activeVms[vm.CurrentConversationId] = vm;
+        SwitchToConversationAsync(vm);
     }
 
     /// <summary>新建对话（会话管理器首行的同步入口）。</summary>
