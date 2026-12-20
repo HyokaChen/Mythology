@@ -82,6 +82,8 @@ public sealed class ConversationLoop(
     private int _stabilityOverrides;
 
     private string? _lastToolsSignature;
+    private string? _lastVsaPrompt;
+    private IHolographicEngine? _lastVsaEngine;
 
     // Conversation 是 runtime 的 source of truth
     private Conversation? _conversation;
@@ -3182,18 +3184,27 @@ public sealed class ConversationLoop(
         // System prompt = 预计算骨架 + 用户自定义/小说上下文 + 动态工具目录
         // 骨架（角色定义→交互规范→写作流程→去AI味）只计算一次
         // 用户自定义放最后（LLM recency bias，上下文信息更有效）
-        conversation.AddSystemMessage(BuildSystemMessageWithDirectory(_systemPrompt));
+        var systemMessage = BuildSystemMessageWithDirectory(_systemPrompt);
+        conversation.AddSystemMessage(systemMessage);
 
         // ── 注册系统提示词为 VSA 不变量（上下文漂移检测） ──
-        if (holographicEngine is not null)
+        // /new 会重建 Conversation 但提示词通常没变；VSA 编码是 O(trigram × dimension)，
+        // 相同提示词直接复用已注册不变量，避免每次新建对话都在 UI 线程重算。
+        if (
+            holographicEngine is not null
+            && (
+                !ReferenceEquals(_lastVsaEngine, holographicEngine)
+                || !string.Equals(_lastVsaPrompt, systemMessage, StringComparison.Ordinal)
+            )
+        )
         {
             try
             {
                 var key = holographicEngine.EncodeText("system_prompt");
-                var val = holographicEngine.EncodeText(
-                    BuildSystemMessageWithDirectory(_systemPrompt)
-                );
+                var val = holographicEngine.EncodeText(systemMessage);
                 holographicEngine.RegisterInvariant("system_prompt", key, val);
+                _lastVsaEngine = holographicEngine;
+                _lastVsaPrompt = systemMessage;
             }
             catch
             {
