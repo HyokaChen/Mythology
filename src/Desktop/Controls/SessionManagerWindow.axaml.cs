@@ -89,7 +89,11 @@ public partial class SessionManagerWindow : Window
                 e.Handled = true;
             }
         };
-        Opened += (_, _) => SearchBox.Focus();
+        // 打开时焦点必须落在搜索框：回车走「打开当前会话」，绝不能激活列表上方的
+        // 「新建对话」按钮。AttachedToVisualTree 覆盖真实 macOS 窗口的激活前态，
+        // Opened 的 Input 队列兜底处理挂载后仍有布局/激活抢占焦点的情况。
+        SearchBox.AttachedToVisualTree += (_, _) => FocusSearch();
+        Opened += (_, _) => Dispatcher.UIThread.Post(FocusSearch, DispatcherPriority.Input);
 
         _ = LoadAsync();
     }

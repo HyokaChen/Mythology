@@ -2233,7 +2233,14 @@ public sealed class MainWindowViewModel : ViewModelBase
     /// <summary>新建对话（会话管理器首行的同步入口）。</summary>
     private void NewConversation() => NewConversationCommand.Execute().Subscribe();
 
-    private async Task NewConversationAsync(bool savePreviousTodos = true)
+    private Task NewConversationAsync(bool savePreviousTodos = true) =>
+        _newConversationTransition
+            ? Task.CompletedTask
+            : RunConversationSwitchAsync("新建对话", () =>
+                NewConversationCoreAsync(savePreviousTodos)
+            );
+
+    private async Task NewConversationCoreAsync(bool savePreviousTodos)
     {
         var previousVm = ActiveConversationVm;
         // 任务快照是同步磁盘写；先启动后台保存，新空对话仍立即绑定到 UI。
@@ -2293,7 +2300,10 @@ public sealed class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// 恢复小说最新会话（含 --session 启动直达）；无会话时留空（新对话由调用方处理）。
     /// </summary>
-    private async Task RestoreLatestSessionForNovelAsync(string novelId)
+    private Task RestoreLatestSessionForNovelAsync(string novelId) =>
+        RunConversationSwitchAsync("恢复会话", () => RestoreLatestSessionCoreAsync(novelId));
+
+    private async Task RestoreLatestSessionCoreAsync(string novelId)
     {
         var sessions = await _sessionStore.GetSessions(novelId);
         var target = Program.StartupSessionId is { } sid
@@ -2305,12 +2315,12 @@ public sealed class MainWindowViewModel : ViewModelBase
             await _bridge.StopAsync();
             SaveActiveTodos();
 
-            if (!_activeVms.TryGetValue(target.Id, out var vm))
-            {
-                vm = CreateConversationVm();
-                await vm.LoadConversationAsync(target.Id);
-                _activeVms[vm.CurrentConversationId] = vm;
-            }
+            var vm = _activeVms.TryGetValue(target.Id, out var existing)
+                ? existing
+                : CreateConversationVm();
+            vm.CurrentNovelId = string.IsNullOrEmpty(target.NovelId) ? novelId : target.NovelId;
+            await vm.LoadConversationAsync(target.Id);
+            _activeVms[vm.CurrentConversationId] = vm;
             SwitchToConversationAsync(vm);
         }
         else

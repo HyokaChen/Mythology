@@ -1614,6 +1614,122 @@ public sealed class ConversationVmContractTests
     /// 落盘的消费者会写进别的会话。
     /// </summary>
     [Fact]
+    public async Task Activate_AfterAnotherSession_ReassignsSharedAgentSession()
+    {
+        using var h = new Harness();
+        h.Engine.NewSession();
+        var sessionA = h.Engine.SessionId;
+        var other = h.CreateEngine();
+        other.NewSession();
+
+        Assert.Equal(other.SessionId, h.Agent.SessionId);
+
+        h.Engine.Activate();
+
+        Assert.Equal(sessionA, h.Agent.SessionId);
+    }
+
+    /// <summary>
+    /// ConversationLoop 创建时捕获的持久化回调必须随会话切换动态解析当前引擎。
+    /// 修复前：A→B 切换后 loop 仍调用 B 引擎的 PersistReadyMessagesAsync，B 会把
+    /// A 的上下文按自己的游标写进 B 的 JSONL，A 的实时气泡拿不到 EntryId。
+    /// </summary>
+    [Fact]
+    public async Task RunPrompt_AfterSessionSwitch_PersistsThroughCurrentEngineSession()
+    {
+        using var h = new Harness();
+        h.Agent.TornadoApi = new TornadoApi();
+
+        h.Engine.NewSession();
+        var sessionA = h.Engine.SessionId;
+        h.Agent.AppendMessage(new LlmChatMessage(ChatMessageRoles.User, "第一问"));
+        h.Agent.AppendMessage(new LlmChatMessage(ChatMessageRoles.Assistant, "第一答"));
+        Assert.True(await h.Engine.TryPersistNewMessagesAsync());
+
+        var engineB = h.CreateEngine();
+        engineB.NewSession();
+        var sessionB = engineB.SessionId;
+        engineB.Activate();
+        using (var initCts = new CancellationTokenSource())
+        {
+            engineB.UserMessagePersisted += (_, _) => initCts.Cancel();
+            try
+            {
+                await h.Agent.Prompt("初始化循环", initCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // 预期：落盘后取消，仅用于创建绑定 B 引擎的 ConversationLoop。
+            }
+        }
+        Assert.Contains(await h.Store.GetActiveMessages(sessionB), m => m.Content == "初始化循环");
+
+        await h.Engine.SwitchToAsync(sessionA, h.Agent.CurrentNovelId ?? "");
+        h.Engine.Activate();
+
+        var persisted = false;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        h.Engine.UserMessagePersisted += (content, _) =>
+        {
+            if (content != "第二问")
+                return;
+            persisted = true;
+            cts.Cancel();
+        };
+        await h.Engine.RunPromptAsync("第二问", cts.Token);
+
+        Assert.True(persisted, "切回后的用户消息必须由当前会话引擎落盘并触发 EntryId 绑定");
+        Assert.Contains(await h.Store.GetActiveMessages(sessionA), m => m.Content == "第二问");
+        Assert.DoesNotContain(await h.Store.GetActiveMessages(sessionB), m =>
+            m.Content == "第二问"
+        );
+    }
+
+    /// <summary>
+    /// 「打开时冒出未命名对话 → 切回缓存会话 → 编辑重试」：新对话的 NewSession 会清空
+    /// 共享 Agent 上下文并改 SessionId；切回时只 Activate 不重载会让游标/EntryId 全部错位，
+    /// 编辑按过期序号回退找不到可重试用户消息、新消息静默不入库。
+    /// </summary>
+    [Fact]
+    public async Task ReloadCachedVm_AfterNewSessionWipedSharedAgent_EditRetriesPersistedEntry()
+    {
+        using var h = new Harness();
+        await SeedConversationAsync(h);
+        var sessionA = h.Engine.SessionId;
+        var vm = h.CreateVm();
+        await vm.LoadConversationAsync(sessionA);
+
+        // 模拟弹出「未命名对话」：共享 Agent 被清空、SessionId 改到新会话。
+        var untitled = h.CreateEngine();
+        untitled.NewSession();
+        Assert.NotEqual(sessionA, h.Agent.SessionId);
+        Assert.Empty(h.Agent.State.Messages);
+
+        // 切回缓存 VM：宿主现在总是完整重载（上下文 / 游标 / UI 消息 / EntryId）。
+        await vm.LoadConversationAsync(sessionA);
+        Assert.Equal(sessionA, h.Agent.SessionId);
+        var users = vm.Messages.Where(m => m.Sender == MessageSender.User).ToList();
+        Assert.Equal(2, users.Count);
+        Assert.All(users, user => Assert.False(string.IsNullOrEmpty(user.EntryId)));
+
+        // 重新加载也会清掉上一轮残留的忙碌/编辑状态。
+        vm.SetProcessing(true);
+        await vm.LoadConversationAsync(sessionA);
+        Assert.False(vm.IsBusy);
+
+        var secondUser = vm.Messages.Where(m => m.Sender == MessageSender.User).ElementAt(1);
+        var started = await RetryEditedAndCancelAfterPersistAsync(
+            h,
+            1,
+            "第二问-改",
+            secondUser.EntryId
+        );
+
+        Assert.True(started, "切回后的缓存会话必须能用 EntryId 命中可重试用户消息");
+        Assert.Contains(await h.Store.GetActiveMessages(sessionA), m => m.Content == "第二问-改");
+    }
+
+    [Fact]
     public async Task RetryFromUserMessage_KeepsEarlierTurns_WhenTargetingSecondUser()
     {
         using var h = new Harness();
