@@ -211,6 +211,65 @@ public sealed class SessionManagerLayoutTests
         });
     }
 
+    /// <summary>
+    /// 打开会话管理器后焦点必须在搜索框：回车打开「当前」会话，绝不能误触列表上方的
+    /// 「新建对话」按钮（用户报障：打开时突然冒出未命名对话）。
+    /// </summary>
+    [Fact]
+    public void Enter_OnOpen_OpensCurrentSession_AndFocusesSearch()
+    {
+        Ui.Run(() =>
+        {
+            string? openedId = null;
+            var openCalls = 0;
+            var newCalls = 0;
+            var window = new SessionManagerWindow(
+                loader: () =>
+                    Task.FromResult(
+                        new List<AgentSession>
+                        {
+                            new() { Id = "s1", Title = "当前会话" },
+                            new() { Id = "s2", Title = "旧会话" },
+                        }
+                    ),
+                onOpen: session =>
+                {
+                    openedId = session.Id;
+                    openCalls++;
+                },
+                onDelete: _ => Task.CompletedTask,
+                currentSessionId: "s1",
+                onNewSession: () => newCalls++
+            );
+            window.Show();
+            try
+            {
+                var list = window.FindControl<ListBox>("SessionList")!;
+                var search = window.FindControl<TextBox>("SearchBox")!;
+                for (var i = 0; i < 50 && list.ItemCount != 2; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                Assert.Equal(2, list.ItemCount);
+                Assert.Equal(0, list.SelectedIndex);
+                Pump(window);
+                Assert.True(search.IsFocused, "打开会话管理器后焦点应落在搜索框");
+
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal("s1", openedId);
+                Assert.Equal(1, openCalls);
+                Assert.Equal(0, newCalls);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     private static void Pump(Window window)
     {
         for (var i = 0; i < 20; i++)

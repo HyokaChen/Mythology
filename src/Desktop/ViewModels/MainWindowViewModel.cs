@@ -58,6 +58,14 @@ public sealed class MainWindowViewModel : ViewModelBase
     private readonly VariantEffectExecutor _variantEffectExecutor;
     private readonly Dictionary<string, ConversationViewModel> _activeVms = [];
 
+    /// <summary>
+    /// 会话切换闸门（新建 / 打开 / 恢复 / 删除共用）。
+    /// 每次切换都会改写共享 Agent 的 SessionId、上下文与持久化回调；异步切换收尾若与下一次
+    /// 切换交错，就会把 Agent 重新绑到已经离开的会话（用户见过「未命名对话一闪 → 切回 →
+    /// 后续消息不入库、编辑重试找不到目标」）。串行化后最后一次请求总是完整落地。
+    /// </summary>
+    private readonly SemaphoreSlim _conversationSwitchGate = new(1, 1);
+
     /// <summary>新建对话切换期间丢弃旧 turn 的迟到 UI 事件；等新 VM 初始化完成再恢复。</summary>
     private bool _newConversationTransition;
     private bool _newConversationReady;
@@ -2082,14 +2090,17 @@ public sealed class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>删除会话（Core API + 移除缓存 + 删的是当前会话 → 建新对话）。</summary>
-    private async Task DeleteSessionAsync(Core.Data.AgentSession session)
+    private Task DeleteSessionAsync(Core.Data.AgentSession session) =>
+        RunConversationSwitchAsync("删除会话", () => DeleteSessionCoreAsync(session));
+
+    private async Task DeleteSessionCoreAsync(Core.Data.AgentSession session)
     {
         var deleted = await _sessionStore.DeleteSessionAsync(session.Id);
         if (!deleted)
             return;
         _activeVms.Remove(session.Id);
         if (ActiveConversationVm?.CurrentConversationId == session.Id)
-            await NewConversationAsync(savePreviousTodos: false);
+            await NewConversationCoreAsync(savePreviousTodos: false);
         RefreshRecentConversations();
     }
 
@@ -2163,8 +2174,42 @@ public sealed class MainWindowViewModel : ViewModelBase
     private static string NormalizeConversationTitle(string? title) =>
         string.IsNullOrWhiteSpace(title) ? UntitledConversationTitle : title;
 
+    /// <summary>
+    /// 串行化会话切换：一次切换（停旧回合、落盘 Todo、重建上下文、Activate 共享 Agent）
+    /// 完成前，下一次切换不得插进来改写共享 Agent。异常只记录并提示，不让 fire-and-forget
+    /// 的切换任务把异常升级为进程级崩溃。
+    /// </summary>
+    private async Task RunConversationSwitchAsync(string operation, Func<Task> switchBody)
+    {
+        await _conversationSwitchGate.WaitAsync();
+        try
+        {
+            if (_isShutdown)
+                return;
+            await switchBody();
+        }
+        catch (OperationCanceledException)
+        {
+            // 关机/取消是正常路径。
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "会话切换失败: {Operation}", operation);
+            Dispatcher.UIThread.Post(() =>
+                ActiveConversationVm?.AddSystemNotice($"{operation}失败：{ex.Message}")
+            );
+        }
+        finally
+        {
+            _conversationSwitchGate.Release();
+        }
+    }
+
     /// <summary>侧边栏/下拉点击对话。</summary>
-    public async Task OpenConversationAsync(Core.Data.AgentSession session)
+    public Task OpenConversationAsync(Core.Data.AgentSession session) =>
+        RunConversationSwitchAsync("打开会话", () => OpenConversationCoreAsync(session));
+
+    private async Task OpenConversationCoreAsync(Core.Data.AgentSession session)
     {
         await _bridge.StopAsync();
         SaveActiveTodos();
@@ -2190,8 +2235,6 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private async Task NewConversationAsync(bool savePreviousTodos = true)
     {
-        if (_newConversationTransition)
-            return;
         var previousVm = ActiveConversationVm;
         // 任务快照是同步磁盘写；先启动后台保存，新空对话仍立即绑定到 UI。
         var saveTodosTask = savePreviousTodos ? SaveTodosAsync(previousVm) : Task.CompletedTask;
@@ -2215,6 +2258,30 @@ public sealed class MainWindowViewModel : ViewModelBase
                 _newConversationTransition = false;
             _ = UpdateConversationTitleAsync(vm);
             RefreshRecentConversations();
+        }
+        catch (Exception ex)
+        {
+            // 失败时让 OnProcessingChanged(false) 也能收掉过渡态，避免流事件永久被丢弃。
+            _newConversationReady = true;
+            _log.LogWarning(ex, "新建对话失败");
+            if (ReferenceEquals(ActiveConversationVm, vm) && previousVm is not null)
+            {
+                if (string.IsNullOrEmpty(vm.CurrentConversationId))
+                {
+                    // NewSession 尚未执行：共享 Agent 仍属于旧会话，直接切回。
+                    SwitchToConversationAsync(previousVm);
+                }
+                else if (!string.IsNullOrEmpty(previousVm.CurrentConversationId))
+                {
+                    // NewSession 已清空共享 Agent：按磁盘恢复旧会话，不留下空「未命名对话」。
+                    var previousSession = await _sessionStore.GetSession(
+                        previousVm.CurrentConversationId
+                    );
+                    if (previousSession is not null)
+                        await OpenConversationCoreAsync(previousSession);
+                }
+            }
+            throw;
         }
         finally
         {
@@ -2249,7 +2316,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         else
         {
             // 无会话 → 自动创建新对话（与 TUI ResumeSessionAsync 新会话分支一致）
-            await NewConversationAsync();
+            await NewConversationCoreAsync(savePreviousTodos: true);
         }
     }
 

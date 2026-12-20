@@ -1725,6 +1725,12 @@ public sealed class ConversationViewModel : ViewModelBase
                 AddSystemNotice("Agent 正在运行，请先停止后再发送");
                 return;
             }
+            // /new 过渡期空 VM 已先上屏但引擎还没拿到 SessionId：不能把消息发进空会话。
+            if (string.IsNullOrEmpty(CurrentConversationId))
+            {
+                AddSystemNotice("新对话尚未就绪，请稍候再发送");
+                return;
+            }
 
             InputText = "";
             PushHistory(text);
@@ -1773,6 +1779,11 @@ public sealed class ConversationViewModel : ViewModelBase
     /// </summary>
     public async Task SendEnginePromptAsync(string text, string? displayText = null)
     {
+        if (string.IsNullOrEmpty(CurrentConversationId))
+        {
+            AddSystemNotice("新对话尚未就绪，请稍候再发送");
+            return;
+        }
         // 拒发守卫：变体提取等路径可能绕过输入框 Enter 守卫；此时 bridge.SendAsync
         // 必抛 InvalidOperationException 且占位气泡永久留在对话里，宁可不发。
         if (_bridge.IsProcessing)
@@ -2085,6 +2096,12 @@ public sealed class ConversationViewModel : ViewModelBase
         _compactWatch?.Stop();
         _agentMessage = null;
         _handler = null;
+        // 切回缓存 VM 时上一会话残留的忙碌/压缩/编辑态不能带进来；
+        // 旧 turn 的收尾事件在切换期间已不转发给本 VM，必须在这里显式清掉。
+        IsProcessing = false;
+        IsSubmitting = false;
+        IsCompacting = false;
+        _editSubmitting = false;
     }
 
     /// <summary>新建对话（宿主在切换动画前可直接 await）。</summary>
@@ -2125,10 +2142,13 @@ public sealed class ConversationViewModel : ViewModelBase
     public async Task LoadConversationAsync(string conversationId)
     {
         await _engine.SwitchToAsync(conversationId, CurrentNovelId ?? "");
+        // 先读齐 UI 消息再换态：避免旧消息已清空、新消息还在 await 时闪一帧空列表。
+        var uiMessages = SessionMessageMapper.MapUi(
+            await _engine.GetUiMessagesAsync(),
+            _toolDisplay
+        );
         ResetTransientMessageState();
-        foreach (
-            var msg in SessionMessageMapper.MapUi(await _engine.GetUiMessagesAsync(), _toolDisplay)
-        )
+        foreach (var msg in uiMessages)
             Messages.Add(msg);
         HasMessages = Messages.Count > 0;
         HistoryLoaded?.Invoke();

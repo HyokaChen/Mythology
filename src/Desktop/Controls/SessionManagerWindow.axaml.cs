@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Core.Data;
 using Desktop.Controls;
 using Desktop.Services;
@@ -21,6 +22,9 @@ public partial class SessionManagerWindow : Window
     private readonly string? _currentSessionId;
     private List<AgentSession> _items = [];
     private List<SessionRow> _rows = [];
+
+    /// <summary>防「按钮激活 + 窗口 KeyDown」双通道重复触发（触发后窗口即将关闭）。</summary>
+    private bool _opened;
 
     /// <summary>
     /// 创建会话管理器。
@@ -88,6 +92,12 @@ public partial class SessionManagerWindow : Window
         Opened += (_, _) => SearchBox.Focus();
 
         _ = LoadAsync();
+    }
+
+    private void FocusSearch()
+    {
+        SearchBox.Focus();
+        SearchBox.SelectAll();
     }
 
     private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e) =>
@@ -180,8 +190,9 @@ public partial class SessionManagerWindow : Window
     /// <summary>「新建对话」：先关闭本窗，再切到新对话（防模态层叠加，与其他窗口同一时序）。</summary>
     private void StartNewSession()
     {
-        if (_onNewSession is not { } onNew)
+        if (_opened || _onNewSession is not { } onNew)
             return;
+        _opened = true;
         Close();
         onNew();
     }
@@ -231,11 +242,11 @@ public partial class SessionManagerWindow : Window
 
     private void OpenSelected()
     {
-        if (SelectedSession is { } item)
-        {
-            _onOpen(item);
-            Close();
-        }
+        if (_opened || SelectedSession is not { } item)
+            return;
+        _opened = true;
+        _onOpen(item);
+        Close();
     }
 
     private async Task DeleteSelectedAsync()
