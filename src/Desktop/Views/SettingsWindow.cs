@@ -16,8 +16,8 @@ public sealed class SettingsWindow : Window
 
     public SettingsWindow(int initialTab = 0)
     {
-        DialogTheme.ApplyWindowStyle(this, "Mythology — 设置", 600, 720);
-        MinWidth = 480;
+        DialogTheme.ApplyWindowStyle(this, "Mythology — 设置", 760, 720);
+        MinWidth = 640;
         MinHeight = 560;
         _view = new SettingsView { InitialTab = initialTab };
         Content = _view;

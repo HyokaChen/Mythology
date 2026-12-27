@@ -13,27 +13,48 @@
     <conv:StringNotEmptyConverter x:Key="StringNotEmpty" />
     <conv:InvertedBoolToVisibilityConverter x:Key="InvertedBoolToVisibility" />
 
-    <!-- ── TabItem 自定义模板：Grid 布局实现垂直居中 + 短横线选中指示器 ── -->
-    <!-- 不用 BasedOn={StaticResource {x:Type TabItem}}：App 未引入 FluentTheme，
-         SukiTheme 不注册类型键的 ControlTheme 资源，该查找必然失败；
-         字体/前景色等仍由 MythologyStyles 与 SukiUI 的全局 Style setter 生效 -->
+    <!-- ── 左栏导航条目：竖排 TabItem（选中 = SurfaceGlow 卡面 + Sage Leaf 竖条）──
+         结构锁：唯一的 Border#PART_Underline（Opacity DoubleTransition）与
+         ContentPresenter#PART_HeaderPresenter（BrushTransition）都在此模板内。 -->
     <ControlTheme x:Key="AdalineSettingsTabItem" TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource BrushSageGray}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Focusable" Value="True" />
       <Setter Property="Template">
         <ControlTemplate>
           <Border
             Name="PART_LayoutRoot"
-            Margin="8,0"
-            Padding="{TemplateBinding Padding}"
             Background="Transparent"
+            BorderBrush="Transparent"
+            BorderThickness="1"
+            CornerRadius="{StaticResource RadiusCardsSm}"
+            Padding="12,7"
           >
-            <Grid RowDefinitions="*,Auto">
-              <!-- 内容区域：垂直居中 -->
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Border
+                Name="PART_Underline"
+                Width="3"
+                Height="16"
+                VerticalAlignment="Center"
+                Background="{DynamicResource BrushSageLeaf}"
+                CornerRadius="{StaticResource RadiusTags}"
+                Opacity="0"
+              >
+                <Border.Transitions>
+                  <Transitions>
+                    <DoubleTransition
+                      Property="Opacity"
+                      Duration="{x:Static motion:Motion.Fast}"
+                      Easing="{x:Static motion:Motion.SoftEasing}"
+                    />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
               <ContentPresenter
                 Name="PART_HeaderPresenter"
-                Padding="0,0"
-                HorizontalAlignment="Center"
+                Grid.Column="1"
+                HorizontalAlignment="Left"
                 VerticalAlignment="Center"
-                HorizontalContentAlignment="Center"
                 Content="{TemplateBinding Header}"
                 ContentTemplate="{TemplateBinding HeaderTemplate}"
               >
@@ -47,45 +68,82 @@
                   </Transitions>
                 </ContentPresenter.Transitions>
               </ContentPresenter>
-              <!-- 选中底线：短横线（居中，24px 等宽圆角） -->
-              <Border
-                Name="PART_Underline"
-                Grid.Row="1"
-                Height="3"
-                Width="24"
-                HorizontalAlignment="Center"
-                Background="{DynamicResource BrushSageLeaf}"
-                CornerRadius="55"
-                Opacity="0"
-              >
-                <Border.Transitions>
-                  <Transitions>
-                    <!-- 与相邻 tab 的旧下划线交叉淡出：300ms 会让两条线同时半显，像重影 -->
-                    <DoubleTransition
-                      Property="Opacity"
-                      Duration="{x:Static motion:Motion.Fast}"
-                      Easing="{x:Static motion:Motion.SoftEasing}"
-                    />
-                  </Transitions>
-                </Border.Transitions>
-              </Border>
             </Grid>
           </Border>
         </ControlTemplate>
       </Setter>
+      <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="{DynamicResource BrushSageMistWash}" />
+      </Style>
+      <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
+        <Setter Property="Background" Value="{DynamicResource BrushSurfaceGlow}" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_LayoutRoot">
+        <Setter Property="BorderBrush" Value="{DynamicResource BrushSageLeaf}" />
+      </Style>
       <Style Selector="^:selected /template/ Border#PART_Underline">
         <Setter Property="Opacity" Value="1" />
       </Style>
+      <Style Selector="^:selected /template/ ContentPresenter#PART_HeaderPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource BrushForestInk}" />
+      </Style>
+    </ControlTheme>
+
+    <!-- ── 设置壳：左栏 184（品牌 + 竖排导航）· 右栏（页面标题 + Tab 内容）──
+         TabControl 仍是原来的 Items 容器：搜索（SettingsTabControl.Items）、
+         InitialTab、Motion.TabSwitch 全部照旧。 -->
+    <ControlTheme x:Key="AdalineSettingsTabs" TargetType="TabControl">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="2" />
+        </ItemsPanelTemplate>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="184,*">
+            <Border
+              Grid.Column="0"
+              Background="{DynamicResource BrushBone}"
+              BorderBrush="{DynamicResource BrushMist}"
+              BorderThickness="0,0,1,0"
+            >
+              <Grid RowDefinitions="Auto,*">
+                <StackPanel Margin="22,24,22,16" Spacing="2">
+                  <TextBlock Classes="Eyebrow" Text="MYTHOLOGY" />
+                  <TextBlock Classes="SectionHeading" Text="设置" />
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsPresenter
+                    Name="PART_ItemsPresenter"
+                    Margin="12,4,12,16"
+                    ItemsPanel="{TemplateBinding ItemsPanel}"
+                  />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+
+            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+              <!-- 页面标题取自当前 Tab 的 Header（在 TabItem.Content 之外，不进入设置搜索的文本扫描） -->
+              <TextBlock
+                Classes="SectionHeading"
+                Margin="28,24,28,0"
+                Text="{ReflectionBinding SelectedItem.Header, RelativeSource={RelativeSource TemplatedParent}}"
+              />
+              <ContentPresenter
+                Name="PART_SelectedContentHost"
+                Grid.Row="1"
+                Content="{TemplateBinding SelectedContent}"
+                ContentTemplate="{TemplateBinding SelectedContentTemplate}"
+              />
+            </Grid>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
     </ControlTheme>
   </UserControl.Resources>
 
   <UserControl.Styles>
-    <!-- ═══ Tab 头区域居中：ItemsPresenter 水平居中 ═══ -->
-    <Style Selector="TabControl#SettingsTabControl /template/ ItemsPresenter#PART_ItemsPresenter">
-      <Setter Property="HorizontalAlignment" Value="Center" />
-    </Style>
-
-    <!-- ═══ 应用自定义 TabItem 主题 ═══ -->
+    <!-- ═══ 应用自定义 TabItem 主题（左栏竖排导航条目）═══ -->
     <Style Selector="TabControl#SettingsTabControl TabItem">
       <Setter Property="Theme" Value="{StaticResource AdalineSettingsTabItem}" />
     </Style>
@@ -96,20 +154,14 @@
     <TabControl
       x:Name="SettingsTabControl"
       Grid.Row="0"
-      Padding="0"
-      Background="Transparent"
+      Theme="{StaticResource AdalineSettingsTabs}"
       SelectedIndex="0"
       motion:Motion.TabSwitch="True"
     >
       <!-- ── 连接器 Tab ── -->
       <TabItem Header="连接器">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -117,81 +169,108 @@
               Text="LLM 提供商与模型配置"
             />
 
-            <StackPanel Spacing="6">
-              <TextBlock Classes="Tag" Text="提供商" />
-              <ComboBox
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding ProviderOptions}"
-                SelectedValue="{Binding ProviderDisplay, Mode=TwoWay}"
-                SelectedValueBinding="{ReflectionBinding Display}"
-                DisplayMemberBinding="{ReflectionBinding Display}"
-                HorizontalAlignment="Stretch"
-              />
-            </StackPanel>
+            <!-- ═══ 模型：标签列 84 的紧凑行（对齐侧栏筛选行的密度）═══ -->
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="提供商" />
+                  <ComboBox
+                    Grid.Column="1"
+                    Theme="{StaticResource AdalineComboBox}"
+                    ItemsSource="{Binding ProviderOptions}"
+                    SelectedValue="{Binding ProviderDisplay, Mode=TwoWay}"
+                    SelectedValueBinding="{ReflectionBinding Display}"
+                    DisplayMemberBinding="{ReflectionBinding Display}"
+                    HorizontalAlignment="Stretch"
+                  />
+                </Grid>
 
-            <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="Tag" VerticalAlignment="Center" Text="默认模型" />
-                <Button
-                  Grid.Column="1"
-                  Classes="Ghost"
-                  Click="DiscoverModels_OnClick"
-                  IsEnabled="{Binding !IsDiscoveringModels}"
-                  Content="发现模型"
-                  ToolTip.Tip="从提供商 API 拉取可用模型列表（需已填写 API Key）"
-                />
-              </Grid>
-              <!-- 发现成功 → 下拉选择；失败/自定义 → 手动输入回退（对齐 TUI ProviderTab） -->
-              <ComboBox
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding ModelOptions}"
-                SelectedItem="{Binding Model, Mode=TwoWay}"
-                HorizontalAlignment="Stretch"
-                IsVisible="{Binding IsModelListVisible}"
-              />
-              <TextBox
-                Classes="Adaline"
-                Text="{Binding Model}"
-                PlaceholderText="如 gpt-4o-mini / deepseek-v4-flash"
-                IsVisible="{Binding IsModelListVisible, Converter={StaticResource InvertedBoolToVisibility}}"
-              />
-              <TextBlock
-                Text="{Binding ModelDiscoverStatus}"
-                FontSize="11"
-                Foreground="{DynamicResource BrushSageMist}"
-                IsVisible="{Binding ModelDiscoverStatus, Converter={StaticResource StringNotEmpty}}"
-                motion:Motion.Fade="True"
-              />
-            </StackPanel>
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="默认模型" />
+                    <!-- 发现成功 → 下拉选择；失败/自定义 → 手动输入回退（对齐 TUI ProviderTab） -->
+                    <ComboBox
+                      Grid.Column="1"
+                      Theme="{StaticResource AdalineComboBox}"
+                      ItemsSource="{Binding ModelOptions}"
+                      SelectedItem="{Binding Model, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch"
+                      IsVisible="{Binding IsModelListVisible}"
+                    />
+                    <TextBox
+                      Grid.Column="1"
+                      Classes="Adaline"
+                      Text="{Binding Model}"
+                      PlaceholderText="如 gpt-4o-mini / deepseek-v4-flash"
+                      IsVisible="{Binding IsModelListVisible, Converter={StaticResource InvertedBoolToVisibility}}"
+                    />
+                    <Button
+                      Grid.Column="2"
+                      Classes="NavPill"
+                      Padding="10,4"
+                      FontSize="12"
+                      Click="DiscoverModels_OnClick"
+                      IsEnabled="{Binding !IsDiscoveringModels}"
+                      Content="发现模型"
+                      ToolTip.Tip="从提供商 API 拉取可用模型列表（需已填写 API Key）"
+                    />
+                  </Grid>
+                  <TextBlock
+                    Margin="96,0,0,0"
+                    Text="{Binding ModelDiscoverStatus}"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    IsVisible="{Binding ModelDiscoverStatus, Converter={StaticResource StringNotEmpty}}"
+                    motion:Motion.Fade="True"
+                  />
+                </StackPanel>
 
-            <Grid ColumnDefinitions="*,12,*">
-              <StackPanel Grid.Column="0" Spacing="6">
-                <TextBlock Classes="Tag" Text="思考级别" />
-                <ComboBox
-                  Theme="{StaticResource AdalineComboBox}"
-                  ItemsSource="{Binding ThinkingLevelOptions}"
-                  SelectedItem="{Binding ThinkingLevel, Mode=TwoWay}"
-                  HorizontalAlignment="Stretch"
-                />
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,16,84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="思考级别" />
+                  <ComboBox
+                    Grid.Column="1"
+                    Theme="{StaticResource AdalineComboBox}"
+                    ItemsSource="{Binding ThinkingLevelOptions}"
+                    SelectedItem="{Binding ThinkingLevel, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch"
+                  />
+                  <TextBlock
+                    Grid.Column="3"
+                    Classes="Tag"
+                    VerticalAlignment="Center"
+                    Text="上下文窗口"
+                  />
+                  <ComboBox
+                    Grid.Column="4"
+                    Theme="{StaticResource AdalineComboBox}"
+                    ItemsSource="{Binding ContextWindowOptions}"
+                    SelectedItem="{Binding ContextWindow, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch"
+                  />
+                </Grid>
               </StackPanel>
-              <StackPanel Grid.Column="2" Spacing="6">
-                <TextBlock Classes="Tag" Text="上下文窗口" />
-                <ComboBox
-                  Theme="{StaticResource AdalineComboBox}"
-                  ItemsSource="{Binding ContextWindowOptions}"
-                  SelectedItem="{Binding ContextWindow, Mode=TwoWay}"
-                  HorizontalAlignment="Stretch"
-                />
-              </StackPanel>
-            </Grid>
+            </Border>
 
-            <!-- API Key 卡片列表（多提供商，TUI ProviderTab 对齐） -->
+            <!-- ═══ API 密钥：紧凑卡片（两行摘要 + 编辑态表单）═══ -->
             <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="Tag" VerticalAlignment="Center" Text="API 密钥" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Classes="Eyebrow" Text="API 密钥" />
+                  <TextBlock
+                    FontFamily="{StaticResource FontMono}"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    Text="{Binding ApiKeys.Count, StringFormat='{}{0} 个'}"
+                    VerticalAlignment="Center"
+                  />
+                </StackPanel>
                 <Button
                   Grid.Column="1"
-                  Classes="Ghost"
+                  Classes="NavPill"
+                  Padding="10,4"
+                  FontSize="12"
                   Click="AddApiKey_OnClick"
                   Content="添加密钥"
                 />
@@ -199,50 +278,55 @@
               <ItemsControl ItemsSource="{Binding ApiKeys}" motion:Motion.Stagger="True">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ApiKeyRow">
-                    <Border
-                      Classes="Card"
-                      Padding="12,10"
-                      Margin="0,0,0,8"
-                      Background="{DynamicResource BrushSurfaceGlow}"
-                    >
+                    <Border Classes="Card Glow" Padding="14,11" Margin="0,0,0,6">
                       <StackPanel Spacing="8">
-                        <!-- ── 展示态：只读摘要 + 右侧修改 / 删除（Lucide） ── -->
-                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsEditing}">
-                          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock
-                              FontSize="14"
-                              FontWeight="Medium"
-                              Foreground="{DynamicResource BrushForestInk}"
-                              Text="{Binding ProviderDisplay}"
-                              TextTrimming="CharacterEllipsis"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageGray}"
-                              Text="{Binding MaskedKey}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding ProtocolLine}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding NameLine}"
-                              IsVisible="{Binding IsCustom}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding BaseUrlLine}"
-                              TextTrimming="CharacterEllipsis"
-                              IsVisible="{Binding IsCustom}"
-                            />
+                        <!-- ── 展示态：主行 = 提供商 + 脱敏密钥；副行 = 协议 / 名称 / 地址（单行 mono） ── -->
+                        <Grid
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="12"
+                          IsVisible="{Binding !IsEditing}"
+                        >
+                          <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                              <TextBlock
+                                FontSize="14"
+                                FontWeight="Medium"
+                                Foreground="{DynamicResource BrushForestInk}"
+                                Text="{Binding ProviderDisplay}"
+                              />
+                              <TextBlock
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageGray}"
+                                Text="{Binding MaskedKey}"
+                                VerticalAlignment="Center"
+                              />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
+                              <TextBlock
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding ProtocolLine}"
+                              />
+                              <TextBlock
+                                Grid.Column="1"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding NameLine}"
+                                IsVisible="{Binding IsCustom}"
+                              />
+                              <TextBlock
+                                Grid.Column="2"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding BaseUrlLine}"
+                                TextTrimming="CharacterEllipsis"
+                                IsVisible="{Binding IsCustom}"
+                              />
+                            </Grid>
                           </StackPanel>
                           <StackPanel
                             Grid.Column="1"
@@ -268,10 +352,14 @@
                         </Grid>
 
                         <!-- ── 编辑态：提供商 → 名称（仅自定义）→ 协议 → 地址（仅自定义）→ 密钥 ── -->
-                        <Grid ColumnDefinitions="Auto,12,*,Auto" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*,Auto"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="提供商" />
                           <ComboBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Theme="{StaticResource AdalineComboBox}"
                             ItemsSource="{Binding ProviderOptions}"
                             SelectedValue="{Binding ProviderDisplay, Mode=TwoWay}"
@@ -280,34 +368,47 @@
                             HorizontalAlignment="Stretch"
                           />
                           <Button
-                            Grid.Column="3"
-                            Classes="Ghost"
-                            Margin="8,0,0,0"
+                            Grid.Column="2"
+                            Classes="NavPill"
+                            Padding="10,4"
+                            FontSize="12"
                             Click="EndEdit_OnClick"
                             Content="完成"
                           />
                         </Grid>
                         <!-- 自定义提供商名称：保存后顶部下拉显示为「自定义: 名称」 -->
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsCustom}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsCustom}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="名称" />
                           <TextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Classes="Adaline"
                             Text="{Binding Name}"
                             PlaceholderText="自定义名称（如 商汤）"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="协议" />
                           <ComboBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Theme="{StaticResource AdalineComboBox}"
                             ItemsSource="{x:Static vm:ApiKeyRow.ProtocolOptions}"
                             SelectedItem="{Binding Protocol}"
                             HorizontalAlignment="Stretch"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock
                             Classes="Tag"
                             VerticalAlignment="Center"
@@ -315,17 +416,21 @@
                             IsVisible="{Binding IsCustom}"
                           />
                           <TextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Classes="Adaline"
                             Text="{Binding BaseUrl}"
                             PlaceholderText="Base URL (https://…/v1)"
                             IsVisible="{Binding IsCustom}"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="密钥" />
                           <controls:SecretTextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Text="{Binding ApiKey}"
                             PlaceholderText="API Key (sk-…)"
                           />
@@ -343,12 +448,7 @@
       <!-- ── 嵌入 Tab ── -->
       <TabItem Header="嵌入">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -356,60 +456,81 @@
               Text="文本向量化模型（独立 embedding 连接器，留空时降级为纯 BM25 检索）"
             />
 
-            <StackPanel Spacing="6">
-              <TextBlock Classes="Tag" Text="提供商" />
-              <ComboBox
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding EmbeddingProviderOptions}"
-                SelectedValue="{Binding EmbeddingProviderDisplay, Mode=TwoWay}"
-                SelectedValueBinding="{ReflectionBinding Display}"
-                DisplayMemberBinding="{ReflectionBinding Display}"
-                HorizontalAlignment="Stretch"
-              />
-            </StackPanel>
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="提供商" />
+                  <ComboBox
+                    Grid.Column="1"
+                    Theme="{StaticResource AdalineComboBox}"
+                    ItemsSource="{Binding EmbeddingProviderOptions}"
+                    SelectedValue="{Binding EmbeddingProviderDisplay, Mode=TwoWay}"
+                    SelectedValueBinding="{ReflectionBinding Display}"
+                    DisplayMemberBinding="{ReflectionBinding Display}"
+                    HorizontalAlignment="Stretch"
+                  />
+                </Grid>
 
-            <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="Tag" VerticalAlignment="Center" Text="模型名称" />
-                <Button
-                  Grid.Column="1"
-                  Classes="Ghost"
-                  Click="DiscoverEmbeddingModels_OnClick"
-                  IsEnabled="{Binding !IsDiscoveringEmbeddingModels}"
-                  Content="发现模型"
-                  ToolTip.Tip="从 embedding 提供商 API 拉取可用模型列表（需已填写 API Key）"
-                />
-              </Grid>
-              <!-- 发现成功 → 下拉选择；失败/自定义 → 手动输入回退 -->
-              <ComboBox
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding EmbeddingModelOptions}"
-                SelectedItem="{Binding EmbeddingModel, Mode=TwoWay}"
-                HorizontalAlignment="Stretch"
-                IsVisible="{Binding IsEmbeddingModelListVisible}"
-              />
-              <TextBox
-                Classes="Adaline"
-                Text="{Binding EmbeddingModel}"
-                PlaceholderText="text-embedding-3-small"
-                IsVisible="{Binding IsEmbeddingModelListVisible, Converter={StaticResource InvertedBoolToVisibility}}"
-              />
-              <TextBlock
-                Text="{Binding EmbeddingModelDiscoverStatus}"
-                FontSize="11"
-                Foreground="{DynamicResource BrushSageMist}"
-                IsVisible="{Binding EmbeddingModelDiscoverStatus, Converter={StaticResource StringNotEmpty}}"
-                motion:Motion.Fade="True"
-              />
-            </StackPanel>
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="模型名称" />
+                    <!-- 发现成功 → 下拉选择；失败/自定义 → 手动输入回退 -->
+                    <ComboBox
+                      Grid.Column="1"
+                      Theme="{StaticResource AdalineComboBox}"
+                      ItemsSource="{Binding EmbeddingModelOptions}"
+                      SelectedItem="{Binding EmbeddingModel, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch"
+                      IsVisible="{Binding IsEmbeddingModelListVisible}"
+                    />
+                    <TextBox
+                      Grid.Column="1"
+                      Classes="Adaline"
+                      Text="{Binding EmbeddingModel}"
+                      PlaceholderText="text-embedding-3-small"
+                      IsVisible="{Binding IsEmbeddingModelListVisible, Converter={StaticResource InvertedBoolToVisibility}}"
+                    />
+                    <Button
+                      Grid.Column="2"
+                      Classes="NavPill"
+                      Padding="10,4"
+                      FontSize="12"
+                      Click="DiscoverEmbeddingModels_OnClick"
+                      IsEnabled="{Binding !IsDiscoveringEmbeddingModels}"
+                      Content="发现模型"
+                      ToolTip.Tip="从 embedding 提供商 API 拉取可用模型列表（需已填写 API Key）"
+                    />
+                  </Grid>
+                  <TextBlock
+                    Margin="96,0,0,0"
+                    Text="{Binding EmbeddingModelDiscoverStatus}"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    IsVisible="{Binding EmbeddingModelDiscoverStatus, Converter={StaticResource StringNotEmpty}}"
+                    motion:Motion.Fade="True"
+                  />
+                </StackPanel>
+              </StackPanel>
+            </Border>
 
-            <!-- API Key 卡片列表（独立 embedding 连接器） -->
+            <!-- API 密钥：紧凑卡片（两行摘要 + 编辑态表单，独立 embedding 连接器） -->
             <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Classes="Tag" VerticalAlignment="Center" Text="API 密钥" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Classes="Eyebrow" Text="API 密钥" />
+                  <TextBlock
+                    FontFamily="{StaticResource FontMono}"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    Text="{Binding EmbeddingApiKeys.Count, StringFormat='{}{0} 个'}"
+                    VerticalAlignment="Center"
+                  />
+                </StackPanel>
                 <Button
                   Grid.Column="1"
-                  Classes="Ghost"
+                  Classes="NavPill"
+                  Padding="10,4"
+                  FontSize="12"
                   Click="AddEmbeddingApiKey_OnClick"
                   Content="添加密钥"
                 />
@@ -417,50 +538,55 @@
               <ItemsControl ItemsSource="{Binding EmbeddingApiKeys}" motion:Motion.Stagger="True">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ApiKeyRow">
-                    <Border
-                      Classes="Card"
-                      Padding="12,10"
-                      Margin="0,0,0,8"
-                      Background="{DynamicResource BrushSurfaceGlow}"
-                    >
+                    <Border Classes="Card Glow" Padding="14,11" Margin="0,0,0,6">
                       <StackPanel Spacing="8">
-                        <!-- ── 展示态：只读摘要 + 右侧修改 / 删除（Lucide） ── -->
-                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsEditing}">
-                          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock
-                              FontSize="14"
-                              FontWeight="Medium"
-                              Foreground="{DynamicResource BrushForestInk}"
-                              Text="{Binding ProviderDisplay}"
-                              TextTrimming="CharacterEllipsis"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageGray}"
-                              Text="{Binding MaskedKey}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding ProtocolLine}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding NameLine}"
-                              IsVisible="{Binding IsCustom}"
-                            />
-                            <TextBlock
-                              FontFamily="{StaticResource FontMono}"
-                              FontSize="11"
-                              Foreground="{DynamicResource BrushSageMist}"
-                              Text="{Binding BaseUrlLine}"
-                              TextTrimming="CharacterEllipsis"
-                              IsVisible="{Binding IsCustom}"
-                            />
+                        <!-- ── 展示态：主行 = 提供商 + 脱敏密钥；副行 = 协议 / 名称 / 地址（单行 mono） ── -->
+                        <Grid
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="12"
+                          IsVisible="{Binding !IsEditing}"
+                        >
+                          <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                              <TextBlock
+                                FontSize="14"
+                                FontWeight="Medium"
+                                Foreground="{DynamicResource BrushForestInk}"
+                                Text="{Binding ProviderDisplay}"
+                              />
+                              <TextBlock
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageGray}"
+                                Text="{Binding MaskedKey}"
+                                VerticalAlignment="Center"
+                              />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
+                              <TextBlock
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding ProtocolLine}"
+                              />
+                              <TextBlock
+                                Grid.Column="1"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding NameLine}"
+                                IsVisible="{Binding IsCustom}"
+                              />
+                              <TextBlock
+                                Grid.Column="2"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding BaseUrlLine}"
+                                TextTrimming="CharacterEllipsis"
+                                IsVisible="{Binding IsCustom}"
+                              />
+                            </Grid>
                           </StackPanel>
                           <StackPanel
                             Grid.Column="1"
@@ -486,10 +612,14 @@
                         </Grid>
 
                         <!-- ── 编辑态：提供商 → 名称（仅自定义）→ 协议 → 地址（仅自定义）→ 密钥 ── -->
-                        <Grid ColumnDefinitions="Auto,12,*,Auto" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*,Auto"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="提供商" />
                           <ComboBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Theme="{StaticResource AdalineComboBox}"
                             ItemsSource="{Binding ProviderOptions}"
                             SelectedValue="{Binding ProviderDisplay, Mode=TwoWay}"
@@ -498,34 +628,47 @@
                             HorizontalAlignment="Stretch"
                           />
                           <Button
-                            Grid.Column="3"
-                            Classes="Ghost"
-                            Margin="8,0,0,0"
+                            Grid.Column="2"
+                            Classes="NavPill"
+                            Padding="10,4"
+                            FontSize="12"
                             Click="EndEdit_OnClick"
                             Content="完成"
                           />
                         </Grid>
                         <!-- 自定义提供商名称：保存后顶部下拉显示为「自定义: 名称」 -->
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsCustom}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsCustom}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="名称" />
                           <TextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Classes="Adaline"
                             Text="{Binding Name}"
                             PlaceholderText="自定义名称（如 商汤）"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="协议" />
                           <ComboBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Theme="{StaticResource AdalineComboBox}"
                             ItemsSource="{x:Static vm:ApiKeyRow.ProtocolOptions}"
                             SelectedItem="{Binding Protocol}"
                             HorizontalAlignment="Stretch"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock
                             Classes="Tag"
                             VerticalAlignment="Center"
@@ -533,17 +676,21 @@
                             IsVisible="{Binding IsCustom}"
                           />
                           <TextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Classes="Adaline"
                             Text="{Binding BaseUrl}"
                             PlaceholderText="Base URL (https://…/v1)"
                             IsVisible="{Binding IsCustom}"
                           />
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsEditing}">
+                        <Grid
+                          ColumnDefinitions="84,*"
+                          ColumnSpacing="10"
+                          IsVisible="{Binding IsEditing}"
+                        >
                           <TextBlock Classes="Tag" VerticalAlignment="Center" Text="密钥" />
                           <controls:SecretTextBox
-                            Grid.Column="2"
+                            Grid.Column="1"
                             Text="{Binding ApiKey}"
                             PlaceholderText="API Key (sk-…)"
                           />
@@ -662,14 +809,9 @@
       </TabItem>
 
       <!-- ── 上下文 Tab（管理模式热切换：compact ↔ continuation） ── -->
-      <TabItem Header="上下文">
+      <TabItem Header="上下文" Margin="0,14,0,0">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -726,12 +868,7 @@
       <!-- ── MCP Tab ── -->
       <TabItem Header="MCP">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -900,12 +1037,7 @@
       <!-- ── 工具 Tab ── -->
       <TabItem Header="工具">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -952,14 +1084,9 @@
       </TabItem>
 
       <!-- ── 外观 Tab（主题即时生效，独立于保存按钮）── -->
-      <TabItem Header="外观">
+      <TabItem Header="外观" Margin="0,14,0,0">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -1040,12 +1167,7 @@
       <!-- ── 账号 Tab（管理视图；登录引导在独立 CloudLoginWindow）── -->
       <TabItem Header="账号">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -1389,12 +1511,7 @@
       <!-- ── 关于 Tab（版本与更新；卡片状态来自共享单例 UpdateState，与弹窗同源） ── -->
       <TabItem Header="关于">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel
-            Margin="20,16,20,20"
-            Spacing="16"
-            MaxWidth="680"
-            HorizontalAlignment="Stretch"
-          >
+          <StackPanel Margin="28,10,28,28" Spacing="16" HorizontalAlignment="Stretch">
             <TextBlock
               FontFamily="{StaticResource FontMono}"
               FontSize="11"
@@ -1473,7 +1590,8 @@
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <TextBox
             x:Name="SettingsSearchBox"
-            Width="220"
+            Classes="Adaline SearchField"
+            Width="240"
             Height="32"
             FontSize="12"
             PlaceholderText="搜索设置项… Enter 定位"
@@ -1505,6 +1623,8 @@
           Grid.Column="2"
           Classes="Primary"
           Margin="16,0,0,0"
+          Padding="20,9"
+          FontSize="13"
           Command="{Binding SaveCommand}"
           Content="保存并生效"
           ToolTip.Tip="保存并生效（Ctrl/⌘S）"
