@@ -712,90 +712,157 @@
             <!-- ═══ 本地判定（System One / d1-omni）· 可选（默认关闭；不可达时自动跳过判定） ═══ -->
             <Border Height="1" Background="{DynamicResource BrushMist}" Margin="0,4,0,4" />
             <TextBlock Classes="Tag" Text="本地判定（System One）· 可选" />
-            <Border Classes="Card" Padding="20">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="Auto,16,*">
-                  <TextBlock Classes="Tag" Text="启用" VerticalAlignment="Center" />
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="启用" />
                   <ToggleSwitch
                     Grid.Column="2"
                     IsChecked="{Binding SystemOneEnabled}"
-                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
                   />
                 </Grid>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="Tag" Text="服务地址" />
+
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="服务地址" />
                   <TextBox
+                    Grid.Column="1"
                     Classes="Adaline"
                     Text="{Binding SystemOneBaseUrl}"
                     PlaceholderText="http://127.0.0.1:8080"
                   />
-                </StackPanel>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="Tag" Text="接口路径" />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="接口路径" />
                   <TextBox
+                    Grid.Column="1"
                     Classes="Adaline"
                     Text="{Binding SystemOnePath}"
                     PlaceholderText="/v1/systemone"
                   />
-                </StackPanel>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="Tag" Text="模型" />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="模型" />
                   <TextBox
+                    Grid.Column="1"
                     Classes="Adaline"
                     Text="{Binding SystemOneModel}"
                     PlaceholderText="d1-omni"
                   />
-                </StackPanel>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="Tag" Text="访问密钥（托管 Jev）" />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock
+                    Classes="Tag"
+                    VerticalAlignment="Center"
+                    TextWrapping="Wrap"
+                    Text="访问密钥（托管 Jev）"
+                  />
                   <controls:SecretTextBox
+                    Grid.Column="1"
                     Text="{Binding SystemOneApiKey}"
                     PlaceholderText="本地端点留空"
                   />
-                </StackPanel>
-                <Grid ColumnDefinitions="*,16,*">
-                  <StackPanel Grid.Column="0" Spacing="4">
-                    <TextBlock Classes="Tag" Text="超时（ms）" />
-                    <TextBox
-                      Classes="Adaline"
-                      Text="{Binding SystemOneTimeoutMs}"
-                      PlaceholderText="20000"
-                    />
-                  </StackPanel>
-                  <StackPanel Grid.Column="2" Spacing="4">
-                    <TextBlock Classes="Tag" Text="状态字符预算" />
-                    <TextBox
-                      Classes="Adaline"
-                      Text="{Binding SystemOneMaxStateChars}"
-                      PlaceholderText="3000"
-                    />
-                  </StackPanel>
                 </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                  <TextBlock Classes="Tag" Text="检索重排" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneRerankEnabled}" />
-                  <TextBlock Classes="Tag" Text="冲突判定" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneConflictsEnabled}" />
-                  <TextBlock Classes="Tag" Text="关系提案" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneRelationsEnabled}" />
-                </StackPanel>
-                <!-- 循环判定（一轮三处启发式复核；失败一律保持既有行为）-->
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                  <TextBlock Classes="Tag" Text="停止复核" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneStopCheckEnabled}" />
-                  <TextBlock Classes="Tag" Text="漂移复核" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneDriftCheckEnabled}" />
-                  <TextBlock Classes="Tag" Text="稳定性复核" VerticalAlignment="Center" />
-                  <ToggleSwitch IsChecked="{Binding SystemOneStabilityCheckEnabled}" />
-                </StackPanel>
-                <StackPanel Spacing="4">
-                  <TextBlock Classes="Tag" Text="关系提案最低概率（0~1）" />
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="超时（ms）" />
                   <TextBox
+                    Grid.Column="1"
+                    Classes="Adaline"
+                    Text="{Binding SystemOneTimeoutMs}"
+                    PlaceholderText="20000"
+                  />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="状态字符预算" />
+                  <TextBox
+                    Grid.Column="1"
+                    Classes="Adaline"
+                    Text="{Binding SystemOneMaxStateChars}"
+                    PlaceholderText="3000"
+                  />
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="检索重排" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneRerankEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="冲突判定" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneConflictsEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="关系提案" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneRelationsEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <!-- 循环判定（一轮三处启发式复核；失败一律保持既有行为）-->
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="停止复核" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneStopCheckEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="漂移复核" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneDriftCheckEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="稳定性复核" />
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding SystemOneStabilityCheckEnabled}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock
+                    Classes="Tag"
+                    VerticalAlignment="Center"
+                    TextWrapping="Wrap"
+                    Text="关系提案最低概率（0~1）"
+                  />
+                  <TextBox
+                    Grid.Column="1"
                     Classes="Adaline"
                     Text="{Binding SystemOneRelationsMinProbability}"
                     PlaceholderText="0.7"
                   />
-                </StackPanel>
+                </Grid>
+
                 <TextBlock
                   FontSize="11"
                   Foreground="{DynamicResource BrushSageMist}"
@@ -858,8 +925,9 @@
               </StackPanel>
             </Border>
 
+            <!-- 内容列起点 = 边框 1 + 内边距 18 + 标签列 84 + 列距 12 -->
             <TextBlock
-              Margin="96,0,0,0"
+              Margin="115,0,0,0"
               FontSize="11"
               Foreground="{DynamicResource BrushSageMist}"
               TextWrapping="Wrap"
@@ -938,23 +1006,20 @@
                                 VerticalAlignment="Center"
                               />
                             </Grid>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                              <TextBlock
-                                FontFamily="{StaticResource FontMono}"
-                                FontSize="11"
-                                Foreground="{DynamicResource BrushSageMist}"
-                                Text="{Binding EndpointLine}"
-                                TextTrimming="CharacterEllipsis"
-                              />
-                              <TextBlock
-                                Grid.Column="1"
-                                FontFamily="{StaticResource FontMono}"
-                                FontSize="11"
-                                Foreground="{DynamicResource BrushSageMist}"
-                                Text="{Binding AuthLine}"
-                                IsVisible="{Binding !IsStdio}"
-                              />
-                            </Grid>
+                            <TextBlock
+                              FontFamily="{StaticResource FontMono}"
+                              FontSize="11"
+                              Foreground="{DynamicResource BrushSageMist}"
+                              Text="{Binding EndpointLine}"
+                              TextTrimming="CharacterEllipsis"
+                            />
+                            <TextBlock
+                              FontFamily="{StaticResource FontMono}"
+                              FontSize="11"
+                              Foreground="{DynamicResource BrushSageMist}"
+                              Text="{Binding AuthLine}"
+                              IsVisible="{Binding !IsStdio}"
+                            />
                           </StackPanel>
                           <StackPanel
                             Grid.Column="1"
@@ -1300,31 +1365,30 @@
 
                 <Border Height="1" Background="{DynamicResource BrushMist}" />
 
-                <Grid ColumnDefinitions="84,*,16,84,*" ColumnSpacing="12">
-                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="计划" />
-                  <TextBlock
-                    Grid.Column="1"
-                    FontFamily="{StaticResource FontMono}"
-                    FontSize="11"
-                    Foreground="{DynamicResource BrushSageGray}"
-                    Text="{Binding CloudPlan}"
-                    VerticalAlignment="Center"
-                  />
-                  <TextBlock
-                    Grid.Column="3"
-                    Classes="Tag"
-                    VerticalAlignment="Center"
-                    Text="登录于"
-                  />
-                  <TextBlock
-                    Grid.Column="4"
-                    FontFamily="{StaticResource FontMono}"
-                    FontSize="11"
-                    Foreground="{DynamicResource BrushSageGray}"
-                    Text="{Binding CloudSavedAt}"
-                    VerticalAlignment="Center"
-                  />
-                </Grid>
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="计划" />
+                    <TextBlock
+                      Grid.Column="1"
+                      FontFamily="{StaticResource FontMono}"
+                      FontSize="11"
+                      Foreground="{DynamicResource BrushSageGray}"
+                      Text="{Binding CloudPlan}"
+                      VerticalAlignment="Center"
+                    />
+                  </Grid>
+                  <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="登录于" />
+                    <TextBlock
+                      Grid.Column="1"
+                      FontFamily="{StaticResource FontMono}"
+                      FontSize="11"
+                      Foreground="{DynamicResource BrushSageGray}"
+                      Text="{Binding CloudSavedAt}"
+                      VerticalAlignment="Center"
+                    />
+                  </Grid>
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -1560,7 +1624,7 @@
                       Text="{Binding PeerText}"
                       IsVisible="{Binding IsBound}"
                     />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <WrapPanel ItemSpacing="8" LineSpacing="4">
                       <Button
                         Classes="NavPill"
                         Padding="10,4"
@@ -1577,7 +1641,7 @@
                         IsVisible="{Binding IsBound}"
                         Click="WeChatUnbind_OnClick"
                       />
-                    </StackPanel>
+                    </WrapPanel>
                   </StackPanel>
 
                   <!-- 二维码：白底 + 内边距，深色主题下也能扫 -->
