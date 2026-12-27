@@ -819,36 +819,47 @@
               Text="上下文管理模式（保存后立即生效，无需重启）"
             />
 
-            <StackPanel Spacing="6">
-              <TextBlock Classes="Tag" Text="模式" />
-              <ComboBox
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding ContextModeOptions}"
-                SelectedItem="{Binding ContextModeDisplay, Mode=TwoWay}"
-                HorizontalAlignment="Stretch"
-              />
-            </StackPanel>
-
-            <Border Classes="Card" Padding="16,14">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="接续模式：向量检索旧页" FontSize="14" />
-                  <TextBlock
-                    FontSize="11"
-                    Foreground="{DynamicResource BrushSageGray}"
-                    TextWrapping="Wrap"
-                    Text="封页时给旧页建向量索引，供 history_search_contents 语义检索。embedding 不可达时自动降级为字面检索。"
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="模式" />
+                  <ComboBox
+                    Grid.Column="1"
+                    Theme="{StaticResource AdalineComboBox}"
+                    ItemsSource="{Binding ContextModeOptions}"
+                    SelectedItem="{Binding ContextModeDisplay, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch"
                   />
-                </StackPanel>
-                <ToggleSwitch
-                  Grid.Column="1"
-                  IsChecked="{Binding ContextVectorRetrieval}"
-                  VerticalAlignment="Center"
-                />
-              </Grid>
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="接续模式" />
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock
+                      Text="向量检索旧页"
+                      FontSize="13"
+                      Foreground="{DynamicResource BrushForestInk}"
+                    />
+                    <TextBlock
+                      FontSize="11"
+                      Foreground="{DynamicResource BrushSageGray}"
+                      TextWrapping="Wrap"
+                      Text="封页时给旧页建向量索引，供 history_search_contents 语义检索。embedding 不可达时自动降级为字面检索。"
+                    />
+                  </StackPanel>
+                  <ToggleSwitch
+                    Grid.Column="2"
+                    IsChecked="{Binding ContextVectorRetrieval}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+              </StackPanel>
             </Border>
 
             <TextBlock
+              Margin="96,0,0,0"
               FontSize="11"
               Foreground="{DynamicResource BrushSageMist}"
               TextWrapping="Wrap"
@@ -876,160 +887,234 @@
               Text="MCP 服务器配置（stdin / streamable-http）"
             />
 
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="Tag" VerticalAlignment="Center" Text="服务器" />
-              <Button Grid.Column="1" Classes="Ghost" Click="AddMcp_OnClick" Content="添加服务器" />
-            </Grid>
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <TextBlock Classes="Eyebrow" Text="MCP 服务器" />
+                  <TextBlock
+                    FontFamily="{StaticResource FontMono}"
+                    FontSize="11"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    Text="{Binding McpServers.Count, StringFormat='{}{0} 个'}"
+                    VerticalAlignment="Center"
+                  />
+                </StackPanel>
+                <Button
+                  Grid.Column="1"
+                  Classes="NavPill"
+                  Padding="10,4"
+                  FontSize="12"
+                  Click="AddMcp_OnClick"
+                  Content="添加服务器"
+                />
+              </Grid>
 
-            <ItemsControl ItemsSource="{Binding McpServers}" motion:Motion.Stagger="True">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:McpServerRow">
-                  <Border
-                    Classes="Card"
-                    Padding="12,10"
-                    Margin="0,0,0,8"
-                    Background="{DynamicResource BrushSurfaceGlow}"
-                  >
-                    <StackPanel Spacing="8">
-                      <!-- ── 展示态：只读摘要 + 启用开关 + 修改 / 删除（Lucide） ── -->
-                      <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !IsEditing}">
-                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                          <TextBlock
-                            FontSize="14"
-                            FontWeight="Medium"
-                            Foreground="{DynamicResource BrushForestInk}"
-                            Text="{Binding TitleLine}"
-                            TextTrimming="CharacterEllipsis"
-                          />
-                          <TextBlock
-                            FontFamily="{StaticResource FontMono}"
-                            FontSize="11"
-                            Foreground="{DynamicResource BrushSageGray}"
-                            Text="{Binding TransportLine}"
-                          />
-                          <TextBlock
-                            FontFamily="{StaticResource FontMono}"
-                            FontSize="11"
-                            Foreground="{DynamicResource BrushSageMist}"
-                            Text="{Binding EndpointLine}"
-                            TextTrimming="CharacterEllipsis"
-                          />
-                          <TextBlock
-                            FontFamily="{StaticResource FontMono}"
-                            FontSize="11"
-                            Foreground="{DynamicResource BrushSageMist}"
-                            Text="{Binding AuthLine}"
-                            IsVisible="{Binding !IsStdio}"
-                          />
-                        </StackPanel>
-                        <StackPanel
-                          Grid.Column="1"
-                          Orientation="Horizontal"
-                          Spacing="4"
-                          VerticalAlignment="Center"
+              <ItemsControl ItemsSource="{Binding McpServers}" motion:Motion.Stagger="True">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:McpServerRow">
+                    <Border Classes="Card Glow" Padding="14,11" Margin="0,0,0,6">
+                      <StackPanel Spacing="8">
+                        <!-- ── 展示态：主行 = 名称 + 传输；副行 = 端点 / 鉴权（单行 mono） ── -->
+                        <Grid
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="12"
+                          IsVisible="{Binding !IsEditing}"
                         >
-                          <ToggleSwitch IsChecked="{Binding Enabled}" ToolTip.Tip="启用" />
-                          <Button Classes="IconButton" Click="EditMcp_OnClick" ToolTip.Tip="修改">
-                            <lucide:LucideIcon Kind="Pencil" Size="14" StrokeWidth="1.6" />
-                          </Button>
-                          <Button
-                            Classes="IconButton Danger"
-                            Click="RemoveMcp_OnClick"
-                            ToolTip.Tip="删除"
-                          >
-                            <lucide:LucideIcon Kind="Trash" Size="14" StrokeWidth="1.6" />
-                          </Button>
-                        </StackPanel>
-                      </Grid>
-
-                      <!-- ── 编辑态：表单（由「修改」进入） ── -->
-                      <StackPanel Spacing="8" IsVisible="{Binding IsEditing}">
-                        <Grid ColumnDefinitions="*,Auto">
-                          <TextBox
-                            Classes="Adaline"
-                            Text="{Binding Name}"
-                            PlaceholderText="服务器名称"
-                          />
-                          <Button
+                          <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                              <TextBlock
+                                FontSize="14"
+                                FontWeight="Medium"
+                                Foreground="{DynamicResource BrushForestInk}"
+                                Text="{Binding TitleLine}"
+                                TextTrimming="CharacterEllipsis"
+                              />
+                              <TextBlock
+                                Grid.Column="1"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageGray}"
+                                Text="{Binding TransportLine}"
+                                VerticalAlignment="Center"
+                              />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                              <TextBlock
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding EndpointLine}"
+                                TextTrimming="CharacterEllipsis"
+                              />
+                              <TextBlock
+                                Grid.Column="1"
+                                FontFamily="{StaticResource FontMono}"
+                                FontSize="11"
+                                Foreground="{DynamicResource BrushSageMist}"
+                                Text="{Binding AuthLine}"
+                                IsVisible="{Binding !IsStdio}"
+                              />
+                            </Grid>
+                          </StackPanel>
+                          <StackPanel
                             Grid.Column="1"
-                            Classes="Ghost"
-                            Margin="8,0,0,0"
-                            Click="EndEdit_OnClick"
-                            Content="完成"
-                          />
+                            Orientation="Horizontal"
+                            Spacing="4"
+                            VerticalAlignment="Center"
+                          >
+                            <ToggleSwitch IsChecked="{Binding Enabled}" ToolTip.Tip="启用" />
+                            <Button
+                              Classes="IconButton"
+                              Click="EditMcp_OnClick"
+                              ToolTip.Tip="修改"
+                            >
+                              <lucide:LucideIcon Kind="Pencil" Size="14" StrokeWidth="1.6" />
+                            </Button>
+                            <Button
+                              Classes="IconButton Danger"
+                              Click="RemoveMcp_OnClick"
+                              ToolTip.Tip="删除"
+                            >
+                              <lucide:LucideIcon Kind="Trash" Size="14" StrokeWidth="1.6" />
+                            </Button>
+                          </StackPanel>
                         </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*">
-                          <TextBlock Classes="Tag" VerticalAlignment="Center" Text="传输" />
-                          <ComboBox
-                            Grid.Column="2"
-                            Theme="{StaticResource AdalineComboBox}"
-                            ItemsSource="{x:Static vm:McpServerRow.TransportOptions}"
-                            SelectedItem="{Binding Transport}"
-                          />
-                        </Grid>
-                        <TextBox
-                          Classes="Adaline"
-                          Text="{Binding Url}"
-                          PlaceholderText="URL（streamable-http / sse）"
-                          IsVisible="{Binding !IsStdio}"
-                        />
-                        <!-- 鉴权（仅 HTTP 传输）：none / bearer / 自定义头 -->
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding !IsStdio}">
-                          <TextBlock Classes="Tag" VerticalAlignment="Center" Text="鉴权" />
-                          <ComboBox
-                            Grid.Column="2"
-                            Theme="{StaticResource AdalineComboBox}"
-                            ItemsSource="{x:Static vm:McpServerRow.AuthOptions}"
-                            SelectedItem="{Binding Auth}"
-                            HorizontalAlignment="Stretch"
-                          />
-                        </Grid>
-                        <controls:SecretTextBox
-                          Text="{Binding BearerToken}"
-                          PlaceholderText="Bearer 令牌"
-                          IsVisible="{Binding IsBearerAuth}"
-                        />
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsHeaderAuth}">
-                          <TextBlock Classes="Tag" VerticalAlignment="Center" Text="头名" />
-                          <TextBox
-                            Grid.Column="2"
-                            Classes="Adaline"
-                            Text="{Binding AuthHeader}"
-                            PlaceholderText="X-API-Key"
-                          />
-                        </Grid>
-                        <Grid ColumnDefinitions="Auto,12,*" IsVisible="{Binding IsHeaderAuth}">
-                          <TextBlock Classes="Tag" VerticalAlignment="Center" Text="头值" />
-                          <controls:SecretTextBox
-                            Grid.Column="2"
-                            Text="{Binding AuthValue}"
-                            PlaceholderText="值"
-                          />
-                        </Grid>
-                        <Grid ColumnDefinitions="*,12,*" IsVisible="{Binding IsStdio}">
-                          <TextBox
-                            Grid.Column="0"
-                            Classes="Adaline"
-                            Text="{Binding Command}"
-                            PlaceholderText="命令（stdio）"
-                          />
-                          <TextBox
-                            Grid.Column="2"
-                            Classes="Adaline"
-                            Text="{Binding Args}"
-                            PlaceholderText="参数（空格分隔）"
-                          />
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <TextBlock Classes="Tag" Text="启用" VerticalAlignment="Center" />
-                          <ToggleSwitch IsChecked="{Binding Enabled}" />
+
+                        <!-- ── 编辑态：表单（由「修改」进入） ── -->
+                        <StackPanel Spacing="8" IsVisible="{Binding IsEditing}">
+                          <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="10">
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="名称" />
+                            <TextBox
+                              Grid.Column="1"
+                              Classes="Adaline"
+                              Text="{Binding Name}"
+                              PlaceholderText="服务器名称"
+                            />
+                            <Button
+                              Grid.Column="2"
+                              Classes="NavPill"
+                              Padding="10,4"
+                              FontSize="12"
+                              Click="EndEdit_OnClick"
+                              Content="完成"
+                            />
+                          </Grid>
+                          <Grid ColumnDefinitions="84,*" ColumnSpacing="10">
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="传输" />
+                            <ComboBox
+                              Grid.Column="1"
+                              Theme="{StaticResource AdalineComboBox}"
+                              ItemsSource="{x:Static vm:McpServerRow.TransportOptions}"
+                              SelectedItem="{Binding Transport}"
+                              HorizontalAlignment="Stretch"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding !IsStdio}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="地址" />
+                            <TextBox
+                              Grid.Column="1"
+                              Classes="Adaline"
+                              Text="{Binding Url}"
+                              PlaceholderText="URL（streamable-http / sse）"
+                            />
+                          </Grid>
+                          <!-- 鉴权（仅 HTTP 传输）：none / bearer / 自定义头 -->
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding !IsStdio}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="鉴权" />
+                            <ComboBox
+                              Grid.Column="1"
+                              Theme="{StaticResource AdalineComboBox}"
+                              ItemsSource="{x:Static vm:McpServerRow.AuthOptions}"
+                              SelectedItem="{Binding Auth}"
+                              HorizontalAlignment="Stretch"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding IsBearerAuth}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="令牌" />
+                            <controls:SecretTextBox
+                              Grid.Column="1"
+                              Text="{Binding BearerToken}"
+                              PlaceholderText="Bearer 令牌"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding IsHeaderAuth}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="头名" />
+                            <TextBox
+                              Grid.Column="1"
+                              Classes="Adaline"
+                              Text="{Binding AuthHeader}"
+                              PlaceholderText="X-API-Key"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding IsHeaderAuth}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="头值" />
+                            <controls:SecretTextBox
+                              Grid.Column="1"
+                              Text="{Binding AuthValue}"
+                              PlaceholderText="值"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding IsStdio}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="命令" />
+                            <TextBox
+                              Grid.Column="1"
+                              Classes="Adaline"
+                              Text="{Binding Command}"
+                              PlaceholderText="命令（stdio）"
+                            />
+                          </Grid>
+                          <Grid
+                            ColumnDefinitions="84,*"
+                            ColumnSpacing="10"
+                            IsVisible="{Binding IsStdio}"
+                          >
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="参数" />
+                            <TextBox
+                              Grid.Column="1"
+                              Classes="Adaline"
+                              Text="{Binding Args}"
+                              PlaceholderText="参数（空格分隔）"
+                            />
+                          </Grid>
+                          <Grid ColumnDefinitions="84,*" ColumnSpacing="10">
+                            <TextBlock Classes="Tag" VerticalAlignment="Center" Text="启用" />
+                            <ToggleSwitch
+                              Grid.Column="1"
+                              IsChecked="{Binding Enabled}"
+                              HorizontalAlignment="Left"
+                            />
+                          </Grid>
                         </StackPanel>
                       </StackPanel>
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -1045,40 +1130,48 @@
               Text="插件启用开关（保存后生效）"
             />
 
-            <ItemsControl ItemsSource="{Binding Plugins}" motion:Motion.Stagger="True">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:SkillRow">
-                  <Border
-                    Classes="Card"
-                    Padding="12,10"
-                    Margin="0,0,0,8"
-                    Background="{DynamicResource BrushSurfaceGlow}"
-                  >
-                    <Grid ColumnDefinitions="*,Auto">
-                      <StackPanel Spacing="2">
-                        <TextBlock
-                          FontSize="14"
-                          FontWeight="Medium"
-                          Foreground="{DynamicResource BrushForestInk}"
-                          Text="{Binding PluginName}"
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Classes="Eyebrow" Text="插件" />
+                <TextBlock
+                  FontFamily="{StaticResource FontMono}"
+                  FontSize="11"
+                  Foreground="{DynamicResource BrushSageMist}"
+                  Text="{Binding Plugins.Count, StringFormat='{}{0} 个'}"
+                  VerticalAlignment="Center"
+                />
+              </StackPanel>
+
+              <ItemsControl ItemsSource="{Binding Plugins}" motion:Motion.Stagger="True">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SkillRow">
+                    <Border Classes="Card Glow" Padding="14,11" Margin="0,0,0,6">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
+                          <TextBlock
+                            FontSize="14"
+                            FontWeight="Medium"
+                            Foreground="{DynamicResource BrushForestInk}"
+                            Text="{Binding PluginName}"
+                          />
+                          <TextBlock
+                            FontFamily="{StaticResource FontMono}"
+                            FontSize="11"
+                            Foreground="{DynamicResource BrushSageMist}"
+                            Text="{Binding ToolCount, StringFormat='{}TOOLS · {0}'}"
+                          />
+                        </StackPanel>
+                        <ToggleSwitch
+                          Grid.Column="1"
+                          VerticalAlignment="Center"
+                          IsChecked="{Binding IsEnabled}"
                         />
-                        <TextBlock
-                          FontFamily="{StaticResource FontMono}"
-                          FontSize="11"
-                          Foreground="{DynamicResource BrushSageMist}"
-                          Text="{Binding ToolCount, StringFormat='{}TOOLS · {0}'}"
-                        />
-                      </StackPanel>
-                      <ToggleSwitch
-                        Grid.Column="1"
-                        VerticalAlignment="Center"
-                        IsChecked="{Binding IsEnabled}"
-                      />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -1094,65 +1187,67 @@
               Text="主题与界面外观（即时生效，独立于「保存」按钮）"
             />
 
-            <Border Classes="Card" Padding="16,14">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="跟随系统" FontSize="14" />
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="跟随系统" />
                   <TextBlock
+                    Grid.Column="1"
                     Text="系统切到深色时自动使用 Slate Hollow；手动切主题会关闭跟随"
                     FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
                     TextWrapping="Wrap"
+                    VerticalAlignment="Center"
                   />
-                </StackPanel>
-                <ToggleSwitch
-                  x:Name="FollowSystemSwitch"
-                  Grid.Column="1"
-                  IsChecked="{Binding FollowSystemTheme}"
-                  VerticalAlignment="Center"
-                />
-              </Grid>
-            </Border>
+                  <ToggleSwitch
+                    x:Name="FollowSystemSwitch"
+                    Grid.Column="2"
+                    IsChecked="{Binding FollowSystemTheme}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
 
-            <Border Classes="Card" Padding="16,14">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="深色主题" FontSize="14" />
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="深色主题" />
                   <TextBlock
+                    Grid.Column="1"
                     Text="夜空墨绿（Slate Hollow）深色变体 · 浅色为 Adaline 纸感"
                     FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
                     TextWrapping="Wrap"
+                    VerticalAlignment="Center"
                   />
-                </StackPanel>
-                <ToggleSwitch
-                  x:Name="ThemeSwitch"
-                  Grid.Column="1"
-                  IsChecked="{Binding IsDarkTheme}"
-                  IsEnabled="{Binding !FollowSystemTheme}"
-                  VerticalAlignment="Center"
-                />
-              </Grid>
-            </Border>
+                  <ToggleSwitch
+                    x:Name="ThemeSwitch"
+                    Grid.Column="2"
+                    IsChecked="{Binding IsDarkTheme}"
+                    IsEnabled="{Binding !FollowSystemTheme}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
 
-            <Border Classes="Card" Padding="16,14">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="减少动态效果" FontSize="14" />
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="减少动态效果" />
                   <TextBlock
+                    Grid.Column="1"
                     Text="关闭位移、缩放与列表错峰；仅保留淡入淡出（无障碍 / 晕动症友好）"
                     FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
                     TextWrapping="Wrap"
+                    VerticalAlignment="Center"
                   />
-                </StackPanel>
-                <ToggleSwitch
-                  x:Name="ReducedMotionSwitch"
-                  Grid.Column="1"
-                  IsChecked="{Binding IsReducedMotion}"
-                  VerticalAlignment="Center"
-                />
-              </Grid>
+                  <ToggleSwitch
+                    x:Name="ReducedMotionSwitch"
+                    Grid.Column="2"
+                    IsChecked="{Binding IsReducedMotion}"
+                    VerticalAlignment="Center"
+                  />
+                </Grid>
+              </StackPanel>
             </Border>
 
             <TextBlock
@@ -1175,33 +1270,40 @@
               Text="Mythology Cloud 同步与协作"
             />
 
-            <!-- 已登录：field-note 标签 + 键值两列（mono 标签 / mono 值）+ 动作右下 -->
+            <!-- 已登录：label-left 紧凑卡（账号 · 计划 / 登录于 · 退出） -->
             <Border
-              Classes="Card"
-              Padding="20"
-              Background="{DynamicResource BrushSurfaceGlow}"
+              Classes="Card Glow"
+              Padding="18,16"
               IsVisible="{Binding IsCloudLoggedIn}"
             >
-              <StackPanel Spacing="12">
-                <TextBlock Classes="Tag" Text="已登录" />
-                <TextBlock
-                  FontSize="16"
-                  FontWeight="Medium"
-                  Foreground="{DynamicResource BrushForestInk}"
-                  Text="{Binding CloudDisplayId}"
-                  TextTrimming="CharacterEllipsis"
-                />
-                <Grid ColumnDefinitions="Auto,12,*" RowDefinitions="Auto,Auto" RowSpacing="4">
+              <StackPanel Spacing="14">
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="已登录" />
                   <TextBlock
-                    Grid.Row="0"
-                    Grid.Column="0"
-                    Classes="Tag"
+                    Grid.Column="1"
+                    FontSize="14"
+                    FontWeight="Medium"
+                    Foreground="{DynamicResource BrushForestInk}"
+                    Text="{Binding CloudDisplayId}"
+                    TextTrimming="CharacterEllipsis"
                     VerticalAlignment="Center"
-                    Text="计划"
                   />
-                  <TextBlock
-                    Grid.Row="0"
+                  <Button
                     Grid.Column="2"
+                    Classes="NavPill"
+                    Padding="10,4"
+                    FontSize="12"
+                    Click="CloudLogout_OnClick"
+                    Content="退出登录"
+                  />
+                </Grid>
+
+                <Border Height="1" Background="{DynamicResource BrushMist}" />
+
+                <Grid ColumnDefinitions="84,*,16,84,*" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="计划" />
+                  <TextBlock
+                    Grid.Column="1"
                     FontFamily="{StaticResource FontMono}"
                     FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
@@ -1209,15 +1311,13 @@
                     VerticalAlignment="Center"
                   />
                   <TextBlock
-                    Grid.Row="1"
-                    Grid.Column="0"
+                    Grid.Column="3"
                     Classes="Tag"
                     VerticalAlignment="Center"
                     Text="登录于"
                   />
                   <TextBlock
-                    Grid.Row="1"
-                    Grid.Column="2"
+                    Grid.Column="4"
                     FontFamily="{StaticResource FontMono}"
                     FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
@@ -1225,21 +1325,14 @@
                     VerticalAlignment="Center"
                   />
                 </Grid>
-                <Button
-                  Classes="Ghost"
-                  HorizontalAlignment="Right"
-                  Click="CloudLogout_OnClick"
-                  Content="退出登录"
-                />
               </StackPanel>
             </Border>
 
             <!-- 本月积分：余额做主数字，已用/在途/套餐量做等宽栏；明细按能力降序 -->
             <Border
               x:Name="UsageCard"
-              Classes="Card"
-              Padding="20"
-              Background="{DynamicResource BrushSurfaceGlow}"
+              Classes="Card Glow"
+              Padding="18,16"
               IsVisible="{Binding IsUsageVisible}"
             >
               <StackPanel Spacing="14">
@@ -1406,34 +1499,35 @@
 
             <!-- 未登录 -->
             <Border
-              Classes="Card"
-              Padding="20"
-              Background="{DynamicResource BrushSurfaceGlow}"
+              Classes="Card Glow"
+              Padding="18,16"
               IsVisible="{Binding !IsCloudLoggedIn}"
             >
-              <StackPanel Spacing="12">
-                <TextBlock Classes="Tag" Text="未登录" />
-                <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                <TextBlock Classes="Tag" VerticalAlignment="Center" Text="未登录" />
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                   <TextBlock
-                    FontSize="16"
+                    FontSize="14"
                     FontWeight="Medium"
                     Foreground="{DynamicResource BrushForestInk}"
                     Text="登录 Mythology Cloud"
                   />
                   <TextBlock
-                    FontSize="14"
+                    FontSize="11"
                     Foreground="{DynamicResource BrushSageGray}"
                     Text="同步小说 · 跨设备协作 · 云端备份"
                     TextWrapping="Wrap"
                   />
                 </StackPanel>
                 <Button
-                  Classes="Ghost"
-                  HorizontalAlignment="Right"
+                  Grid.Column="2"
+                  Classes="NavPill"
+                  Padding="10,4"
+                  FontSize="12"
                   Click="CloudLogin_OnClick"
                   Content="去登录"
                 />
-              </StackPanel>
+              </Grid>
             </Border>
 
             <!-- 状态提示（mono 辅助元数据） -->
@@ -1449,23 +1543,18 @@
             <!-- 外层只管可见性（保留父 VM 的 DataContext），内层才切到微信卡片 VM：
                  同一元素上同时改 IsVisible 与 DataContext 会让两个绑定互相打到对方的 DataContext -->
             <ContentControl IsVisible="{Binding HasWeChatCard}">
-              <Border
-                Classes="Card"
-                Padding="20"
-                Background="{DynamicResource BrushSurfaceGlow}"
-                DataContext="{Binding WeChat}"
-              >
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                  <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Classes="Tag" Text="微信通道" />
+              <Border Classes="Card Glow" Padding="18,16" DataContext="{Binding WeChat}">
+                <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                  <TextBlock Classes="Tag" VerticalAlignment="Center" Text="微信通道" />
+                  <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                     <TextBlock
-                      FontSize="14"
+                      FontSize="12"
                       Foreground="{DynamicResource BrushSageGray}"
                       Text="{Binding StatusText}"
                       TextWrapping="Wrap"
                     />
                     <TextBlock
-                      FontSize="12"
+                      FontSize="11"
                       FontFamily="{StaticResource FontMono}"
                       Foreground="{DynamicResource BrushSageMist}"
                       Text="{Binding PeerText}"
@@ -1473,13 +1562,17 @@
                     />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <Button
-                        Classes="Ghost"
+                        Classes="NavPill"
+                        Padding="10,4"
+                        FontSize="12"
                         Content="{Binding BindButtonText}"
                         IsEnabled="{Binding !IsBusy}"
                         Click="WeChatBind_OnClick"
                       />
                       <Button
-                        Classes="Ghost"
+                        Classes="NavPill"
+                        Padding="10,4"
+                        FontSize="12"
                         Content="解除绑定"
                         IsVisible="{Binding IsBound}"
                         Click="WeChatUnbind_OnClick"
@@ -1489,7 +1582,7 @@
 
                   <!-- 二维码：白底 + 内边距，深色主题下也能扫 -->
                   <Border
-                    Grid.Column="1"
+                    Grid.Column="2"
                     Width="132"
                     Height="132"
                     CornerRadius="8"
@@ -1521,34 +1614,29 @@
 
             <!-- 更新卡片：DataContext 切到共享单例 UpdateState（复用本文件「微信卡片」范式；
                  不要在同一个元素上同时设 IsVisible 与 DataContext——两个绑定互打） -->
-            <Border
-              Classes="Card"
-              Padding="20"
-              Background="{DynamicResource BrushSurfaceGlow}"
-              DataContext="{Binding Update}"
-            >
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Center">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Classes="Tag" Text="更新" />
-                    <!-- 状态点：有可用更新（下载中或已就绪）—— DESIGN.md：徽标填充用 Sage Leaf，Crimson 不作状态色 -->
-                    <Ellipse
-                      Width="8"
-                      Height="8"
-                      Fill="{DynamicResource BrushSageLeaf}"
-                      VerticalAlignment="Center"
-                      IsVisible="{Binding HasPendingUpdate}"
-                    />
-                  </StackPanel>
-                  <TextBlock
-                    Text="{Binding StatusText}"
-                    FontSize="14"
-                    Foreground="{DynamicResource BrushSageGray}"
-                    TextWrapping="Wrap"
+            <Border Classes="Card Glow" Padding="18,16" DataContext="{Binding Update}">
+              <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Classes="Tag" Text="更新" />
+                  <!-- 状态点：有可用更新（下载中或已就绪）—— DESIGN.md：徽标填充用 Sage Leaf，Crimson 不作状态色 -->
+                  <Ellipse
+                    Width="8"
+                    Height="8"
+                    Fill="{DynamicResource BrushSageLeaf}"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding HasPendingUpdate}"
                   />
                 </StackPanel>
-                <StackPanel
+                <TextBlock
                   Grid.Column="1"
+                  Text="{Binding StatusText}"
+                  FontSize="12"
+                  Foreground="{DynamicResource BrushSageGray}"
+                  TextWrapping="Wrap"
+                  VerticalAlignment="Center"
+                />
+                <StackPanel
+                  Grid.Column="2"
                   Orientation="Horizontal"
                   Spacing="8"
                   VerticalAlignment="Center"
@@ -1565,7 +1653,9 @@
                     VerticalAlignment="Center"
                   />
                   <Button
-                    Classes="Ghost"
+                    Classes="NavPill"
+                    Padding="10,4"
+                    FontSize="12"
                     Command="{Binding PrimaryActionCommand}"
                     IsEnabled="{Binding IsPrimaryActionEnabled}"
                     Content="{Binding PrimaryActionText}"
