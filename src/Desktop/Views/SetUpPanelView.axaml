@@ -21,9 +21,9 @@
       <!-- Glow = 亮面卡（SurfaceGlow 由 Class 承载；此前本地 Background 会压过 hover 样式） -->
       <Border
         Classes="Card Glow OutlineRow"
-        Padding="10,7"
+        Padding="14,11"
         CornerRadius="{StaticResource RadiusCardsSm}"
-        Margin="0,0,0,4"
+        Margin="0,0,0,6"
         Cursor="Hand"
         Focusable="True"
         IsTabStop="True"
@@ -259,8 +259,8 @@
               <Button
                 Grid.Column="1"
                 Classes="NavPill"
-                Padding="8,3"
-                FontSize="11"
+                Padding="10,4"
+                FontSize="12"
                 Click="AddEntity_OnClick"
                 ToolTip.Tip="新建当前类型的条目"
               >
@@ -277,8 +277,8 @@
               <Button
                 Grid.Column="2"
                 Classes="NavPill"
-                Padding="8,3"
-                FontSize="11"
+                Padding="10,4"
+                FontSize="12"
                 Click="FilterEntity_OnClick"
                 ToolTip.Tip="按类型 / 属性筛选（与搜索叠加；命中的条数显示在搜索框占位里）"
               >
@@ -294,37 +294,39 @@
               </Button>
             </Grid>
 
-            <!-- ② 大纲：范围 + 状态（同一行位；千章规模「按卷收窄 + 筛出没写的」两个维度） -->
-            <Grid
-              Grid.Row="1"
-              Margin="12,0,12,6"
-              ColumnDefinitions="Auto,*,Auto,Auto"
-              ColumnSpacing="6"
-              IsVisible="{Binding HasProgress}"
-            >
-              <TextBlock Classes="Tag" VerticalAlignment="Center" Text="范围" />
-              <ComboBox
-                Grid.Column="1"
-                Theme="{StaticResource AdalineComboBox}"
-                HorizontalAlignment="Stretch"
-                ItemsSource="{Binding Parent.ChapterScopeOptions}"
-                SelectedItem="{Binding Parent.ChapterScope, Mode=TwoWay}"
-              />
-              <ComboBox
-                Grid.Column="2"
-                Width="136"
-                Theme="{StaticResource AdalineComboBox}"
-                ItemsSource="{Binding Parent.ChapterStatusOptions}"
-                SelectedItem="{Binding Parent.ChapterStatusFilter, Mode=TwoWay}"
-              />
-              <TextBlock
-                Grid.Column="3"
-                VerticalAlignment="Center"
-                FontFamily="{StaticResource FontMono}"
-                FontSize="10"
-                Foreground="{DynamicResource BrushSageMist}"
-                Text="{Binding Parent.ChapterScopeSummary}"
-              />
+            <!-- ② 大纲：范围 + 状态（label-left 卡面；千章规模「按卷收窄 + 筛出没写的」两个维度） -->
+            <Grid Grid.Row="1" Margin="12,0,12,6" IsVisible="{Binding HasProgress}">
+              <Border Classes="Card Glow" Padding="18,16">
+                <StackPanel Spacing="14">
+                  <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="范围" />
+                    <ComboBox
+                      Grid.Column="1"
+                      Theme="{StaticResource AdalineComboBox}"
+                      HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Parent.ChapterScopeOptions}"
+                      SelectedItem="{Binding Parent.ChapterScope, Mode=TwoWay}"
+                    />
+                  </Grid>
+                  <Grid ColumnDefinitions="84,*" ColumnSpacing="12">
+                    <TextBlock Classes="Tag" VerticalAlignment="Center" Text="状态" />
+                    <ComboBox
+                      Grid.Column="1"
+                      Theme="{StaticResource AdalineComboBox}"
+                      HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Parent.ChapterStatusOptions}"
+                      SelectedItem="{Binding Parent.ChapterStatusFilter, Mode=TwoWay}"
+                    />
+                  </Grid>
+                  <TextBlock
+                    Margin="96,0,0,0"
+                    FontFamily="{StaticResource FontMono}"
+                    FontSize="10"
+                    Foreground="{DynamicResource BrushSageMist}"
+                    Text="{Binding Parent.ChapterScopeSummary}"
+                  />
+                </StackPanel>
+              </Border>
             </Grid>
 
             <!-- ③ 大纲：云端同步（面板内可视化；云端未接线 / 非大纲 tab 整行隐藏） -->
@@ -340,7 +342,7 @@
                 VerticalAlignment="Center"
                 Text="{Binding Parent.CloudSyncText}"
               />
-              <Button Classes="NavPill" Padding="8,3" FontSize="11" Click="CloudSync_OnClick">
+              <Button Classes="NavPill" Padding="10,4" FontSize="12" Click="CloudSync_OnClick">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <lucide:LucideIcon
                     Kind="RefreshCw"
@@ -351,7 +353,7 @@
                   <TextBlock Text="同步" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
-              <Button Classes="NavPill" Padding="8,3" FontSize="11" Click="CloudPull_OnClick">
+              <Button Classes="NavPill" Padding="10,4" FontSize="12" Click="CloudPull_OnClick">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <lucide:LucideIcon
                     Kind="ArrowDownToLine"
@@ -426,11 +428,11 @@
             <Grid Grid.Row="3" RowDefinitions="Auto,*,Auto" IsVisible="{Binding HasProgress}">
               <Border
                 Grid.Row="0"
-                Padding="12,8,12,8"
-                BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource BrushMist}"
+                Classes="Card Glow"
+                Padding="18,16"
+                Margin="12,0,12,8"
               >
-                <StackPanel Spacing="5">
+                <StackPanel Spacing="14">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <TextBlock
                       Text="{Binding Parent.BookSummary.Title}"
@@ -447,7 +449,7 @@
                       VerticalAlignment="Center"
                     />
                   </StackPanel>
-                  <!-- 计数行 + 造型进度：百分比 mono 小字靠右，进度条是一条 3px 细线（无阴影/无卡片，DESIGN.md） -->
+                  <!-- 计数行 + 造型进度：百分比 mono 小字靠右，进度条是一条 3px 细线（Card Glow 亮面卡内，无阴影） -->
                   <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
                       <TextBlock

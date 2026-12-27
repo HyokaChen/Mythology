@@ -31,21 +31,25 @@
     >
       <TabItem Header="规则">
         <Grid RowDefinitions="Auto,*,Auto" Margin="0,6,0,0">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,0,0,6">
-            <ComboBox
-              x:Name="RuleCategoryFilter"
-              Theme="{StaticResource AdalineComboBox}"
-              HorizontalAlignment="Stretch"
-            />
-            <Button
-              Grid.Column="1"
-              Classes="NavPill"
-              Padding="8,3"
-              FontSize="11"
-              Content="新建规则"
-              Click="NewRule_OnClick"
-            />
-          </Grid>
+          <Border Grid.Row="0" Classes="Card Glow" Padding="18,16" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="Tag" VerticalAlignment="Center" Text="领域" />
+              <ComboBox
+                Grid.Column="1"
+                x:Name="RuleCategoryFilter"
+                Theme="{StaticResource AdalineComboBox}"
+                HorizontalAlignment="Stretch"
+              />
+              <Button
+                Grid.Column="2"
+                Classes="NavPill"
+                Padding="10,4"
+                FontSize="12"
+                Content="新建规则"
+                Click="NewRule_OnClick"
+              />
+            </Grid>
+          </Border>
           <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="RulesList" Spacing="6" Margin="0,0,0,6" />
           </ScrollViewer>
@@ -58,28 +62,34 @@
             motion:Motion.Enter="True"
             motion:Motion.EnterRise="4"
           >
-            <StackPanel x:Name="RuleFormHost" Spacing="6" />
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel x:Name="RuleFormHost" Spacing="14" />
+            </Border>
           </ScrollViewer>
         </Grid>
       </TabItem>
 
       <TabItem Header="设定">
         <Grid RowDefinitions="Auto,*,Auto" Margin="0,6,0,0">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,0,0,6">
-            <ComboBox
-              x:Name="SettingCategoryFilter"
-              Theme="{StaticResource AdalineComboBox}"
-              HorizontalAlignment="Stretch"
-            />
-            <Button
-              Grid.Column="1"
-              Classes="NavPill"
-              Padding="8,3"
-              FontSize="11"
-              Content="新建设定"
-              Click="NewSetting_OnClick"
-            />
-          </Grid>
+          <Border Grid.Row="0" Classes="Card Glow" Padding="18,16" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="Tag" VerticalAlignment="Center" Text="领域" />
+              <ComboBox
+                Grid.Column="1"
+                x:Name="SettingCategoryFilter"
+                Theme="{StaticResource AdalineComboBox}"
+                HorizontalAlignment="Stretch"
+              />
+              <Button
+                Grid.Column="2"
+                Classes="NavPill"
+                Padding="10,4"
+                FontSize="12"
+                Content="新建设定"
+                Click="NewSetting_OnClick"
+              />
+            </Grid>
+          </Border>
           <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="SettingsList" Spacing="6" Margin="0,0,0,6" />
           </ScrollViewer>
@@ -92,7 +102,9 @@
             motion:Motion.Enter="True"
             motion:Motion.EnterRise="4"
           >
-            <StackPanel x:Name="SettingFormHost" Spacing="6" />
+            <Border Classes="Card Glow" Padding="18,16">
+              <StackPanel x:Name="SettingFormHost" Spacing="14" />
+            </Border>
           </ScrollViewer>
         </Grid>
       </TabItem>

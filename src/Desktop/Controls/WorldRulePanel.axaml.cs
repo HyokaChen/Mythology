@@ -57,6 +57,8 @@ public partial class WorldRulePanel : UserControl
     private readonly StackPanel _triggersRow;
     private readonly Control _subjectIdRow;
     private readonly StackPanel _effectSection;
+    private readonly Border _cloudDivider = Divider();
+    private readonly Border _effectDivider = Divider();
     private readonly ComboBox _settingCategory;
     private readonly TextBox _settingTitle;
     private readonly TextBox _settingContent;
@@ -132,22 +134,22 @@ public partial class WorldRulePanel : UserControl
         _effectSummary = NewText("后果摘要，如：御剑失败");
         _ruleError = NewErrorText();
 
-        _cloudRow = new StackPanel { Spacing = 4 };
+        _cloudRow = new StackPanel { Spacing = 14 };
         AddRow(_cloudRow, "数值", _valueBox);
         AddRow(_cloudRow, "单位", _unitBox);
-        _numericRow = new StackPanel { Spacing = 4 };
+        _numericRow = new StackPanel { Spacing = 14 };
         AddRow(_numericRow, "指标", _metricBox);
         AddRow(_numericRow, "比较符", _operator);
         AddRow(_numericRow, "阈值", _thresholdBox);
-        _requiresRow = new StackPanel { Spacing = 4 };
+        _requiresRow = new StackPanel { Spacing = 14 };
         AddRow(_requiresRow, "行动", _actionBox);
         AddRow(_requiresRow, "所需状态", _requiredStateBox);
-        _forbidsRow = new StackPanel { Spacing = 4 };
+        _forbidsRow = new StackPanel { Spacing = 14 };
         AddRow(_forbidsRow, "被禁止的行动", _forbiddenActionBox);
-        _triggersRow = new StackPanel { Spacing = 4 };
+        _triggersRow = new StackPanel { Spacing = 14 };
         AddRow(_triggersRow, "触发条件", _triggerActionBox);
         _subjectIdRow = NewRow("主体", _subjectId);
-        _effectSection = new StackPanel { Spacing = 4 };
+        _effectSection = new StackPanel { Spacing = 14 };
         AddRow(_effectSection, "后果类型", _effectKind);
         AddRow(_effectSection, "目标类型", _effectTargetType);
         AddRow(_effectSection, "目标", _effectTargetId);
@@ -190,6 +192,7 @@ public partial class WorldRulePanel : UserControl
         AddRow(host, "说明", _ruleDescription);
         AddRow(host, "机制", _ruleKind);
         AddRow(host, "云端检查", _preset);
+        host.Children.Add(_cloudDivider);
         host.Children.Add(_cloudRow);
         host.Children.Add(Hint("切换「云端检查 / 本地规则」会清除另一模式的字段。"));
         host.Children.Add(_numericRow);
@@ -198,6 +201,7 @@ public partial class WorldRulePanel : UserControl
         host.Children.Add(_triggersRow);
         AddRow(host, "作用主体", _subjectType);
         host.Children.Add(_subjectIdRow);
+        host.Children.Add(_effectDivider);
         host.Children.Add(_effectSection);
         host.Children.Add(
             Hint(
@@ -240,6 +244,7 @@ public partial class WorldRulePanel : UserControl
         AddRow(host, "领域", _settingCategory);
         AddRow(host, "标题", _settingTitle);
         AddRow(host, "正文", _settingContent);
+        host.Children.Add(Divider());
         host.Children.Add(Hint("Esc 取消 · Ctrl/⌘Enter 保存"));
         host.Children.Add(
             Buttons(("取消", CancelSetting_OnClick, false), ("保存", SaveSetting_OnClick, true))
@@ -432,8 +437,8 @@ public partial class WorldRulePanel : UserControl
         var card = new Border
         {
             Classes = { "Card", "Glow" },
-            Padding = new Thickness(10, 7),
-            Margin = new Thickness(0, 0, 0, 4),
+            Padding = new Thickness(14, 11),
+            Margin = new Thickness(0, 0, 0, 6),
             Child = grid,
         };
         return card;
@@ -865,6 +870,7 @@ public partial class WorldRulePanel : UserControl
     private void UpdateRuleFieldVisibility()
     {
         var preset = _preset.SelectedIndex > 0;
+        _cloudDivider.IsVisible = preset;
         _cloudRow.IsVisible = preset;
         _unitBox.IsEnabled = !preset;
         _ruleKind.IsEnabled = !preset;
@@ -873,6 +879,7 @@ public partial class WorldRulePanel : UserControl
         _forbidsRow.IsVisible = !preset && _ruleKind.SelectedIndex == 2;
         _triggersRow.IsVisible = !preset && _ruleKind.SelectedIndex == 3;
         _subjectIdRow.IsVisible = _subjectType.SelectedIndex > 0;
+        _effectDivider.IsVisible = !preset;
         _effectSection.IsVisible = !preset;
     }
 
@@ -1167,14 +1174,12 @@ public partial class WorldRulePanel : UserControl
             IsVisible = false,
         };
 
-    private TextBlock FormTitle(string text) =>
-        new TextBlock
-        {
-            Text = text,
-            FontSize = 12,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = TryBrush("BrushForestInk"),
-        };
+    private TextBlock FormTitle(string text)
+    {
+        var block = new TextBlock { Text = text };
+        block.Classes.Add("Eyebrow");
+        return block;
+    }
 
     private TextBlock Hint(string text) =>
         new TextBlock
@@ -1189,27 +1194,19 @@ public partial class WorldRulePanel : UserControl
     {
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions
-            {
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(new GridLength(12)),
-                new ColumnDefinition(GridLength.Star),
-            },
-            Margin = new Thickness(0, 0, 0, 4),
+            ColumnDefinitions = new ColumnDefinitions("84,*"),
+            ColumnSpacing = 12,
         };
-        var text = new TextBlock
-        {
-            Text = label,
-            FontSize = 11,
-            Foreground = TryBrush("BrushSageGray"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
+        text.Classes.Add("Tag");
         Grid.SetColumn(text, 0);
-        Grid.SetColumn(control, 2);
+        Grid.SetColumn(control, 1);
         grid.Children.Add(text);
         grid.Children.Add(control);
         return grid;
     }
+
+    private static Border Divider() => new() { Classes = { "Divider" } };
 
     private void AddRow(Panel host, string label, Control control) =>
         host.Children.Add(NewRow(label, control));
@@ -1223,15 +1220,12 @@ public partial class WorldRulePanel : UserControl
             TextWrapping = TextWrapping.Wrap,
         };
 
-    private Control GroupHeader(string text) =>
-        new TextBlock
-        {
-            Text = text,
-            FontSize = 10,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = TryBrush("BrushSageMist"),
-            Margin = new Thickness(0, 4, 0, 2),
-        };
+    private Control GroupHeader(string text)
+    {
+        var block = new TextBlock { Text = text, Margin = new Thickness(0, 4, 0, 2) };
+        block.Classes.Add("Eyebrow");
+        return block;
+    }
 
     private Button SmallButton(string text, bool danger = false)
     {
@@ -1239,8 +1233,8 @@ public partial class WorldRulePanel : UserControl
         {
             Content = text,
             Classes = { "NavPill" },
-            Padding = new Thickness(8, 3),
-            FontSize = 11,
+            Padding = new Thickness(10, 4),
+            FontSize = 12,
         };
         if (danger)
             button.Foreground = TryBrush("BrushCrimsonSpecimen");

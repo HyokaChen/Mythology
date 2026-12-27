@@ -75,6 +75,11 @@
     <Setter Property="Background" Value="{DynamicResource BrushSlateHollow}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BrushMistOnSlate}" />
   </Style>
+  <!-- ── 行分隔线：1px Mist；DynamicResource 跟随主题，code-behind 用 Classes="Divider" ── -->
+  <Style Selector="Border.Divider">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource BrushMist}" />
+  </Style>
 
   <!-- ── 主 Pill 按钮（DESIGN.md §Primary Pill CTA / Agent Prompt：Olive Press #2b390a 填充 · Linen 文字 · hover 加深为 Forest Ink） ── -->
   <Style Selector="Button.Primary">

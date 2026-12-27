@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -247,9 +248,26 @@ public partial class EntityEditWindow : Window
 
         foreach (var tab in _tabs)
         {
-            var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16), Spacing = 14 };
-            foreach (var def in tab.Fields)
-                panel.Children.Add(BuildField(def));
+            var fields = new StackPanel { Spacing = 14 };
+            for (var i = 0; i < tab.Fields.Length; i++)
+            {
+                if (i > 0)
+                    fields.Children.Add(Divider());
+                fields.Children.Add(BuildField(tab.Fields[i]));
+            }
+            var panel = new StackPanel
+            {
+                Margin = new Thickness(20, 16, 20, 16),
+                Children =
+                {
+                    new Border
+                    {
+                        Classes = { "Card", "Glow" },
+                        Padding = new Thickness(18, 16),
+                        Child = fields,
+                    },
+                },
+            };
             EntityTabControl.Items.Add(
                 new TabItem
                 {
@@ -281,7 +299,15 @@ public partial class EntityEditWindow : Window
                         Content = new StackPanel
                         {
                             Margin = new Thickness(20, 16, 20, 16),
-                            Children = { _relationsSection.Root },
+                            Children =
+                            {
+                                new Border
+                                {
+                                    Classes = { "Card", "Glow" },
+                                    Padding = new Thickness(18, 16),
+                                    Child = _relationsSection.Root,
+                                },
+                            },
                         },
                     },
                 }
@@ -289,11 +315,16 @@ public partial class EntityEditWindow : Window
     }
 
     /// <summary>构建单个字段控件。</summary>
-    private StackPanel BuildField(FieldDef def)
+    private Control BuildField(FieldDef def)
     {
-        // 字段标签 = 全局 Eyebrow 词汇（Fragment Mono 11px SageGray；此前手写 10px + 裸 hex 与样式漂移）
-        var label = new TextBlock { Text = def.Label };
-        label.Classes.Add("Eyebrow");
+        // 字段标签 = 全局 Tag 词汇（Fragment Mono 11px；与设置 tab 的 label-left 列同词）
+        var label = new TextBlock
+        {
+            Text = def.Label,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        label.Classes.Add("Tag");
 
         Control editor = def.Type switch
         {
@@ -325,7 +356,7 @@ public partial class EntityEditWindow : Window
             FieldType.Select => BuildSelect(def),
             FieldType.MultiSelect => BuildMultiSelect(def),
             FieldType.Genre => new GenrePicker(),
-            FieldType.CheckBox => new CheckBox { Content = def.Label, FontSize = 13 },
+            FieldType.CheckBox => new CheckBox { FontSize = 13 },
             // 只读信息（章节号 / 字数 / 更新时间）：值由 PopulateReadOnlyFieldsAsync 预计算回填
             FieldType.ReadOnly => new TextBlock
             {
@@ -349,6 +380,7 @@ public partial class EntityEditWindow : Window
                 comboBox.SelectionChanged += (_, _) => MarkDirty();
                 break;
             case CheckBox checkBox:
+                AutomationProperties.SetName(checkBox, def.Label);
                 checkBox.IsCheckedChanged += (_, _) => MarkDirty();
                 break;
             case GenrePicker picker:
@@ -356,11 +388,23 @@ public partial class EntityEditWindow : Window
                 break;
         }
 
-        var wrapper = new StackPanel { Spacing = 6 };
-        wrapper.Children.Add(label);
-        wrapper.Children.Add(editor);
-        return wrapper;
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(new GridLength(120)),
+                new ColumnDefinition(GridLength.Star),
+            },
+            ColumnSpacing = 12,
+        };
+        Grid.SetColumn(label, 0);
+        Grid.SetColumn(editor, 1);
+        row.Children.Add(label);
+        row.Children.Add(editor);
+        return row;
     }
+
+    private static Border Divider() => new() { Classes = { "Divider" } };
 
     /// <summary>MultiSelect：自动并入说明行 + 可滚动候选列表。</summary>
     private Control BuildMultiSelect(FieldDef def)

@@ -69,6 +69,7 @@ public partial class AboutDialog : Window
     public AboutDialog(int initialTab = 0)
     {
         InitializeComponent();
+        DataContext = this;
         if (initialTab > 0)
             AboutTabs.SelectedIndex = initialTab;
 
