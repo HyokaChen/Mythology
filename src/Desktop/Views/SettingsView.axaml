@@ -1028,11 +1028,7 @@
                             VerticalAlignment="Center"
                           >
                             <ToggleSwitch IsChecked="{Binding Enabled}" ToolTip.Tip="启用" />
-                            <Button
-                              Classes="IconButton"
-                              Click="EditMcp_OnClick"
-                              ToolTip.Tip="修改"
-                            >
+                            <Button Classes="IconButton" Click="EditMcp_OnClick" ToolTip.Tip="修改">
                               <lucide:LucideIcon Kind="Pencil" Size="14" StrokeWidth="1.6" />
                             </Button>
                             <Button
@@ -1336,11 +1332,7 @@
             />
 
             <!-- 已登录：label-left 紧凑卡（账号 · 计划 / 登录于 · 退出） -->
-            <Border
-              Classes="Card Glow"
-              Padding="18,16"
-              IsVisible="{Binding IsCloudLoggedIn}"
-            >
+            <Border Classes="Card Glow" Padding="18,16" IsVisible="{Binding IsCloudLoggedIn}">
               <StackPanel Spacing="14">
                 <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
                   <TextBlock Classes="Tag" VerticalAlignment="Center" Text="已登录" />
@@ -1562,11 +1554,7 @@
             </Border>
 
             <!-- 未登录 -->
-            <Border
-              Classes="Card Glow"
-              Padding="18,16"
-              IsVisible="{Binding !IsCloudLoggedIn}"
-            >
+            <Border Classes="Card Glow" Padding="18,16" IsVisible="{Binding !IsCloudLoggedIn}">
               <Grid ColumnDefinitions="84,*,Auto" ColumnSpacing="12">
                 <TextBlock Classes="Tag" VerticalAlignment="Center" Text="未登录" />
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">

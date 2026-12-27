@@ -426,12 +426,7 @@
             <!-- ═══ 大纲（大纲 Tab）：书级摘要条 + 卷/章结构树 ═══
                  书级内容（总纲/检查）不再占树里的层级 → 收进摘要条的两个入口 -->
             <Grid Grid.Row="3" RowDefinitions="Auto,*,Auto" IsVisible="{Binding HasProgress}">
-              <Border
-                Grid.Row="0"
-                Classes="Card Glow"
-                Padding="18,16"
-                Margin="12,0,12,8"
-              >
+              <Border Grid.Row="0" Classes="Card Glow" Padding="18,16" Margin="12,0,12,8">
                 <StackPanel Spacing="14">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <TextBlock
