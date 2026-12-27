@@ -186,12 +186,18 @@ public sealed partial class TuiApp
             : CompactForOverflowAsync(keepRecentTokens);
 
     /// <summary>
-    /// 被迫换页（接近上限 / 溢出恢复）后的自动接续：新页不再等用户发话，直接把上一任务接着做。
-    /// 模型自己判断已完成时会自然停下（不再换页 → 不再接续）；次数上限见 <see cref="ContextRollPolicy"/>。
+    /// 被迫换页或可恢复停止后的自动接续：系统切断任务时不等用户发话，直接接着做。
+    /// 模型自己判断已完成时会自然停下（不再换页/不再恢复停止 → 结束）；次数上限见 <see cref="ContextRollPolicy"/>。
     /// </summary>
-    private async Task AutoContinueAfterForcedRollAsync(CancellationToken ct)
+    private async Task AutoContinueAfterRecoverableStopAsync(CancellationToken ct)
     {
-        while (ContextRollPolicy.ShouldAutoContinue(_lastRollReason, _autoContinueCount))
+        while (
+            ContextRollPolicy.ShouldAutoContinue(_lastRollReason, _autoContinueCount)
+            || ContextRollPolicy.ShouldAutoContinueAfterStop(
+                _agent.LastLoopStop?.Code,
+                _autoContinueCount
+            )
+        )
         {
             _autoContinueCount++;
             _lastRollReason = null; // 下一轮由新的换页覆盖

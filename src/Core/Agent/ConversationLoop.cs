@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Core.Agent;
 
-/// <summary>循环以可恢复原因停止的记录（非异常路径）。Code 取值：empty_turn / output_truncated / reasoning_without_answer / tool_calls_not_continued / stability_tripped。</summary>
+/// <summary>循环以可恢复原因停止的记录（非异常路径）。Code 取值：empty_turn / output_truncated / context_window_exceeded / reasoning_without_answer / tool_calls_not_continued / stability_tripped。</summary>
 public sealed record LoopStop(string Code, string Message);
 
 /// <summary>
@@ -889,8 +889,10 @@ public sealed class ConversationLoop(
         TrimInvalidatedEffects();
 
         var newMessages = new List<ChatMessage>(8);
+        var previousStop = LastStop;
         await emit(new AgentStart(), ct);
 
+        await TryInjectRecoverableStopContinueNoticeAsync(previousStop?.Code, newMessages, ct);
         await RunLoopAsync(newMessages, emit, ct);
 
         await emit(new AgentEnd(newMessages.ToArray()), ct);
@@ -1565,6 +1567,41 @@ public sealed class ConversationLoop(
     internal const string OutputTruncatedNotice =
         "[系统提醒] 上一条回复把输出预算用在思考上，没有生成最终回答。请直接继续当前任务：先调用工具写入下一步，不要在思考中一次性生成全部章节或细纲。";
 
+    /// <summary>系统切断后 Host 自动 Continue 时注入的续跑提醒。</summary>
+    internal const string RecoverableStopContinueNotice =
+        "[系统提醒] 上一轮因系统原因提前停止，当前任务尚未完成。请从停下的位置直接继续，不要重复已完成的内容，也不要把「是否继续」交回用户。";
+
+    /// <summary>
+    /// 系统切断后的自动接续不会追加用户消息，注入一句明确的续跑指令；
+    /// 否则 output_truncated / reasoning_without_answer 的裸 Continue 可能原地重复停止。
+    /// </summary>
+    internal async Task<bool> TryInjectRecoverableStopContinueNoticeAsync(
+        string? stopCode,
+        List<ChatMessage> newMessages,
+        CancellationToken ct
+    )
+    {
+        if (!ContextRollPolicy.IsRecoverableStop(stopCode))
+            return false;
+
+        _conversation ??= CreateConversation();
+        var notice = new ChatMessage(
+            ChatMessageRoles.Assistant,
+            [
+                new ChatMessagePart
+                {
+                    Type = ChatMessageTypes.Text,
+                    Text = RecoverableStopContinueNotice,
+                },
+            ]
+        );
+        _conversation.AddMessage(notice);
+        _persistedMessages.Add(notice);
+        newMessages.Add(notice);
+        await NotifyMessagesReadyAsync(ct);
+        return true;
+    }
+
     internal async Task<bool> TryContinueAfterNoVisibleOutputAsync(
         List<ChatMessage> newMessages,
         CancellationToken ct
@@ -1955,7 +1992,7 @@ public sealed class ConversationLoop(
         try
         {
             // 调用 StreamResponseRich 进行流式 LLM 调用。
-            // 有界瞬态重试：429/TPM 最多 8 次尝试、总窗口 5min、退避 1s→60s；
+            // 有界瞬态重试：429/TPM 最多 30 次尝试、总窗口 40min、退避 1s→60s；
             // 5xx/网络瞬断最多 3 次、总窗口 30s、退避 1s→8s。仅当本轮尚未产出
             // 任何文本/推理/工具调用时重试（幂等保护，避免重复输出/重复工具调用）。
             // （LlmTornado 异常不带响应头 → 拿不到 Retry-After，用指数退避近似。）
@@ -1963,6 +2000,8 @@ public sealed class ConversationLoop(
             // 都发生在 SyncNewMessagesFromConversation 之前，标签与 nudge 不会进入持久化消息。
             try
             {
+                // llmAttempt 是本次 LLM 调用的局部计数：成功后本循环退出，下一次调用重新从 0 开始，
+                // 等价于“成功即重置”，不跨回合累计。
                 var retryWatch = Stopwatch.StartNew();
                 var llmAttempt = 0;
                 var invalidArgsRepaired = false;
@@ -2783,14 +2822,17 @@ public sealed class ConversationLoop(
     /// <summary>单轮 5xx/网络瞬断最大尝试次数（1 次原始 + 2 次重试）。</summary>
     private const int MaxLlmTurnRetryAttempts = 3;
 
-    /// <summary>429（含 TPM）最大尝试次数：1 次原始 + 7 次重试，覆盖常见的 60s 配额窗口。</summary>
-    private const int MaxLlmRateLimitRetryAttempts = 8;
+    /// <summary>429（含 TPM）最大尝试次数：1 次原始 + 29 次重试，覆盖常见的 60s 配额窗口。</summary>
+    private const int MaxLlmRateLimitRetryAttempts = 30;
 
     /// <summary>5xx/网络瞬断重试总窗口（含退避等待）。</summary>
     private static readonly TimeSpan LlmTurnRetryBudget = TimeSpan.FromSeconds(30);
 
-    /// <summary>429 重试总窗口：指数退避到 60s，最多约 2 分钟，不催促用户手工“继续”。</summary>
-    private static readonly TimeSpan LlmRateLimitRetryBudget = TimeSpan.FromMinutes(5);
+    /// <summary>
+    /// 429 重试总窗口：29 次退避在 60s 上限 + 15% jitter 下约 27.7 分钟；
+    /// 留出请求往返时间到 40 分钟，确保 30 次尝试不会被时间窗提前截断。
+    /// </summary>
+    private static readonly TimeSpan LlmRateLimitRetryBudget = TimeSpan.FromMinutes(40);
 
     /// <summary>
     /// 判定本次 LLM 调用失败是否值得重试。
@@ -3384,7 +3426,7 @@ public sealed class ConversationLoop(
         if (finishReason == ChatMessageFinishReasons.ContextWindowExceeded)
         {
             return new LoopStop(
-                "output_truncated",
+                "context_window_exceeded",
                 "模型输出触达上下文窗口上限，本轮回答不完整，已停止。请压缩上下文后重试。"
             );
         }

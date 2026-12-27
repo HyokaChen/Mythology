@@ -142,7 +142,7 @@ Host 在 Core 返回 Success 后只做：`_nextOrder += OrderConsumed`、`_persi
 | **小说上下文**（世界观 / 角色 / 章节卷） | ✅ 一直在 | `Agent.SetNovelContext` 拼进 system prompt ⇒ **新页对「作品」不瞎**，只对「这次会话做过什么」瞎 |
 | 动态工具目录 + 工具列表本身 | ✅ 一直在 | `toolInjector.BuildToolDirectory()`；常驻 + 已展开 + 非延迟工具 |
 | **页片段** | ✅ 仅换页后的页注入 | 运行时注入的 user 消息，**发完即撤、不落 JSONL**：页 ID 三元组、本页剩余 token、**交接说明 note**（模型自愿写，≤500 字）、**任务锚点**（系统抓封页最后一条 user 消息，≤300 字）、切换原因、「未完成则直接继续，不必等用户发话」、`history_*` 检索入口、HiddenNotice |
-| 下一条用户消息 | ✅ | 或被迫换页（threshold/overflow）时的自动接续 `Continue`——新页不等用户发话 |
+| 下一条用户消息 | ✅ | 或被系统切断（被迫换页 / 可恢复停止）时的自动接续 `Continue`——不等用户发话 |
 | 上一页全部 user / assistant 消息 | ❌ 丢弃 | 未删除，`history_*` 可检索 |
 | 上一页全部工具输出 | ❌ 丢弃 | 未删除；超大结果另有内容寻址缓存文件 |
 | 上一页的预算提醒 / nudge / `[mNNNN]` ref 标签 | ❌ 丢弃 | 本来就是运行时注入，从不落盘 |
@@ -207,8 +207,10 @@ RunAsync / ContinueAsync 尾部（:685 / :710）
 
 ### 3.6 自动接续（本地产品化增强，非 Codex 语义）
 
-`ContextRollPolicy`：**只有被迫换页**（`threshold` / `overflow`）才自动接续，模型主动 `new_context` 不代它继续；
-同一条用户消息下最多 2 次（`MaxAutoContinuesPerUserMessage`），用户发新消息即清零预算（`TuiApp.Session.cs:116-117`）。
+`ContextRollPolicy`：**被迫换页**（`threshold` / `overflow`）与**可恢复停止**（`output_truncated` / `empty_turn` /
+`reasoning_without_answer`）后自动接续；模型主动 `new_context`、稳定性触发、上下文窗口触达不代它继续；
+两类自动接续共享同一份预算：同一条用户消息下最多 2 次（`MaxAutoContinuesPerUserMessage`），
+用户发新消息即清零（`TuiApp.Session.cs:146-148`）。
 
 ---
 

@@ -63,12 +63,12 @@ public sealed class ConversationLoopRetryTests
     [Fact]
     public void CanRetryLlmTurn_RateLimitHasLongerAttemptBudget()
     {
-        // 429/TPM：1 次原始 + 7 次重试，覆盖常见 60s 配额窗口。
+        // 429/TPM：1 次原始 + 29 次重试，覆盖常见的 60s 配额窗口。
         Assert.True(
-            ConversationLoop.CanRetryLlmTurn(Http(429), attempt: 7, anythingEmitted: false)
+            ConversationLoop.CanRetryLlmTurn(Http(429), attempt: 29, anythingEmitted: false)
         );
         Assert.False(
-            ConversationLoop.CanRetryLlmTurn(Http(429), attempt: 8, anythingEmitted: false)
+            ConversationLoop.CanRetryLlmTurn(Http(429), attempt: 30, anythingEmitted: false)
         );
 
         // 5xx/网络瞬断仍是有界短重试：1 次原始 + 2 次重试。

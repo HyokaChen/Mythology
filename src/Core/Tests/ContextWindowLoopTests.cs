@@ -284,6 +284,27 @@ public sealed class ContextWindowLoopTests
         Assert.False(ContextRollPolicy.IsForcedRoll(null));
     }
 
+    [Fact]
+    public void AutoContinue_AfterRecoverableStop_AndBounded()
+    {
+        // 系统切断的可恢复停止：自动接续，且与被迫换页共享同一份次数预算。
+        Assert.True(ContextRollPolicy.ShouldAutoContinueAfterStop("output_truncated", 0));
+        Assert.True(ContextRollPolicy.ShouldAutoContinueAfterStop("empty_turn", 0));
+        Assert.True(ContextRollPolicy.ShouldAutoContinueAfterStop("reasoning_without_answer", 0));
+        Assert.False(
+            ContextRollPolicy.ShouldAutoContinueAfterStop(
+                "output_truncated",
+                ContextRollPolicy.MaxAutoContinuesPerUserMessage
+            )
+        );
+
+        // 上下文窗口触达走溢出恢复；稳定性触发、循环不变量诊断和自然收尾都不自动接续。
+        Assert.False(ContextRollPolicy.ShouldAutoContinueAfterStop("context_window_exceeded", 0));
+        Assert.False(ContextRollPolicy.ShouldAutoContinueAfterStop("stability_tripped", 0));
+        Assert.False(ContextRollPolicy.ShouldAutoContinueAfterStop("tool_calls_not_continued", 0));
+        Assert.False(ContextRollPolicy.ShouldAutoContinueAfterStop(null, 0));
+    }
+
     /// <summary>提醒必须点名「当前请求」（动态感知任务，模型据此快速收尾），且超长截断。</summary>
     [Fact]
     public async Task Reminder_NamesCurrentRequest_AndTruncatesLongOnes()

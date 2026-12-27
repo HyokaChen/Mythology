@@ -169,8 +169,8 @@ public sealed partial class TuiApp
             // 否则自然收尾无 event 条目。顺序：消息先持久化，event 再以最后消息为父链。
             await PersistLoopStopEventAsync();
 
-            // ★ 被迫换页后自动接续（新页直接接着做；模型判断已完成会自然停下）
-            await AutoContinueAfterForcedRollAsync(ct);
+            // ★ 系统切断（被迫换页 / 可恢复停止）后自动接续（直接接着做；模型判断已完成会自然停下）
+            await AutoContinueAfterRecoverableStopAsync(ct);
 
             _isPromptPending = false; // 正常完成：清除 pending 标记
         }

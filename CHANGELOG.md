@@ -265,12 +265,17 @@
   回归：`FileNovelStoreSessionTests.GetActiveMessages_ErrorEvent_CarriesErrorCode`、
   `SessionMessageMapperDisplayTests.MapUi_HidesAutoRecoveredContextOverflowError_ButKeepsOtherErrors`。
 - **429/TPM 限流自动指数退避，不再让用户手工“继续”**：429 从原来的 3 次/30s 扩到
-  8 次尝试/5min，退避 1s→60s + jitter；5xx/网络瞬断仍保持 3 次/30s、1s→8s。
+  30 次尝试/40min，退避 1s→60s + jitter；5xx/网络瞬断仍保持 3 次/30s、1s→8s。
   等待期间发 `LlmRateLimitWait`，Desktop/TUI 显示“TPM 限流，等待 N 秒后自动重试”，
   成功后继续同一回合；幂等保护不变（已产出正文/推理/工具调用时不重发）。
   回归：`ConversationLoopRetryTests.CanRetryLlmTurn_RateLimitHasLongerAttemptBudget` /
   `LlmRetryDelay_RateLimit_CappedAt60Seconds` /
   `StreamEventHandlerToolDisplayTests.LlmRateLimitWait_ShowsAutomaticRetryNotice`。
+- **系统切断后的可恢复停止自动接续**：`ContextRollPolicy` 在被迫换页之外接管
+  `output_truncated` / `empty_turn` / `reasoning_without_answer`，TUI 与 Desktop 在 run 边界自动
+  `Continue`，与被迫换页共享每条用户消息 2 次预算；续跑前注入明确的续做提醒，避免裸 Continue 原地重复停止。
+  稳定性触发、上下文窗口触达和模型自然收尾仍交回用户。回归：
+  `ContextWindowLoopTests.AutoContinue_AfterRecoverableStop_AndBounded`。
 - **不再在 70%/85%/92% 等任何阈值主动建议 `/compact`**：compact 模式本来就会在发送前自动压缩、
   溢出时自动恢复，模型侧每轮注入的「上下文使用率 >N%，建议压缩」既重复又打断写作，还额外消耗 token。
   现在 `WritingProcessPrompt` 的 compact 阶段边界改为「上下文由系统自动处理，不向用户提及/解释/征求意见」；

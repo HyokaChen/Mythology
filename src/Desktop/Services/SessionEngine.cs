@@ -887,8 +887,14 @@ public sealed class SessionEngine(
                 await CaptureNotesAsync(ct);
             await PersistLoopStopEventAsync();
 
-            // ★ 被迫换页后自动接续（新页直接接着做；模型判断已完成会自然停下）
-            while (ContextRollPolicy.ShouldAutoContinue(_lastRollReason, _autoContinueCount))
+            // ★ 被迫换页或可恢复停止后自动接续（直接接着做；模型判断已完成会自然停下）
+            while (
+                ContextRollPolicy.ShouldAutoContinue(_lastRollReason, _autoContinueCount)
+                || ContextRollPolicy.ShouldAutoContinueAfterStop(
+                    agent.LastLoopStop?.Code,
+                    _autoContinueCount
+                )
+            )
             {
                 _autoContinueCount++;
                 _lastRollReason = null;

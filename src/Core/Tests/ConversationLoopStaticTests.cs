@@ -67,7 +67,7 @@ public sealed class ConversationLoopStaticTests
     }
 
     [Fact]
-    public void ClassifyOutputStop_ContextWindowExceeded_ReturnsTruncated()
+    public void ClassifyOutputStop_ContextWindowExceeded_ReturnsDistinctCode()
     {
         var stop = ConversationLoop.ClassifyOutputStop(
             hadText: false,
@@ -78,7 +78,7 @@ public sealed class ConversationLoopStaticTests
         );
 
         Assert.NotNull(stop);
-        Assert.Equal("output_truncated", stop.Code);
+        Assert.Equal("context_window_exceeded", stop.Code);
         Assert.Contains("上下文窗口", stop.Message);
     }
 

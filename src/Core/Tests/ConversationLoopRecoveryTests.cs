@@ -27,6 +27,45 @@ public sealed class ConversationLoopRecoveryTests
         );
 
     [Fact]
+    public async Task ContinueAfterRecoverableStop_InjectsNoticeOnlyForRecoverableCodes()
+    {
+        var loop = CreateLoop();
+        loop.RestoreFromMessages([new ChatMessage(ChatMessageRoles.User, "任务")]);
+        var newMessages = new List<ChatMessage>();
+
+        Assert.False(
+            await loop.TryInjectRecoverableStopContinueNoticeAsync(
+                "context_window_exceeded",
+                newMessages,
+                TestContext.Current.CancellationToken
+            )
+        );
+        Assert.False(
+            await loop.TryInjectRecoverableStopContinueNoticeAsync(
+                "tool_calls_not_continued",
+                newMessages,
+                TestContext.Current.CancellationToken
+            )
+        );
+        Assert.Empty(newMessages);
+
+        var injected = await loop.TryInjectRecoverableStopContinueNoticeAsync(
+            "output_truncated",
+            newMessages,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(injected);
+        var notice = Assert.Single(newMessages);
+        Assert.Equal(ChatMessageRoles.Assistant, notice.Role);
+        Assert.Equal(
+            ConversationLoop.RecoverableStopContinueNotice,
+            Assert.Single(notice.Parts!).Text
+        );
+        Assert.Same(notice, loop.PersistedMessages[^1]);
+    }
+
+    [Fact]
     public async Task ContinueAfterNoVisibleOutput_InjectsReminderOnlyOnce()
     {
         var loop = CreateLoop();
