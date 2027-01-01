@@ -580,7 +580,7 @@ dotnet test src/Tui/Tests/Tui.Tests.csproj
 dotnet test src/Desktop/Tests/Desktop.Tests.csproj
 dotnet test src/Host/Tests/Host.Tests.csproj
 
-# 格式检查（CI 与本地一致）
+# 格式检查
 csharpier check src
 ```
 
