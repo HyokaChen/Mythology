@@ -588,7 +588,7 @@ csharpier check src
 
 ### 子模块
 
-终端 UI 依赖 `XenoAtom.Terminal.UI` 的 fork：`.gitmodules` 指向 `HyokaChen/XenoAtom.Terminal.UI` 的 `feat/region-render-3.13` 分支，该分支 = 上游 `upstream/main`（3.13 线）+ 区域重发补丁。
+终端 UI 以**源码工程引用**方式依赖 `XenoAtom.Terminal.UI` 的 fork（不是 `PackageReference`）：`.gitmodules` 指向 `HyokaChen/XenoAtom.Terminal.UI` 的 `feat/region-render-3.13`，该分支 = 上游 `upstream/main`（3.13 线）+ 本仓需要的两处补丁。这条分支由本仓自己维护，不等上游。
 
 ```bash
 git clone --recurse-submodules https://github.com/HyokaChen/Mythology.git
@@ -597,7 +597,21 @@ git submodule update --init --recursive
 git submodule update --remote XenoAtom.Terminal.UI
 ```
 
-为什么需要 fork：终端把 IME 组字叠加层撤掉后会自己「修」格子，但只恢复字符、不恢复颜色；此时应用侧缓冲区是对的，纯差分渲染认为无事可做，只能由 `TerminalApp.RequestRegionRender`（区域重发）修回来。上游合并该 API 并发版后，`src/Tui/Tui.csproj` 可改回 `PackageReference` 并删除 fork。
+为什么需要 fork：
+
+- **区域重发** `TerminalApp.RequestRegionRender`。终端撤掉 IME 组字叠加层时会自己「修」格子，只还原字符不还原颜色；此时应用侧缓冲区是对的，纯差分渲染认为无事可做，只有强制重发该矩形能修回来（全屏重发会让组字文字与重发内容抢画面，闪烁，已被否）。
+- **脏区按宽字形对齐** `ExpandDirtyRectAroundWideGlyphs`。`CellBuffer.ClearCurrentClip` 会清掉连续格周围 1 格 halo，若脏区边界切开一个宽字符，halo 格在裁剪外被清但永不重绘，留下 1 格基色块。两个补丁都有回归测试（`DirtyRectWideGlyphTests` / `TerminalAppRegionRenderTests`，共 17 个用例）。
+
+跟进上游（冲突只在 `TerminalApp.cs`，保留上述两个成员即可）：
+
+```bash
+cd XenoAtom.Terminal.UI
+git fetch upstream
+git merge upstream/main
+dotnet test src/XenoAtom.Terminal.UI.Tests/XenoAtom.Terminal.UI.Tests.csproj   # 这 17 个用例就是补丁的回归网
+```
+
+> 注意：3.13 里旧 fork 的 `DocumentFlow` 增量布局补丁已不需要——上游重写了 `DocumentFlow`，自带按文档版本缓存的 `GetDocumentLayout` 与 `EntryChange` 增量条目更新。
 
 ### 打包
 

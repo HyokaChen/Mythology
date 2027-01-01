@@ -17,7 +17,7 @@
          渲染无事可做，只能靠区域重发修回来；上游尚无该 API。
          两个都必须换——Extensions.Markdown 自身依赖主程序集，只换主包会把官方版
          再拉回来，导致程序集里出现两份 XenoAtom.Terminal.UI，类型标识冲突。
-         上游合入该 API 并发版后，可改回 PackageReference 并删除 fork。 -->
+         该分支由本仓自己维护（不依赖上游合入），跟进方式见 README「开发 / 子模块」。 -->
     <ProjectReference Include="..\..\XenoAtom.Terminal.UI\src\XenoAtom.Terminal.UI\XenoAtom.Terminal.UI.csproj" />
     <ProjectReference Include="..\..\XenoAtom.Terminal.UI\src\XenoAtom.Terminal.UI.Extensions.Markdown\XenoAtom.Terminal.UI.Extensions.Markdown.csproj" />
   </ItemGroup>
