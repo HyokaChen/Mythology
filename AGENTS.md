@@ -54,9 +54,9 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 These guidelines are working if: fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
 
-## 5. C# 14、LINQ 与性能工程规范
+## 5. C# 15、LINQ 与性能工程规范
 
-> 适用范围：所有新增或修改的 C# 代码。目标框架、SDK 和依赖允许时，默认以 **C# 14 / .NET 10** 为基线；不得在未确认项目目标框架兼容性前，仅为使用新语法而升级框架、修改 `LangVersion` 或引入预览依赖。
+> 适用范围：所有新增或修改的 C# 代码。目标框架、SDK 和依赖允许时，默认以 **C# 15 / .NET 11** 为基线；不得在未确认项目目标框架兼容性前，仅为使用新语法而升级框架、修改 `LangVersion` 或引入预览依赖。
 
 ### 5.1 先判断上下文，再选择写法
 
@@ -153,7 +153,7 @@ dotnet build src/Mythology.slnx
 dotnet test src/Tui/Tests/Tui.Tests.csproj
 ```
 
-- ⚠️ **`dotnet test` 不要加 `--nologo`**：本机 SDK（10.0.401 + MTP）会把它转发进测试进程，导致测试一个都不跑、直接报 `Zero tests ran` / `exit code: 5` / `error: 1` 的**假失败**。去掉该 flag 即恢复正常（示例：`Tui.Tests` 707/707 全绿）。踩坑记录：2026-10-05 连续三次误判为测试崩溃。
+- ⚠️ **`dotnet test` 不要加 `--nologo`**：本机 SDK（11.0.101 + MTP）会把它转发进测试进程，导致测试一个都不跑、直接报 `Zero tests ran` / `exit code: 5` / `error: 1` 的**假失败**。去掉该 flag 即恢复正常（示例：`Tui.Tests` 707/707 全绿）。踩坑记录：2026-10-05 连续三次误判为测试崩溃。
 - 测试项目是 MTP 可执行程序，也可 `dotnet run --project src/Tui/Tests` 直接跑（同 xunit v3 MTP 语义）。
 - 仓库根的 `TestResults/` 是 `dotnet test` 的产物，已入 `.gitignore`（锚定 `/TestResults/`）。
 

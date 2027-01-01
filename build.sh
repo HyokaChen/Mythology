@@ -32,7 +32,7 @@ build_target() {
 	# Copy plugins
 	echo "Copying plugins..."
 	mkdir -p "$OUTPUT_DIR/$name/plugins"
-	cp "$SCRIPT_DIR/src/Host/bin/$BUILD_CONFIG/net10.0/plugins/"*.dll "$OUTPUT_DIR/$name/plugins/" 2>/dev/null || true
+	cp "$SCRIPT_DIR/src/Host/bin/$BUILD_CONFIG/net11.0/plugins/"*.dll "$OUTPUT_DIR/$name/plugins/" 2>/dev/null || true
 
 	# Copy config template
 	cp "$SCRIPT_DIR/src/Host/appsettings.template.json" "$OUTPUT_DIR/$name/appsettings.template.json" 2>/dev/null || true

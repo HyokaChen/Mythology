@@ -32,10 +32,10 @@ pack_tool() {
 verify_nupkg() {
   local listing
   listing="$(unzip -l "$NUPKG")"
-  for want in "tools/net10.0/any/DotnetToolSettings.xml" \
-              "tools/net10.0/any/Host.dll" \
-              "tools/net10.0/any/plugins/novel-writing-tools/Plugins.NovelTools.dll" \
-              "tools/net10.0/any/Resources/dict.txt"; do
+  for want in "tools/net11.0/any/DotnetToolSettings.xml" \
+              "tools/net11.0/any/Host.dll" \
+              "tools/net11.0/any/plugins/novel-writing-tools/Plugins.NovelTools.dll" \
+              "tools/net11.0/any/Resources/dict.txt"; do
     printf '%s\n' "$listing" | grep -Fq -- "$want" || return 1
   done
   log "nupkg 内容核验通过（4/4 关键条目）"

@@ -64,10 +64,8 @@ public class ConversationRenderingTests
                         Column = Grid.GetColumn(c),
                         Text = string.Concat(
                             c.GetVisualDescendants()
-                                .OfType<TextBlock>()
-                                .Select(t =>
-                                    t is MarkdownTextBlock markdown ? markdown.ActualText : t.Text
-                                )
+                                .OfType<MarkdownTextBlock>()
+                                .Select(t => t.ActualText)
                         ),
                     })
                     .OrderBy(c => c.Row)
@@ -846,8 +844,8 @@ public class ConversationRenderingTests
             try
             {
                 Pump();
-                var quote = Assert.Single(view.GetVisualDescendants().OfType<Border>(), b =>
-                    b.Classes.Contains("QuoteBlock")
+                var quote = Assert.Single(view.GetVisualDescendants().OfType<MarkdownQuote>(), q =>
+                    q.Classes.Contains("QuoteBlock")
                 );
                 var quoteText = Assert.Single(
                     quote.GetVisualDescendants().OfType<MarkdownTextBlock>()

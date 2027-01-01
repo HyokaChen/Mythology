@@ -128,7 +128,7 @@ public static class PluginCommands
             Path.GetDirectoryName(csproj)!,
             "bin",
             configuration,
-            "net10.0"
+            "net11.0"
         );
         if (!Directory.Exists(outputDir))
         {

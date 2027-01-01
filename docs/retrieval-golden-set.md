@@ -77,7 +77,7 @@
 ```bash
 dotnet build src/StabilityHarness -c Release
 cp ~/.mythology/vectors.db /tmp/v.db     # 评测只读打开，但建议用副本
-./src/StabilityHarness/bin/Release/net10.0/StabilityHarness \
+./src/StabilityHarness/bin/Release/net11.0/StabilityHarness \
   retrieval-eval --db /tmp/v.db --novel 2c2410d54e08 --gold strict --verbose
 ```
 

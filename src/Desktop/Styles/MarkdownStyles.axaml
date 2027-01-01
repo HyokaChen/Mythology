@@ -145,15 +145,12 @@
                 HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
                 VerticalScrollBarVisibility="Auto"
               >
-                <md:MarkdownTextBlock
-                  x:Name="PART_CodeTextBlock"
-                  Classes="CodeBlockText"
-                  Margin="12,10"
-                  FontFamily="{TemplateBinding FontFamily}"
-                  FontSize="{TemplateBinding FontSize}"
-                  Foreground="{TemplateBinding Foreground}"
-                  LineHeight="18"
-                  TextWrapping="{TemplateBinding TextWrapping}"
+                <ContentPresenter
+                  x:Name="PART_ContentPresenter"
+                  Content="{TemplateBinding Content}"
+                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                 />
               </ScrollViewer>
             </Grid>
@@ -161,6 +158,13 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+
+  <!-- LiveMarkdown 3.x 的 CodeBlock 持久持有 Content（CodeTextBlock），
+       字体/前景由 CodeBlock 绑定；行高与外边距在这里显式补齐 11/18 契约。 -->
+  <Style Selector="md|CodeBlock md|MarkdownTextBlock">
+    <Setter Property="Margin" Value="12,10" />
+    <Setter Property="LineHeight" Value="18" />
   </Style>
 
   <!-- 头部按钮：透明底、Sage Gray 图标；hover 只给一层极淡的 Eucalyptus 雾，

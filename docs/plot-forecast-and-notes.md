@@ -398,9 +398,9 @@ Tui.Tests：`SlashCommandParserTests` 追加 `/notes` 与 `/note` 的 `MapComman
 ## Verification
 
 1. 构建：`dotnet build src/Mythology.slnx`（cwd = 仓库根），0 error。
-2. Core：`dotnet build src/Core/Tests/Core.Tests.csproj && dotnet exec src/Core/Tests/bin/Debug/net10.0/Core.Tests.dll`（xunit v3 MTP；本仓 `dotnet test` 会报「零个测试」的假失败，不要用）。
-3. NovelTools：`dotnet build src/Plugins/NovelTools/Tests/NovelTools.Tests.csproj && dotnet exec src/Plugins/NovelTools/Tests/bin/Debug/net10.0/NovelTools.Tests.dll`。
-4. Desktop：`dotnet build src/Desktop/Tests/Desktop.Tests.csproj && dotnet exec src/Desktop/Tests/bin/Debug/net10.0/Desktop.Tests.dll`（若输出在 `osx-arm64` 子目录则用实际路径）。
+2. Core：`dotnet build src/Core/Tests/Core.Tests.csproj && dotnet exec src/Core/Tests/bin/Debug/net11.0/Core.Tests.dll`（xunit v3 MTP；本仓 `dotnet test` 会报「零个测试」的假失败，不要用）。
+3. NovelTools：`dotnet build src/Plugins/NovelTools/Tests/NovelTools.Tests.csproj && dotnet exec src/Plugins/NovelTools/Tests/bin/Debug/net11.0/NovelTools.Tests.dll`。
+4. Desktop：`dotnet build src/Desktop/Tests/Desktop.Tests.csproj && dotnet exec src/Desktop/Tests/bin/Debug/net11.0/Desktop.Tests.dll`（若输出在 `osx-arm64` 子目录则用实际路径）。
 5. TUI：`dotnet test src/Tui/Tests/Tui.Tests.csproj`（本仓 AGENTS.md 指定；不要加 `--nologo`）。
 6. 行为烟测（必须真跑，非仅单测）：`PlotForecastServiceTests` 端到端用例固定输入并逐行断言——
    - 5 已写章（第1章正文含「青铜钥匙」）+ 第6-8 章计划章（`Summary` = 回收青铜钥匙 / 北境使者抵达 / 决战）；情节线「青铜钥匙」`PlannedRevealChapterId`=第6章、`Turnpoints`=`第2章：埋下青铜钥匙\n第7章：真相揭露`；角色「北境使者」只出现在第7章 `CharacterIds`；角色「主角」在第1章有 `AppearanceRecord`（使 appearances 非空）；笔记 A：`Title = "半块玉的递法"`、`Body = "第7章 让北境使者递出半块玉"`、`Status = Active`；笔记 B：`Title = "决战前夜下雨"`、`Status = Inbox`。

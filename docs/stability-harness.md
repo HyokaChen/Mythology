@@ -7,8 +7,8 @@ StabilityHarness 是一个专为多轮LLM代理设计的Lyapunov稳定性监控C
 ## 核心技术规格
 
 ### 目标平台
-- **.NET版本**: .NET 10.0+
-- **目标框架**: `net10.0`（主库）, `netstandard2.1`（兼容层可选）
+- **.NET版本**: .NET 11.0+
+- **目标框架**: `net11.0`（主库）, `netstandard2.1`（兼容层可选）
 - **运行平台**: Windows x64, Linux x64, macOS ARM64/Intel
 - **CPU架构支持**: x86-64 (AVX2/AVX-512), ARM64 (NEON/Adv SIMD)
 
@@ -768,7 +768,7 @@ public class LyapunovBenchmarks
 <!-- StabilityHarness.csproj -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -795,7 +795,7 @@ public class LyapunovBenchmarks
 ### 2. 发布流程
 1. **版本管理**: Semantic Versioning 2.0.0
 2. **构建目标**: 
-   - `net10.0` (主目标)
+   - `net11.0` (主目标)
    - `netstandard2.1` (兼容版本)
 3. **符号包**: 发布调试符号到NuGet
 4. **源码包**: 可选的源码包发布

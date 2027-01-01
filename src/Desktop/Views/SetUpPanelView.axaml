@@ -129,7 +129,7 @@
                 </MenuItem>
                 <MenuItem Header="本体关系" Click="EntityRelations_OnClick">
                   <MenuItem.Icon>
-                    <lucide:LucideIcon Kind="Link2" Size="14" StrokeWidth="1.8" />
+                    <lucide:LucideIcon Kind="LinkHorizontal" Size="14" StrokeWidth="1.8" />
                   </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="变更记录" Click="EntityHistory_OnClick">

@@ -2163,8 +2163,8 @@ public sealed class ConversationViewAtCompletionUiTests : IDisposable
             );
             Assert.True(codeBullet > 0);
             Assert.True(
-                codeBullet < plainBullet,
-                "列表中的 inline code chip 不参与父级换行，应少于普通文本高度"
+                codeBullet > 0 && Math.Abs(codeBullet - plainBullet) <= 2,
+                $"LiveMarkdown 3.x 的 CodeInline 是内联 Run，与普通文本同参与换行：codeBullet={codeBullet} plainBullet={plainBullet}"
             );
         });
     }

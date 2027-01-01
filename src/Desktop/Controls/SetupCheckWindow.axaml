@@ -112,7 +112,7 @@
                       Tag="{Binding}"
                       ToolTip.Tip="跳转到相关实体"
                     >
-                      <lucide:LucideIcon Kind="Link2" Size="10" StrokeWidth="1.6" />
+                      <lucide:LucideIcon Kind="LinkHorizontal" Size="10" StrokeWidth="1.6" />
                     </Button>
                     <TextBlock
                       Text="{Binding Id}"

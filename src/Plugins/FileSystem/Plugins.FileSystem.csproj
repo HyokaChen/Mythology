@@ -4,14 +4,10 @@
       <!-- Core.dll 是共享依赖，由 Host 主程序加载，不需要复制到插件目录 -->
       <Private>false</Private>
     </ProjectReference>
-    <PackageReference
-      Include="Microsoft.Extensions.DependencyInjection.Abstractions"
-      Version="11.0.0"
-    />
   </ItemGroup>
   <PropertyGroup>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 

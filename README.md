@@ -516,7 +516,7 @@ mythology plugin update <name>         # 更新插件（云端 API 未实现）
 
 | 组件 | 选型 |
 |------|------|
-| 运行时 | .NET 10 + C# 14 |
+| 运行时 | .NET 11 + C# 15 |
 | 分发 | .NET Tool (`dotnet tool install`) |
 | 插件 SDK | NuGet 包 `Mythology.Core` |
 | 终端 UI | XenoAtom.Terminal.UI |

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
@@ -21,28 +21,26 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>Core.Tests</_Parameter1>
     </AssemblyAttribute>
-    <PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
+    <PackageReference Include="System.Numerics.Tensors" Version="11.0.1" />
     <PackageReference Include="Tacos" Version="1.0.4" />
     <PackageReference Include="Tacos.SourceGenerator" Version="1.0.4" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="LlmTornado" Version="3.8.84" NoWarn="NU1903" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" NoWarn="NU1903" />
+    <PackageReference Include="LlmTornado" Version="3.8.87" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageReference Include="sqlite-vec" Version="0.1.7-alpha.2.1" />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="11.0.0" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <!-- DiffComputer：TUI 与 Desktop 共用的行级 Myers diff（结果展示） -->
     <PackageReference Include="DiffPlex" Version="1.9.0" />
     <!-- 日志（双入口共用 CoreServiceExtensions 注册） -->
-    <PackageReference Include="Serilog" Version="4.4.0" />
-    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
-    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="11.0.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
     <!-- jieba 中文分词（ToolSearchEngine 检索用）。System.Drawing.Common 直接引用覆盖 jieba.NET 传递的漏洞版本。 -->
     <PackageReference Include="jieba.NET" Version="0.42.2" />
-    <PackageReference Include="System.Drawing.Common" Version="11.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="11.0.1" />
   </ItemGroup>
   <!-- jieba.NET 词典资源：将 NuGet 包中的 Resources/ 复制到输出目录（与 云端私有仓库 的 云端私有引擎 同款） -->
   <Target Name="CopyJiebaResources" AfterTargets="Build">

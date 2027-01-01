@@ -1177,7 +1177,7 @@ public sealed class ConversationViewModel : ViewModelBase
             EntityType.Plotline => LucideIconKind.GitBranch,
             EntityType.Scene => LucideIconKind.Theater,
             EntityType.Item => LucideIconKind.Package,
-            EntityType.Relationship => LucideIconKind.Link2,
+            EntityType.Relationship => LucideIconKind.LinkHorizontal,
             _ => LucideIconKind.FileText,
         };
 

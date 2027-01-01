@@ -1450,7 +1450,7 @@ public sealed class SetUpPanelViewModel : ViewModelBase
                 Name =
                     $"{nameById.GetValueOrDefault(r.CharacterAId, "?")} ↔ {nameById.GetValueOrDefault(r.CharacterBId, "?")}",
                 Summary = r.Description,
-                IconKind = LucideIconKind.Link2,
+                IconKind = LucideIconKind.LinkHorizontal,
                 ReferenceKind = "关系",
                 FilterPrimary = r.Type.ToString(),
                 FilterSecondary = r.Strength.ToString(),

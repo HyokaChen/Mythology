@@ -86,6 +86,14 @@ public static class MarkdownHeightEstimator
     private const double CodeFontSize = 11;
     private const double CodeLineHeight = 18;
 
+    // 对齐 Desktop/Styles/MarkdownStyles.axaml 的 md|CodeInline：
+    // Fragment Mono · Padding 4,1 · Margin 1,0（水平 10px 参与换行宽度）。
+    private static readonly FontFamily CodeInlineFontFamily = new(
+        "avares://MythDesktop/Assets/Fonts/FragmentMono-Regular.ttf#Fragment Mono"
+    );
+    private static readonly Thickness CodeInlinePadding = new(4, 1);
+    private static readonly Thickness CodeInlineMargin = new(1, 0);
+
     // MarkdownStyles.axaml sets CodeBlock Margin=0,2; the renderer's StackPanel
     // spacing is already counted separately by EstimateContainer.
     private const double CodeMarginVertical = 4;
@@ -207,6 +215,13 @@ public static class MarkdownHeightEstimator
             Padding = default,
         };
 
+        private readonly MarkdownTextBlock _inlineProbe = new()
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Margin = default,
+            Padding = default,
+        };
+
         private readonly Style _style;
 
         public Estimator(double width, Style style)
@@ -220,8 +235,7 @@ public static class MarkdownHeightEstimator
         public double EstimateContainer(
             ContainerBlock container,
             double width,
-            double? spacing = null,
-            bool excludeInlineCode = false
+            double? spacing = null
         )
         {
             var total = 0.0;
@@ -233,19 +247,19 @@ public static class MarkdownHeightEstimator
                     continue;
                 if (!first)
                     total += gap;
-                total += EstimateBlock(child, width, excludeInlineCode);
+                total += EstimateBlock(child, width);
                 first = false;
             }
             return total;
         }
 
-        internal double EstimateBlock(Block block, double width, bool excludeInlineCode = false)
+        internal double EstimateBlock(Block block, double width)
         {
             width = Math.Max(1, width);
             return block switch
             {
                 HeadingBlock heading => MeasureHeading(heading, width),
-                ParagraphBlock paragraph => MeasureParagraph(paragraph, width, excludeInlineCode),
+                ParagraphBlock paragraph => MeasureParagraph(paragraph, width),
                 Markdig.Syntax.CodeBlock code => MeasureCode(code, width),
                 ListBlock list => MeasureList(list, width),
                 Table table => MeasureTable(table, width),
@@ -273,19 +287,10 @@ public static class MarkdownHeightEstimator
                 + margin * 2;
         }
 
-        private double MeasureParagraph(
-            ParagraphBlock paragraph,
-            double width,
-            bool excludeInlineCode = false
-        )
+        private double MeasureParagraph(ParagraphBlock paragraph, double width)
         {
-            return MeasureInlineText(
-                    paragraph.Inline,
-                    _style.FontSize,
-                    _style.LineHeight,
-                    width,
-                    includeCode: !excludeInlineCode
-                ) + _style.ParagraphMargin;
+            return MeasureInlineText(paragraph.Inline, _style.FontSize, _style.LineHeight, width)
+                + _style.ParagraphMargin;
         }
 
         private double MeasureCode(Markdig.Syntax.CodeBlock code, double width)
@@ -308,32 +313,27 @@ public static class MarkdownHeightEstimator
         {
             var total = 0.0;
             var bulletWidth = 0.0;
-            var rows = new List<(double Bullet, double Content)>(list.Count);
+            var itemIndex = 0;
             foreach (var item in list)
             {
                 if (item is not ListItemBlock listItem)
                     continue;
 
-                var bullet = list.IsOrdered ? $"{rows.Count + 1}." : "•";
-                bulletWidth = Math.Max(
-                    bulletWidth,
-                    MeasureText(bullet, 14, 20, double.PositiveInfinity)
-                );
+                var bullet = list.IsOrdered ? $"{++itemIndex}." : "•";
+                // SukiUI 全局 TextBlock 样式覆盖标记字体为 Quicksand（14px 下 •≈5px），
+                // 加上 MarkdownListMarker 左右各 4px Margin 才是第 0 列实际宽度。
+                _probe.FontFamily = new FontFamily("avares://SukiUI/CustomFont#Quicksand");
+                _probe.FontSize = 14;
+                _probe.LineHeight = 18;
+                _probe.Text = bullet;
+                _probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                bulletWidth = Math.Max(bulletWidth, _probe.DesiredSize.Width + 8);
                 // MarkdownListGrid.ListBlock sets ListItemBlock Spacing=0; do not
                 // add the document ContainerSpacing between a paragraph and its
                 // nested list.
-                var content = EstimateContainer(
-                    listItem,
-                    Math.Max(1, width - bulletWidth),
-                    0,
-                    excludeInlineCode: true
-                );
-                rows.Add((bulletWidth, content));
-            }
-
-            foreach (var row in rows)
-            {
-                total += Math.Max(row.Bullet, row.Content);
+                var content = EstimateContainer(listItem, Math.Max(1, width - bulletWidth), 0);
+                // 标记与正文在同一行不同列：行高取正文列高度（含段后距），不能拿标记宽度比大小。
+                total += content;
             }
             return total;
         }
@@ -403,21 +403,34 @@ public static class MarkdownHeightEstimator
             return Math.Max(1, width);
         }
 
-        /// <summary>
-        /// Inline code is a separately shaped chip in LiveMarkdown. List items
-        /// exclude the chip's text from the parent line wrapping; ordinary
-        /// paragraphs include it. The caller selects the observed behavior.
-        /// </summary>
         private double MeasureInlineText(
             ContainerInline? inline,
             double fontSize,
             double lineHeight,
-            double width,
-            bool includeCode = true
-        ) => MeasureText(ExtractInlines(inline, includeCode), fontSize, lineHeight, width);
+            double width
+        )
+        {
+            if (inline is null)
+                return lineHeight;
+            if (!HasCodeInline(inline))
+                return MeasureText(ExtractInlines(inline), fontSize, lineHeight, width);
+
+            _inlineProbe.FontFamily = _style.FontFamily;
+            _inlineProbe.FontSize = fontSize;
+            _inlineProbe.LineHeight = lineHeight;
+            var target = _inlineProbe.Inlines!;
+            target.Clear();
+            var buffer = new StringBuilder();
+            AppendProbeInlines(inline, target, buffer);
+            FlushBuffer(target, buffer);
+            if (target.Count == 0)
+                return lineHeight;
+            _inlineProbe.Measure(new Size(Math.Max(1, width), double.PositiveInfinity));
+            return Math.Max(lineHeight, _inlineProbe.DesiredSize.Height);
+        }
 
         private double MeasureInlineWidth(ContainerInline? inline) =>
-            MeasureTextWidth(ExtractInlines(inline, includeCode: true));
+            MeasureTextWidth(ExtractInlines(inline));
 
         private double MeasureText(
             string text,
@@ -439,20 +452,81 @@ public static class MarkdownHeightEstimator
         }
     }
 
-    private static string ExtractInlines(ContainerInline? inline, bool includeCode = true)
+    private static bool HasCodeInline(ContainerInline inline)
+    {
+        foreach (var child in inline)
+        {
+            if (child is Markdig.Syntax.Inlines.CodeInline)
+                return true;
+            if (child is ContainerInline container && HasCodeInline(container))
+                return true;
+        }
+        return false;
+    }
+
+    private static void FlushBuffer(
+        Avalonia.Controls.Documents.InlineCollection target,
+        StringBuilder buffer
+    )
+    {
+        if (buffer.Length == 0)
+            return;
+        target.Add(new Avalonia.Controls.Documents.Run(buffer.ToString()));
+        buffer.Clear();
+    }
+
+    private static void AppendProbeInlines(
+        Markdig.Syntax.Inlines.Inline inline,
+        Avalonia.Controls.Documents.InlineCollection target,
+        StringBuilder buffer
+    )
+    {
+        switch (inline)
+        {
+            case LiteralInline literal:
+                buffer.Append(literal.Content.AsSpan());
+                return;
+            case Markdig.Syntax.Inlines.CodeInline code:
+                FlushBuffer(target, buffer);
+                target.Add(
+                    new LiveMarkdown.Avalonia.CodeInline
+                    {
+                        Text = code.Content.ToString(),
+                        FontFamily = CodeInlineFontFamily,
+                        Padding = CodeInlinePadding,
+                        Margin = CodeInlineMargin,
+                    }
+                );
+                return;
+            case LineBreakInline:
+                FlushBuffer(target, buffer);
+                target.Add(new Avalonia.Controls.Documents.LineBreak());
+                return;
+            case LinkInline link:
+                foreach (var child in link)
+                    AppendProbeInlines(child, target, buffer);
+                return;
+            case ContainerInline container:
+                foreach (var child in container)
+                    AppendProbeInlines(child, target, buffer);
+                return;
+            default:
+                if (inline is LeafInline)
+                    buffer.Append(inline.ToString());
+                return;
+        }
+    }
+
+    private static string ExtractInlines(ContainerInline? inline)
     {
         if (inline is null)
             return "";
         var builder = new StringBuilder();
-        AppendInline(inline, builder, includeCode);
+        AppendInline(inline, builder);
         return builder.ToString();
     }
 
-    private static void AppendInline(
-        Markdig.Syntax.Inlines.Inline inline,
-        StringBuilder builder,
-        bool includeCode
-    )
+    private static void AppendInline(Markdig.Syntax.Inlines.Inline inline, StringBuilder builder)
     {
         switch (inline)
         {
@@ -460,19 +534,18 @@ public static class MarkdownHeightEstimator
                 builder.Append(literal.Content.AsSpan());
                 return;
             case Markdig.Syntax.Inlines.CodeInline code:
-                if (includeCode)
-                    builder.Append(code.Content.AsSpan());
+                builder.Append(code.Content.AsSpan());
                 return;
             case LineBreakInline:
                 builder.Append('\n');
                 return;
             case LinkInline link:
                 foreach (var child in link)
-                    AppendInline(child, builder, includeCode);
+                    AppendInline(child, builder);
                 return;
             case ContainerInline container:
                 foreach (var child in container)
-                    AppendInline(child, builder, includeCode);
+                    AppendInline(child, builder);
                 return;
             default:
                 if (inline is LeafInline)

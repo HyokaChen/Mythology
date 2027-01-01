@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -36,46 +36,46 @@
 
   <ItemGroup>
     <!-- Avalonia 核心 -->
-    <PackageReference Include="Avalonia" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
-    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="11.0.0" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="11.0.1" />
 
     <!-- SukiUI 主题 -->
     <PackageReference Include="SukiUI" Version="7.0.1" />
 
     <!-- ReactiveUI（与 LKK 版本组合一致；SourceGenerators 与当前 SDK Roslyn 带不兼容，改用 RaiseAndSetIfChanged 手写属性） -->
-    <PackageReference Include="ReactiveUI" Version="26.0.1" />
-    <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.6" />
+    <PackageReference Include="ReactiveUI" Version="29.0.0" />
+    <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.9" />
     <PackageReference
       Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection"
-      Version="12.1.6"
+      Version="12.1.9"
     />
 
     <!-- LiveMarkdown 流式渲染 -->
-    <PackageReference Include="LiveMarkdown.Avalonia" Version="2.7.0" />
+    <PackageReference Include="LiveMarkdown.Avalonia" Version="3.2.0" />
 
     <!-- 图标 -->
-    <PackageReference Include="Lucide.Avalonia" Version="0.2.30" />
+    <PackageReference Include="Lucide.Avalonia" Version="0.2.37" />
 
     <!-- 微软扩展 -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
     <PackageReference
       Include="Microsoft.Extensions.Configuration.EnvironmentVariables"
-      Version="11.0.0"
+      Version="11.0.1"
     />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
 
     <!-- SQLite（对话历史） -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
 
     <!-- 工具 -->
-    <PackageReference Include="Ulid" Version="1.4.1" />
-    <PackageReference Include="QRCoder" Version="1.8.1" />
+    <PackageReference Include="Ulid" Version="2.0.1" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 
   <ItemGroup>
