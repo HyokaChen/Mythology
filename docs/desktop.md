@@ -226,44 +226,45 @@ src/Desktop/
 
   <ItemGroup>
     <!-- Avalonia 核心 -->
-    <PackageReference Include="Avalonia" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.1" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="11.0.1" />
 
     <!-- SukiUI 主题 (仅用于主题系统) -->
     <PackageReference Include="SukiUI" Version="7.0.1" />
 
     <!-- ReactiveUI -->
-    <PackageReference Include="ReactiveUI" Version="24.1.0" />
-    <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.1" />
-    <PackageReference Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" Version="12.1.1" />
+    <PackageReference Include="ReactiveUI" Version="29.0.0" />
+    <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.9" />
+    <PackageReference Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" Version="12.1.9" />
 
     <!-- LiveMarkdown 流式渲染 -->
-    <PackageReference Include="LiveMarkdown.Avalonia" Version="2.5.1" />
+    <PackageReference Include="LiveMarkdown.Avalonia" Version="3.2.0" />
 
     <!-- 图标 -->
-    <PackageReference Include="Lucide.Avalonia" Version="0.2.19" />
+    <PackageReference Include="Lucide.Avalonia" Version="0.2.37" />
 
     <!-- 微软扩展 -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
 
     <!-- SQLite -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
 
     <!-- 工具 -->
-    <PackageReference Include="Ulid" Version="1.4.1" />
-    <PackageReference Include="QRCoder" Version="1.8.0" />
+    <PackageReference Include="Ulid" Version="2.0.1" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 </Project>
 ```
 
-> 版本号以 `src/Desktop/Desktop.csproj` 为准（2026-08-30 校准）。`Microsoft.Extensions.Http` 在 csproj 中重复声明了 10.0.11 与 10.0.10 两项——MSBuild 取最高版本，但重复项应清理。
+> 版本号以 `src/Desktop/Desktop.csproj` 为准（2027-01-01 校准，.NET 11 / Avalonia 12.2.2 基线）。
 
 ### 3.1 插件与资源编译 Target
 

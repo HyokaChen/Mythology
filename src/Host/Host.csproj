@@ -11,7 +11,7 @@
     <PackageId>Mythology</PackageId>
     <Version>$(MythologyVersion)</Version>
     <Authors>HyokaChen</Authors>
-    <Description>AI 驱动的网络小说创作助手（终端 TUI）。ReAct Agent Loop 引擎 + 116 个写作/检索/分析工具，创作资产为本地 YAML/Markdown 文件（可 Git 管理），按需工具注入与可逆上下文压缩。</Description>
+    <Description>AI 驱动的网络小说创作助手（终端 TUI）。ReAct Agent Loop 引擎 + 152 个写作/检索/分析工具，创作资产为本地 YAML/Markdown 文件（可 Git 管理），按需工具注入与可逆上下文压缩。</Description>
     <PackageTags>mythology;novel;ai;writing;agent;llm;cli-tool;tui</PackageTags>
     <PackageReadmeFile>PACKAGE_README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>

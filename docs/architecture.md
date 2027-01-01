@@ -1,7 +1,7 @@
 # Mythology 架构设计
 
 > 本文档整合了整体架构、Agent/ToolSearch、云端协作、会话架构、Provider 配置、快捷键/命令参考、实体引用系统等核心设计。
-> 最后更新：2026-12-09（共享装配收口：CoreServiceExtensions / CoreToolSet / StabilityHarness.AgentProfile / CloudDiagnosis.WritingPipeline；工具注册表按源码重算——compact 152 / continuation 157；LlmTornado 3.8.84；CloudEmbeddingClient 已实现）
+> 最后更新：2027-01-01（.NET 11 / C# 15 与 NuGet 依赖升级；共享装配收口：CoreServiceExtensions / CoreToolSet / StabilityHarness.AgentProfile / CloudDiagnosis.WritingPipeline；工具注册表按源码重算——compact 152 / continuation 157；LlmTornado 3.8.87；CloudEmbeddingClient 已实现）
 
 ---
 
@@ -423,7 +423,7 @@ vectors.db
 
 ### 3.2 ConversationLoop（ReAct 循环引擎）
 
-基于 LlmTornado 3.8.84 Conversation API 的 ReAct 循环实现。
+基于 LlmTornado 3.8.87 Conversation API 的 ReAct 循环实现。
 
 **核心设计原则**：
 1. Conversation 是一等公民 — 一个 session 对应一个 Conversation
@@ -830,7 +830,7 @@ public enum ToolCategory
 
 ### 6.1 ConversationLoop 集成
 
-基于 LlmTornado 3.8.84 Conversation API，支持 **10 家预设 Provider + 自定义**的自动路由：
+基于 LlmTornado 3.8.87 Conversation API，支持 **10 家预设 Provider + 自定义**的自动路由：
 - OpenAI / Claude(Anthropic) / Google / Groq / xAI / DeepSeek / Mistral / OpenRouter / Kimi(Moonshot) / 阿里百炼(Alibaba)
 - 支持自定义 Provider（`LlmProvider = null` + 填写 BaseUrl + `LLmProviders.Custom`）
 - 使用 `new TornadoApi([new ProviderAuthentication(...)])` 多 provider 构造函数

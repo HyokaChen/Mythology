@@ -3,7 +3,7 @@
 **终端下的 AI 小说写作助手** —— 基于 ReAct Agent Loop 架构：LLM 自主决策调用工具、推进写作，关键创作判断（重大剧情、主线、角色命运）由作者确认。
 
 - 创作资产（角色 / 章节 / 情节线）是本地 YAML/Markdown 文件，人可编辑、可 Git 管理
-- 116 个注册工具按需注入每轮对话（Tool Search），覆盖写作、检索、分析与网络资料
+- 152 个注册工具按需注入每轮对话（Tool Search），覆盖写作、检索、分析与网络资料
 - 语义检索内核：dense（vec0）+ FTS5 中文分词 + RRF 融合，未配置 embedding 时自动降级纯词法
 - 本地优先：创作与检索不依赖云端即可工作；云端（MythologyCloud）按需提供分析与增强 Harness，不可达时自动降级
 
@@ -36,14 +36,13 @@ mythology --mock                   # Mock 模式（无 LLM）
 ```yaml
 providers:
   default: openai
-  default_model: gpt-4o-mini
-  api_keys:
+  default-model: gpt-4o-mini
+  api-keys:
     - provider: openai
-      api_key: sk-...
-    - provider: custom             # 自定义 OpenAI 兼容端点
-      name: my-provider
-      api_key: sk-xxx
-      base_url: https://api.example.com/v1
+      api-key: sk-...
+    - provider: custom:my-provider  # 自定义 OpenAI 兼容端点
+      api-key: sk-xxx
+      base-url: https://api.example.com/v1
 ```
 
 也支持环境变量（`OPENAI_API_KEY` 等）与 `appsettings.json`。
@@ -52,12 +51,12 @@ providers:
 
 | 插件 | 工具数 | 说明 |
 |------|-------:|------|
-| NovelTools | 67 | 项目 / 章节 / 角色 / 情节线 / 场景 CRUD + 批量操作 + 23 个云端写作分析器 |
+| NovelTools | 101 | 项目 / 章节 / 角色 / 情节线 / 场景 CRUD + 批量操作 + 23 个云端写作分析器 |
 | WritingTools | 10 | `diagnose_writing` + 9 个 `enhance_*`（诊断走云端，增强走本地） |
-| SemanticRetrievalTool | 8 | 角色回忆、情节召回、一致性检查、时间线检索 |
+| SemanticRetrievalTool | 10 | 8 个基础检索（角色回忆、情节召回、一致性检查、时间线检索等）+ 2 个云端联想 |
 | WebSearchTools | 6 | 网络搜索、网页阅读、文学批评检索、相似文风推荐 |
 | FileSystem | 6 | read / write / edit / todo / ask_user |
-| Core | 20 | tool_search、上下文压缩恢复、13 个 Agent 记忆 + 4 个偏好工具 |
+| Core | 20 | tool_search、上下文压缩恢复、13 个 Agent 记忆 + 4 个偏好工具 + memory_analyze_style |
 
 **写作增强维度（9）**：immersion、satisfaction、pacing、description、dialogue、foreshadowing、humanizer、prose_quality、chapter_hook。
 

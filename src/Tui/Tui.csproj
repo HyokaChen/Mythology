@@ -11,8 +11,10 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageReference Include="QRCoder" Version="1.10.0" />
-    <!-- XenoAtom.Terminal.UI 及其 Markdown 扩展改为源码工程引用，指向同级的 fork。
-         原因：fork 上有 RequestRegionRender（区域重发），官方 3.10.0 没有。
+    <!-- XenoAtom.Terminal.UI 及其 Markdown 扩展改为源码工程引用，指向同级 submodule
+         （fork: feat/region-render-3.13 = upstream/main + RequestRegionRender 区域重发）。
+         原因：终端撤掉 IME 组字叠加层后只恢复字符不恢复颜色，应用缓冲区正确、纯差分
+         渲染无事可做，只能靠区域重发修回来；上游尚无该 API。
          两个都必须换——Extensions.Markdown 自身依赖主程序集，只换主包会把官方版
          再拉回来，导致程序集里出现两份 XenoAtom.Terminal.UI，类型标识冲突。
          上游合入该 API 并发版后，可改回 PackageReference 并删除 fork。 -->
@@ -27,7 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- XenoAtom.Terminal.UI 的 [Bindable] 分布属性由 SourceGen 生成实现部分。
+    <!-- XenoAtom.Terminal.UI 的 [Bindable] 分部属性由 SourceGen 生成实现部分。
          工程引用不像 NuGet 包那样自动传递内嵌分析器，必须显式引入，
          否则 DirtyRepairGuard.Epoch 之类的 partial property 报 CS9248。
          OutputItemType=Analyzer + ReferenceOutputAssembly=false：只当分析器，不引用其程序集。 -->
