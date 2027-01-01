@@ -32,6 +32,9 @@
     <ProjectReference Include="../Channels/WeChat/Channels.WeChat.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Host.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="PACKAGE_README.md" Pack="true" PackagePath="" />
     <None Include="../../assets/mythology-mark.png" Pack="true" PackagePath="icon.png" />
   </ItemGroup>

@@ -95,7 +95,7 @@ public sealed class CloudConnectionServiceTests
         dir.Store.Save(ExpiredSession());
         var svc = new CloudConnectionService(dir.Store);
         svc.Load();
-        var server = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var server = DateTimeOffset.UtcNow.AddDays(10);
 
         svc.RenewIfDue(server);
 
@@ -126,7 +126,7 @@ public sealed class CloudConnectionServiceTests
         dir.Store.Save(session);
         var svc = new CloudConnectionService(dir.Store);
         svc.Load();
-        var server = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var server = DateTimeOffset.UtcNow.AddDays(10);
 
         svc.RenewIfDue(server);
 

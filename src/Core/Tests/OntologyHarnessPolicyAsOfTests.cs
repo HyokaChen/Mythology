@@ -231,15 +231,15 @@ public sealed class OntologyHarnessPolicyAsOfTests : IAsyncDisposable
         var store = new FileNovelStore(novelsRoot, Path.Combine(_root, ".mythology"));
         var novel = await store.GetNovel("22b30e6861e5");
         Assert.NotNull(novel);
-        Assert.Equal(NovelStage.Unspecified, novel!.CreationStage);
+        Assert.Equal(NovelStage.Revision, novel!.CreationStage);
 
-        novel.CreationStage = NovelStage.Revision;
+        novel.CreationStage = NovelStage.Draft;
         await store.SaveNovel(novel);
 
         var reopened = new FileNovelStore(novelsRoot, Path.Combine(_root, ".mythology2"));
         var loaded = await reopened.GetNovel(novel.Id);
         Assert.NotNull(loaded);
-        Assert.Equal(NovelStage.Revision, loaded!.CreationStage);
+        Assert.Equal(NovelStage.Draft, loaded!.CreationStage);
     }
 
     private async Task SaveChapterAsync(

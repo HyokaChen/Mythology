@@ -16,24 +16,7 @@ public sealed class HostHarnessRegistrationTests
     [Fact]
     public void RegisterStores_RegistersIFictionHarnessClient()
     {
-        var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-
-        Assert.NotNull(method);
-
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                Path.GetTempPath() + Path.GetRandomFileName(),
-                new ClientPlatform.CloudSessionStore(Path.GetTempPath() + Path.GetRandomFileName()),
-                new ClientPlatform.CloudAuthInvalidationBus(),
-            ]
-        );
+        var services = CreateServices();
 
         var descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IFictionHarnessClient)
@@ -44,22 +27,7 @@ public sealed class HostHarnessRegistrationTests
     [Fact]
     public void RegisterStores_AlsoRegistersRetrievalRestClient()
     {
-        var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                Path.GetTempPath() + Path.GetRandomFileName(),
-                new ClientPlatform.CloudSessionStore(Path.GetTempPath() + Path.GetRandomFileName()),
-                new ClientPlatform.CloudAuthInvalidationBus(),
-            ]
-        );
+        var services = CreateServices();
 
         Assert.Contains(services, d =>
             d.ServiceType.FullName == "ClientPlatform.RetrievalRestClient"
@@ -69,22 +37,7 @@ public sealed class HostHarnessRegistrationTests
     [Fact]
     public void RegisterStores_HarnessIsSingleton_NotTransient()
     {
-        var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                Path.GetTempPath() + Path.GetRandomFileName(),
-                new ClientPlatform.CloudSessionStore(Path.GetTempPath() + Path.GetRandomFileName()),
-                new ClientPlatform.CloudAuthInvalidationBus(),
-            ]
-        );
+        var services = CreateServices();
 
         var descriptor = services.Single(d => d.ServiceType == typeof(IFictionHarnessClient));
         // Singleton：客户端实例与 API Key provider 复用；HTTP handler 由 IHttpClientFactory 池化（C4）
@@ -94,22 +47,7 @@ public sealed class HostHarnessRegistrationTests
     [Fact]
     public void RegisterStores_RegistersHttpClientFactory()
     {
-        var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                Path.GetTempPath() + Path.GetRandomFileName(),
-                new ClientPlatform.CloudSessionStore(Path.GetTempPath() + Path.GetRandomFileName()),
-                new ClientPlatform.CloudAuthInvalidationBus(),
-            ]
-        );
+        var services = CreateServices();
 
         // C4 收口：云端客户端统一经 IHttpClientFactory 创建（handler 池化 + DNS 轮换）
         Assert.Contains(services, d => d.ServiceType == typeof(IHttpClientFactory));
@@ -118,22 +56,7 @@ public sealed class HostHarnessRegistrationTests
     [Fact]
     public void HarnessClientIsRegisteredViaFactory_WithDynamicKey()
     {
-        var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                Path.GetTempPath() + Path.GetRandomFileName(),
-                new ClientPlatform.CloudSessionStore(Path.GetTempPath() + Path.GetRandomFileName()),
-                new ClientPlatform.CloudAuthInvalidationBus(),
-            ]
-        );
+        var services = CreateServices();
 
         var descriptor = services.Single(d => d.ServiceType == typeof(IFictionHarnessClient));
         // 工厂注册：HttpFictionHarnessClient 用 Func<string?> apiKeyProvider 动态读取 cloud-session.json
@@ -160,19 +83,7 @@ public sealed class HostHarnessRegistrationTests
                 )
             );
 
-            var services = new ServiceCollection();
-            typeof(HostBootstrapper)
-                .GetMethod("RegisterStores", BindingFlags.NonPublic | BindingFlags.Static)!
-                .Invoke(
-                    null,
-                    [
-                        services,
-                        NovelWorkspace.Single("novels_test"),
-                        dir,
-                        new ClientPlatform.CloudSessionStore(dir),
-                        new ClientPlatform.CloudAuthInvalidationBus(),
-                    ]
-                );
+            var services = CreateServices(dir, store);
 
             using var provider = services.BuildServiceProvider();
             var client = provider.GetRequiredService<IFictionHarnessClient>();
@@ -192,5 +103,23 @@ public sealed class HostHarnessRegistrationTests
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
         }
+    }
+
+    private static ServiceCollection CreateServices(
+        string? mythologyDir = null,
+        ClientPlatform.CloudSessionStore? store = null
+    )
+    {
+        var dir = mythologyDir ?? Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        var services = new ServiceCollection();
+        HostBootstrapper.RegisterStores(
+            services,
+            NovelWorkspace.Single("novels_test"),
+            dir,
+            storeMode: null,
+            store ?? new ClientPlatform.CloudSessionStore(dir),
+            new ClientPlatform.CloudAuthInvalidationBus()
+        );
+        return services;
     }
 }

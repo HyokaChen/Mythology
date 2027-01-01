@@ -331,7 +331,7 @@ public static class HostBootstrapper
     /// <param name="storeMode">Data:StoreMode 灰度开关。</param>
     /// <param name="cloudSessionStore">云端凭据存储实例（由 InitializeAsync 创建，与容器外消费者共享）。</param>
     /// <param name="cloudInvalidationBus">云端吊销事件总线实例（同上，云端 embedding 客户端经它送达 401/403）。</param>
-    private static void RegisterStores(
+    internal static void RegisterStores(
         ServiceCollection services,
         NovelWorkspace workspace,
         string mythologyDir,

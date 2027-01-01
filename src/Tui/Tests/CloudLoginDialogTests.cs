@@ -17,7 +17,7 @@ public sealed class CloudLoginDialogTests
     [Fact]
     public void CreateServerSession_WithServerExpiresAt_AdoptsServerTruth()
     {
-        var server = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var server = DateTimeOffset.UtcNow.AddDays(10);
 
         var session = CloudLoginDialog.CreateServerSession(
             ValidKey,

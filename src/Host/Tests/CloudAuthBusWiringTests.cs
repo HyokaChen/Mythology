@@ -21,21 +21,14 @@ public sealed class CloudAuthBusWiringTests
     public void RegisterStores_AllResolveTheSameBusSingleton()
     {
         var services = new ServiceCollection();
-        var method = typeof(HostBootstrapper).GetMethod(
-            "RegisterStores",
-            BindingFlags.NonPublic | BindingFlags.Static
-        );
-        Assert.NotNull(method);
         var mythologyDir = Path.GetTempPath() + Path.GetRandomFileName();
-        method!.Invoke(
-            null,
-            [
-                services,
-                NovelWorkspace.Single("novels_test"),
-                mythologyDir,
-                new CloudSessionStore(mythologyDir),
-                new CloudAuthInvalidationBus(),
-            ]
+        HostBootstrapper.RegisterStores(
+            services,
+            NovelWorkspace.Single("novels_test"),
+            mythologyDir,
+            storeMode: null,
+            new CloudSessionStore(mythologyDir),
+            new CloudAuthInvalidationBus()
         );
 
         using var provider = services.BuildServiceProvider();

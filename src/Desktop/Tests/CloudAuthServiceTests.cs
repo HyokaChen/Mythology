@@ -138,10 +138,10 @@ public sealed class CloudAuthServiceTests
     {
         using var store = NewStore();
         store.Store.Save(ExpiredSession());
-        var server = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var server = DateTimeOffset.UtcNow.AddDays(10);
         var svc = NewService(
             store,
-            new StubHandler(_ => Json("""{"expires-at":"2026-12-31T00:00:00Z"}"""))
+            new StubHandler(_ => Json($$"""{"expires-at":"{{server:O}}"}"""))
         );
 
         var state = await svc.InitializeAsync(CancellationToken.None);
@@ -416,10 +416,10 @@ public sealed class CloudAuthServiceTests
     public async Task ManualKey_Probe200_ServerExpiresAt_Adopted()
     {
         using var store = NewStore();
-        var server = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var server = DateTimeOffset.UtcNow.AddDays(10);
         var svc = NewService(
             store,
-            new StubHandler(_ => Json("""{"expires-at":"2026-12-31T00:00:00Z"}"""))
+            new StubHandler(_ => Json($$"""{"expires-at":"{{server:O}}"}"""))
         );
 
         var ok = await svc.LoginWithManualKeyAsync(ValidKey, CancellationToken.None);
